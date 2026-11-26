@@ -2,6 +2,7 @@
 using FluentValidation;
 using OpenPos.Application.Abstractions.Auditing;
 using OpenPos.Application.Abstractions.Events;
+using OpenPos.SharedKernel.Events;
 using OpenPos.Application.Abstractions.Messaging;
 using OpenPos.SharedKernel.Results;
 

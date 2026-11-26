@@ -33,6 +33,11 @@ internal static class SensitiveDataScanner
             return null;
         }
 
+        if (value is byte[])
+        {
+            return null; // binary uploads are not text
+        }
+
         if (value is IDictionary dictionary)
         {
             foreach (DictionaryEntry entry in dictionary)
@@ -69,7 +74,7 @@ internal static class SensitiveDataScanner
 
         foreach (var property in PropertyCache.GetOrAdd(type, static t => t
                      .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                     .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
+                     .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<SensitiveDataExemptAttribute>() is null)
                      .ToArray()))
         {
             var childPath = path.Length == 0 ? Json.NamingHelper.ToSnakeCase(property.Name) : $"{path}.{Json.NamingHelper.ToSnakeCase(property.Name)}";

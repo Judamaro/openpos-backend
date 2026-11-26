@@ -47,3 +47,12 @@ public interface ICurrentActor
 
     bool IsServiceAccount { get; }
 }
+
+/// <summary>
+/// Implemented by the actor of background jobs: lets a job act on behalf of the user who requested the work (an import job runs as
+/// its uploader), so audit columns and audit entries carry that user. HTTP requests never implement it.
+/// </summary>
+public interface IActorImpersonation
+{
+    void ActAs(Guid userId, string? username);
+}

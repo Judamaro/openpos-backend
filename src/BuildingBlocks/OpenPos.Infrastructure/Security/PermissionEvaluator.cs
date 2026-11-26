@@ -54,13 +54,22 @@ internal sealed class SensitivePermissionCatalog : ISensitivePermissionCatalog
 }
 
 /// <summary>Actor used outside HTTP (worker jobs, CLI, migrations): unauthenticated service context without permissions.</summary>
-internal sealed class BackgroundActor : ICurrentActor
+internal sealed class BackgroundActor : ICurrentActor, IActorImpersonation
 {
+    private Guid? _userId;
+    private string? _username;
+
     public bool IsAuthenticated => false;
 
-    public Guid? UserId => null;
+    public Guid? UserId => _userId;
 
-    public string? Username => "system";
+    public string? Username => _username ?? "system";
+
+    public void ActAs(Guid userId, string? username)
+    {
+        _userId = userId;
+        _username = username;
+    }
 
     public Guid? BranchId => null;
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System.Text.Json;
 using OpenPos.Application.Abstractions.Events;
+using OpenPos.SharedKernel.Events;
 using OpenPos.Application.Abstractions.Persistence;
 using OpenPos.Application.Abstractions.Security;
 using OpenPos.Infrastructure.Json;

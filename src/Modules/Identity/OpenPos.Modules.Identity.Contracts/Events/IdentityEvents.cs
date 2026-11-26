@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Events;
+using OpenPos.SharedKernel.Events;
 
-namespace OpenPos.Modules.Identity.Application.Events;
+namespace OpenPos.Modules.Identity.Contracts.Events;
 
 [IntegrationEventType("user.created")]
 public sealed record UserCreated(Guid UserId, string Username, string FullName, bool IsServiceAccount) : IIntegrationEvent;

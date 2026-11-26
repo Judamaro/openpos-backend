@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+using OpenPos.SharedKernel.Events;
 using System.Text.RegularExpressions;
 using OpenPos.SharedKernel;
 using OpenPos.SharedKernel.Domain;

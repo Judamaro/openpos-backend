@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Modules.Organization.Domain;
+using OpenPos.SharedKernel.Events;
 
-namespace OpenPos.Modules.Organization.Application.Events;
+namespace OpenPos.Modules.Organization.Contracts.Events;
 
 /// <summary><c>settings.business_updated</c>: the changed fields with their previous and new values (spec CFG-01).</summary>
 [IntegrationEventType("settings.business_updated")]

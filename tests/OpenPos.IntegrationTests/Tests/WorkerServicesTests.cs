@@ -61,12 +61,12 @@ public sealed class WorkerServicesTests(OpenPosFixture fixture) : ApiTestBase(fi
     }
 
     [Fact]
-    public async Task Platform_jobs_are_registered_and_run()
+    public async Task Module_jobs_are_registered_and_run()
     {
         await WithScopeAsync(async sp =>
         {
             var jobs = sp.GetServices<IScheduledJob>().ToList();
-            jobs.Select(j => j.Name).ShouldBe(["platform.audit-chain-verification", "platform.audit-partitions"], ignoreOrder: true);
+            jobs.Select(j => j.Name).ShouldBe(["platform.audit-chain-verification", "platform.audit-partitions", "catalog.import-jobs"], ignoreOrder: true);
             foreach (var job in jobs)
             {
                 await job.ExecuteAsync(CancellationToken.None);

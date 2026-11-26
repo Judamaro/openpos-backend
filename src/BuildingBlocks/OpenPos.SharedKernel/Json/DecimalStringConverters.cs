@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace OpenPos.Web.Json;
+namespace OpenPos.SharedKernel.Json;
 
 /// <summary>
 /// Serializes decimals as strings with a fixed number of decimals (<c>"12500.0000"</c>). On input it accepts a string
@@ -47,6 +47,9 @@ public abstract class DecimalStringConverter(int scale) : JsonConverter<decimal>
 /// <summary>Money: four decimals.</summary>
 public sealed class MoneyStringConverter() : DecimalStringConverter(4);
 
+/// <summary>Tax rates: six decimals (<c>numeric(9,6)</c>).</summary>
+public sealed class RateStringConverter() : DecimalStringConverter(6);
+
 /// <summary>Quantities: three decimals.</summary>
 public sealed class QuantityStringConverter() : DecimalStringConverter(3);
 
@@ -80,6 +83,13 @@ public sealed class MoneyStringAttribute : JsonConverterAttribute
 public sealed class QuantityStringAttribute : JsonConverterAttribute
 {
     public override JsonConverter? CreateConverter(Type typeToConvert) => DecimalConverterFactory.Create(typeToConvert, new QuantityStringConverter());
+}
+
+/// <summary>Marks a <see cref="decimal"/> (or nullable) DTO property as a tax rate: JSON string with 6 decimals.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Parameter)]
+public sealed class RateStringAttribute : JsonConverterAttribute
+{
+    public override JsonConverter? CreateConverter(Type typeToConvert) => DecimalConverterFactory.Create(typeToConvert, new RateStringConverter());
 }
 
 internal static class DecimalConverterFactory

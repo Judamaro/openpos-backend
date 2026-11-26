@@ -6,7 +6,7 @@ using OpenPos.Application.Abstractions.Messaging;
 using OpenPos.Application.Abstractions.Security;
 using OpenPos.Modules.Identity.Contracts;
 using OpenPos.Modules.Organization.Application.Abstractions;
-using OpenPos.Modules.Organization.Application.Events;
+using OpenPos.Modules.Organization.Contracts.Events;
 using OpenPos.Modules.Organization.Domain;
 using OpenPos.SharedKernel;
 using OpenPos.SharedKernel.Results;

@@ -23,6 +23,13 @@ public sealed class DependencyRulesTests
     {
         foreach (var module in Architecture.ModuleNames)
         {
+            // A module that so far only publishes its Contracts (e.g. Inventory before phase F3) is allowed: it is a placeholder for the port.
+            var layers = Architecture.Modules.Where(m => m.Module == module).Select(m => m.Layer).ToList();
+            if (layers.SequenceEqual([Layer.Contracts]))
+            {
+                continue;
+            }
+
             Architecture.Modules.Where(m => m.Module == module).Select(m => m.Layer).Order()
                 .ShouldBe(Enum.GetValues<Layer>().Order(), $"module {module} must have Domain, Application, Contracts and Infrastructure projects");
         }

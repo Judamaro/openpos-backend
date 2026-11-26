@@ -4,7 +4,7 @@ using OpenPos.Application.Abstractions.Auditing;
 using OpenPos.Application.Abstractions.Events;
 using OpenPos.Application.Abstractions.Messaging;
 using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Application.Events;
+using OpenPos.Modules.Identity.Contracts.Events;
 using OpenPos.Modules.Identity.Domain;
 using OpenPos.SharedKernel;
 using OpenPos.SharedKernel.Results;

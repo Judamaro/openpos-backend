@@ -2,13 +2,14 @@
 using OpenPos.Infrastructure;
 using OpenPos.Infrastructure.Logging;
 using OpenPos.Infrastructure.Migrations;
+using OpenPos.Modules.Catalog.Infrastructure;
 using OpenPos.Modules.Identity.Infrastructure;
 using OpenPos.Modules.Organization.Infrastructure;
 using OpenPos.Modules.Platform.Infrastructure;
 using OpenPos.Web.Modules;
 
 // Same module list as the API host: the worker dispatches the outbox to handlers registered by the modules.
-IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller()];
+IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller()];
 
 var builder = Host.CreateApplicationBuilder(args);
 

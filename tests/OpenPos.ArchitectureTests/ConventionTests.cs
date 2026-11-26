@@ -109,4 +109,18 @@ public sealed class ConventionTests
 
         web.ShouldNotBeNull();
     }
+
+    [Fact]
+    public void Integration_event_payloads_live_in_Contracts_assemblies()
+    {
+        // D-10: other modules subscribe to events, so the payload types must be visible through the publisher's Contracts project.
+        var offenders = Architecture.AllOpenPosAssemblies
+            .Where(a => !a.GetName().Name!.EndsWith(".Contracts", StringComparison.Ordinal))
+            .SelectMany(Architecture.SafeTypes)
+            .Where(t => t.GetCustomAttributes(typeof(OpenPos.SharedKernel.Events.IntegrationEventTypeAttribute), inherit: false).Length > 0)
+            .Select(t => t.FullName!)
+            .ToList();
+
+        offenders.ShouldBeEmpty($"Types with [IntegrationEventType] must be declared in a *.Contracts assembly: {string.Join(", ", offenders)}");
+    }
 }

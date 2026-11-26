@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenPos.Application.Abstractions.Events;
+using OpenPos.SharedKernel.Events;
 using OpenPos.Application.Abstractions.Persistence;
 using OpenPos.Infrastructure.Json;
 using OpenPos.Infrastructure.Options;

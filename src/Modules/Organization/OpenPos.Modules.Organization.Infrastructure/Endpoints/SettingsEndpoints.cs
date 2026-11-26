@@ -7,6 +7,7 @@ using OpenPos.SharedKernel.Domain;
 using OpenPos.SharedKernel.Results;
 using OpenPos.SharedKernel.ValueObjects;
 using OpenPos.Web.Http;
+using OpenPos.SharedKernel.Json;
 using OpenPos.Web.Json;
 using OpenPos.Web.Security;
 

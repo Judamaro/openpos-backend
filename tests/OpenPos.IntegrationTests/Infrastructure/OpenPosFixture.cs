@@ -43,12 +43,13 @@ public sealed class OpenPosFixture : IAsyncLifetime
         _respawner = await Respawner.CreateAsync(connection, new RespawnerOptions
         {
             DbAdapter = DbAdapter.Postgres,
-            SchemasToInclude = ["platform", "organization", "identity"],
+            SchemasToInclude = ["platform", "organization", "identity", "catalog"],
             TablesToIgnore =
             [
                 new Respawn.Graph.Table("platform", "__ef_migrations_history"),
                 new Respawn.Graph.Table("organization", "__ef_migrations_history"),
                 new Respawn.Graph.Table("identity", "__ef_migrations_history"),
+                new Respawn.Graph.Table("catalog", "__ef_migrations_history"),
 
                 // Reference data seeded by the migrators: kept between tests.
                 new Respawn.Graph.Table("organization", "currencies"),

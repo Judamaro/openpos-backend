@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+using OpenPos.SharedKernel.Events;
 using FluentValidation;
 using OpenPos.Application.Abstractions.Auditing;
 using OpenPos.Application.Abstractions.Events;
 using OpenPos.Application.Abstractions.Messaging;
 using OpenPos.Modules.Organization.Application.Abstractions;
-using OpenPos.Modules.Organization.Application.Events;
+using OpenPos.Modules.Organization.Contracts.Events;
 using OpenPos.Modules.Organization.Application.Services;
 using OpenPos.Modules.Organization.Contracts;
 using OpenPos.Modules.Organization.Domain;

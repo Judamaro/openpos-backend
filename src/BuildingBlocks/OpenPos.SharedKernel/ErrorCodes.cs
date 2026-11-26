@@ -37,6 +37,7 @@ public static class ErrorCodes
     public const string CategoryNotEmpty = "CATEGORY_NOT_EMPTY";
     public const string CodeAmbiguous = "CODE_AMBIGUOUS";
     public const string JobAlreadyApplied = "JOB_ALREADY_APPLIED";
+    public const string JobNotValidated = "JOB_NOT_VALIDATED";
     public const string InsufficientStock = "INSUFFICIENT_STOCK";
     public const string InitialStockNotAllowed = "INITIAL_STOCK_NOT_ALLOWED";
     public const string NoOpenCashSession = "NO_OPEN_CASH_SESSION";
@@ -139,6 +140,7 @@ public static class ErrorCodes
         [CategoryNotEmpty] = ErrorType.Conflict,
         [CodeAmbiguous] = ErrorType.Conflict,
         [JobAlreadyApplied] = ErrorType.Conflict,
+        [JobNotValidated] = ErrorType.Conflict,
         [InsufficientStock] = ErrorType.Conflict,
         [InitialStockNotAllowed] = ErrorType.Conflict,
         [NoOpenCashSession] = ErrorType.Conflict,

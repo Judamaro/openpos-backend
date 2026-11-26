@@ -80,7 +80,8 @@ public sealed class EndpointRulesTests : IClassFixture<EndpointRulesTests.ApiFac
     {
         var registered = _factory.Services.GetServices<IModuleMigrator>().Select(m => m.Module).ToHashSet();
 
-        foreach (var module in Architecture.ModuleNames)
+        // Contracts-only modules (a port published before its module exists) have no installer yet.
+        foreach (var module in Architecture.ModuleNames.Where(n => Architecture.Modules.Any(m => m.Module == n && m.Layer == Layer.Infrastructure)))
         {
             registered.ShouldContain(module, $"module {module} must register an IModuleMigrator (RegisterMigrators)");
         }

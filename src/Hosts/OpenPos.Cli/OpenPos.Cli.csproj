@@ -8,6 +8,7 @@
     <ProjectReference Include="..\..\Modules\Platform\OpenPos.Modules.Platform.Infrastructure\OpenPos.Modules.Platform.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Organization\OpenPos.Modules.Organization.Infrastructure\OpenPos.Modules.Organization.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Identity\OpenPos.Modules.Identity.Infrastructure\OpenPos.Modules.Identity.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Catalog\OpenPos.Modules.Catalog.Infrastructure\OpenPos.Modules.Catalog.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.CommandLine" />

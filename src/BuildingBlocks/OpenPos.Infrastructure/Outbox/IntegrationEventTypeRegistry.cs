@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using OpenPos.Application.Abstractions.Events;
+using OpenPos.SharedKernel.Events;
 
 namespace OpenPos.Infrastructure.Outbox;
 

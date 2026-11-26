@@ -3,7 +3,7 @@ using OpenPos.Application.Abstractions.Auditing;
 using OpenPos.Application.Abstractions.Events;
 using OpenPos.Application.Abstractions.Security;
 using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Application.Events;
+using OpenPos.Modules.Identity.Contracts.Events;
 using OpenPos.Modules.Identity.Application.Services;
 using OpenPos.Modules.Identity.Contracts;
 using OpenPos.Modules.Identity.Domain;

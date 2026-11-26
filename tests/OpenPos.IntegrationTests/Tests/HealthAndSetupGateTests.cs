@@ -39,7 +39,7 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
     [Fact]
     public async Task Non_whitelisted_routes_return_423_SETUP_REQUIRED_until_setup_completes()
     {
-        var response = await Client.GetAsync("/api/v1/products");
+        var response = await Client.GetAsync("/api/v1/no-such-route");
 
         response.StatusCode.ShouldBe((HttpStatusCode)423);
         response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
@@ -65,7 +65,7 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
     {
         await SetSetupCompletedAsync();
 
-        var response = await Client.GetAsync("/api/v1/products");
+        var response = await Client.GetAsync("/api/v1/no-such-route");
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound); // no such route, but no longer locked
     }

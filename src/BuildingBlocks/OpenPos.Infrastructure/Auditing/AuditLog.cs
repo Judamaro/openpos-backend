@@ -104,14 +104,24 @@ internal sealed class AuditLog(IDbSession session, IUnitOfWork unitOfWork, ICloc
             case JsonObject obj:
                 foreach (var key in obj.Select(p => p.Key).ToList())
                 {
-                    obj[key] = RedactNode(obj[key]);
+                    var child = obj[key];
+                    var redacted = RedactNode(child);
+                    if (!ReferenceEquals(child, redacted))
+                    {
+                        obj[key] = redacted;
+                    }
                 }
 
                 return obj;
             case JsonArray array:
                 for (var i = 0; i < array.Count; i++)
                 {
-                    array[i] = RedactNode(array[i]);
+                    var child = array[i];
+                    var redacted = RedactNode(child);
+                    if (!ReferenceEquals(child, redacted))
+                    {
+                        array[i] = redacted;
+                    }
                 }
 
                 return array;

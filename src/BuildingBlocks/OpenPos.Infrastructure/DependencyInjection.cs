@@ -9,6 +9,7 @@ using Npgsql;
 using OpenPos.Application.Abstractions.Auditing;
 using OpenPos.Application.Abstractions.Errors;
 using OpenPos.Application.Abstractions.Events;
+using OpenPos.SharedKernel.Events;
 using OpenPos.Application.Abstractions.Idempotency;
 using OpenPos.Application.Abstractions.Jobs;
 using OpenPos.Application.Abstractions.Messaging;

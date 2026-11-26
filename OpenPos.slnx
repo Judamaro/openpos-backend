@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/OpenPos.SharedKernel/OpenPos.SharedKernel.csproj" />
+    <Project Path="src/BuildingBlocks/OpenPos.Application.Abstractions/OpenPos.Application.Abstractions.csproj" />
+    <Project Path="src/BuildingBlocks/OpenPos.Infrastructure/OpenPos.Infrastructure.csproj" />
+    <Project Path="src/BuildingBlocks/OpenPos.Web/OpenPos.Web.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Platform/">
+    <Project Path="src/Modules/Platform/OpenPos.Modules.Platform.Domain/OpenPos.Modules.Platform.Domain.csproj" />
+    <Project Path="src/Modules/Platform/OpenPos.Modules.Platform.Application/OpenPos.Modules.Platform.Application.csproj" />
+    <Project Path="src/Modules/Platform/OpenPos.Modules.Platform.Contracts/OpenPos.Modules.Platform.Contracts.csproj" />
+    <Project Path="src/Modules/Platform/OpenPos.Modules.Platform.Infrastructure/OpenPos.Modules.Platform.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Hosts/">
+    <Project Path="src/Hosts/OpenPos.Api/OpenPos.Api.csproj" />
+    <Project Path="src/Hosts/OpenPos.Worker/OpenPos.Worker.csproj" />
+    <Project Path="src/Hosts/OpenPos.Cli/OpenPos.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OpenPos.SharedKernel.Tests/OpenPos.SharedKernel.Tests.csproj" />
+    <Project Path="tests/OpenPos.IntegrationTests/OpenPos.IntegrationTests.csproj" />
+    <Project Path="tests/OpenPos.ArchitectureTests/OpenPos.ArchitectureTests.csproj" />
+  </Folder>
+</Solution>

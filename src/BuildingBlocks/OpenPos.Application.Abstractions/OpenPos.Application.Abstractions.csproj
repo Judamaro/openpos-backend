@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
+  </ItemGroup>
+</Project>

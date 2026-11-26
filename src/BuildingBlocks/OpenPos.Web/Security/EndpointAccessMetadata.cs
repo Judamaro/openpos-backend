@@ -61,3 +61,23 @@ public static class EndpointAccessExtensions
         || metadata.GetMetadata<AuthenticatedUserMetadata>() is not null
         || metadata.GetMetadata<AnonymousPublicMetadata>() is not null;
 }
+
+/// <summary>Authentication scheme names of the API host.</summary>
+public static class OpenPosAuthSchemes
+{
+    /// <summary>Policy scheme that forwards to <see cref="ApiKey"/> or to the JWT bearer handler depending on the Authorization header.</summary>
+    public const string Selector = "OpenPos";
+
+    public const string ApiKey = "ApiKey";
+
+    /// <summary>API keys are sent as <c>Authorization: Bearer pos_sk_&lt;id&gt;_&lt;secret&gt;</c>.</summary>
+    public const string ApiKeyBearerPrefix = "Bearer pos_sk_";
+}
+
+public static class AllowPasswordChangePendingExtensions
+{
+    /// <summary>The endpoint stays usable while the user still has to change a reset password (change password, permissions, logout).</summary>
+    public static TBuilder AllowWhilePasswordChangePending<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new AllowPasswordChangePendingMetadata());
+}

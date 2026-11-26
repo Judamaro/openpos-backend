@@ -77,3 +77,15 @@ internal sealed class SystemStateEntryConfiguration : IEntityTypeConfiguration<S
         b.Property(x => x.Value).IsRequired();
     }
 }
+
+internal sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
+{
+    public void Configure(EntityTypeBuilder<Asset> b)
+    {
+        b.ToTable("assets");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.ContentType).IsRequired().HasMaxLength(100);
+        b.Property(x => x.Sha256).IsRequired().HasMaxLength(64);
+        b.Property(x => x.Path).IsRequired().HasMaxLength(300);
+    }
+}

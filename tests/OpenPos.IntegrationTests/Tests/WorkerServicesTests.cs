@@ -7,7 +7,10 @@ using Npgsql;
 using OpenPos.Application.Abstractions.Events;
 using OpenPos.Application.Abstractions.Jobs;
 using OpenPos.Application.Abstractions.Messaging;
+using Microsoft.Extensions.Configuration;
+using OpenPos.Infrastructure;
 using OpenPos.Infrastructure.Background;
+using OpenPos.Web.Modules;
 using OpenPos.Infrastructure.Options;
 using OpenPos.IntegrationTests.Infrastructure;
 using OpenPos.IntegrationTests.Probe;
@@ -79,5 +82,32 @@ public sealed class WorkerServicesTests(OpenPosFixture fixture) : ApiTestBase(fi
         ScheduledJobRunner.NextDelay(JobSchedule.Every(TimeSpan.FromMinutes(5)), now).ShouldBe(TimeSpan.FromMinutes(5));
         ScheduledJobRunner.NextDelay(JobSchedule.Cron("0 3 * * *"), now).ShouldBe(TimeSpan.FromHours(17));
         ScheduledJobRunner.NextDelay(JobSchedule.Cron("*/15 * * * *"), now).ShouldBe(TimeSpan.FromMinutes(15));
+    }
+}
+
+/// <summary>The worker and CLI compose the same modules as the API but without authentication: the container must still validate.</summary>
+public sealed class WorkerCompositionTests
+{
+    [Fact]
+    public void The_service_composition_of_the_worker_and_cli_validates_on_build()
+    {
+        var builder = Host.CreateApplicationBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Default"] = "Host=localhost;Port=1;Database=x;Username=x;Password=x",
+            ["Assets:Path"] = Path.GetTempPath(),
+        });
+        IModuleInstaller[] modules =
+        [
+            new OpenPos.Modules.Platform.Infrastructure.PlatformModuleInstaller(),
+            new OpenPos.Modules.Organization.Infrastructure.OrganizationModuleInstaller(),
+            new OpenPos.Modules.Identity.Infrastructure.IdentityModuleInstaller(),
+        ];
+        builder.Services.AddOpenPosInfrastructure(builder.Configuration);
+        builder.Services.AddModules(builder.Configuration, modules);
+        builder.Services.AddOpenPosBackgroundServices();
+        builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
+
+        Should.NotThrow(() => builder.Build().Dispose());
     }
 }

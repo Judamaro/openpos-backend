@@ -16,6 +16,76 @@ public interface ITokenFreshnessCheck
     Task<bool> IsStaleAsync(ClaimsPrincipal user, CancellationToken cancellationToken);
 }
 
+/// <summary>Permissions and limits of the authenticated actor, resolved from the database for the current request.</summary>
+public sealed record ResolvedActor(
+    string? Username,
+    IReadOnlySet<string> Permissions,
+    RoleLimits Limits,
+    bool IsServiceAccount,
+    bool MustChangePassword);
+
+public enum ActorResolutionStatus
+{
+    Resolved,
+
+    /// <summary>The token's <c>perm_version</c> is older than the user's (401 TOKEN_STALE).</summary>
+    Stale,
+
+    /// <summary>The user, session or API key no longer exists or was revoked (401 UNAUTHENTICATED).</summary>
+    Invalid,
+}
+
+public sealed record ActorResolution(ActorResolutionStatus Status, ResolvedActor? Actor = null);
+
+/// <summary>Implemented by the Identity module: loads effective permissions (cached by user, branch and perm_version) and checks token freshness.</summary>
+public interface IActorAuthorizationResolver
+{
+    Task<ActorResolution> ResolveAsync(ClaimsPrincipal principal, CancellationToken cancellationToken);
+}
+
+/// <summary>Authentication handlers that fail with a specific code (API_KEY_INVALID, ...) leave it here so the 401 carries it.</summary>
+public static class AuthFailure
+{
+    public const string ItemKey = "openpos.auth_error";
+}
+
+/// <summary>Endpoints a user may call while <c>must_change_password</c> is pending.</summary>
+public sealed record AllowPasswordChangePendingMetadata;
+
+/// <summary>Loads the <see cref="ResolvedActor"/> of authenticated requests and rejects stale tokens and revoked sessions.</summary>
+public sealed class ActorContextMiddleware(RequestDelegate next)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        if (context.User.Identity?.IsAuthenticated == true
+            && context.RequestServices.GetService(typeof(IActorAuthorizationResolver)) is IActorAuthorizationResolver resolver)
+        {
+            var resolution = await resolver.ResolveAsync(context.User, context.RequestAborted);
+            switch (resolution.Status)
+            {
+                case ActorResolutionStatus.Stale:
+                    await ProblemResult.WriteAsync(context, Error.From(ErrorCodes.TokenStale));
+                    return;
+                case ActorResolutionStatus.Invalid:
+                    await ProblemResult.WriteAsync(context, Error.From(ErrorCodes.Unauthenticated));
+                    return;
+            }
+
+            var resolved = resolution.Actor!;
+            context.Items[HttpContextCurrentActor.ResolvedActorItemKey] = resolved;
+            if (resolved.MustChangePassword
+                && context.GetEndpoint()?.Metadata.GetMetadata<AllowPasswordChangePendingMetadata>() is null
+                && context.GetEndpoint()?.Metadata.GetMetadata<AnonymousPublicMetadata>() is null)
+            {
+                await ProblemResult.WriteAsync(context, Error.From(ErrorCodes.Forbidden, detail: "PASSWORD_CHANGE_REQUIRED"));
+                return;
+            }
+        }
+
+        await next(context);
+    }
+}
+
 public sealed class TokenStaleMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, IEnumerable<ITokenFreshnessCheck> checks)
@@ -66,21 +136,52 @@ public sealed class PermissionAuthorizationMiddleware(RequestDelegate next, ILog
 
         if (!actor.IsAuthenticated)
         {
-            await ProblemResult.WriteAsync(context, Error.From(ErrorCodes.Unauthenticated));
+            var failure = context.Items.TryGetValue(AuthFailure.ItemKey, out var item) && item is Error authError
+                ? authError
+                : Error.From(ErrorCodes.Unauthenticated);
+            await ProblemResult.WriteAsync(context, failure);
             return;
         }
 
         if (requirement is not null && !permissions.Has(requirement.Permission))
         {
-            await RecordDeniedAsync(context, requirement.Permission, sensitive, audit);
-            await ProblemResult.WriteAsync(context, Error.From(ErrorCodes.Forbidden, detail: requirement.Permission));
-            return;
+            // A sensitive permission may be satisfied by a supervisor override (X-Override-Token, spec CFG-02 RN-5/6).
+            var decision = await permissions.RequireOrOverrideAsync(requirement.Permission, context.RequestAborted);
+            if (decision.IsFailure)
+            {
+                await RecordDeniedAsync(context, requirement.Permission, sensitive, audit, decision.Error.Code);
+                await ProblemResult.WriteAsync(context, decision.Error.Code == ErrorCodes.Forbidden
+                    ? Error.From(ErrorCodes.Forbidden, detail: requirement.Permission)
+                    : decision.Error);
+                return;
+            }
+
+            await RecordOverrideUsedAsync(context, requirement.Permission, decision.Value, audit);
         }
 
         await next(context);
     }
 
-    private async Task RecordDeniedAsync(HttpContext context, string permission, ISensitivePermissionCatalog sensitive, IAuditLog audit)
+    private async Task RecordOverrideUsedAsync(HttpContext context, string permission, PermissionDecision decision, IAuditLog audit)
+    {
+        try
+        {
+            await audit.RecordAsync(
+                new AuditEntry(
+                    "security.override.used",
+                    EntityType: "endpoint",
+                    EntityId: $"{context.Request.Method} {context.Request.Path}",
+                    After: new { permission },
+                    AuthorizedBy: decision.AuthorizedBy),
+                context.RequestAborted);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not audit the override used for {Permission}", permission);
+        }
+    }
+
+    private async Task RecordDeniedAsync(HttpContext context, string permission, ISensitivePermissionCatalog sensitive, IAuditLog audit, string reason)
     {
         if (!sensitive.IsSensitive(permission))
         {
@@ -94,7 +195,7 @@ public sealed class PermissionAuthorizationMiddleware(RequestDelegate next, ILog
                     "security.permission.denied",
                     EntityType: "endpoint",
                     EntityId: $"{context.Request.Method} {context.Request.Path}",
-                    After: new { permission }),
+                    After: new { permission, reason }),
                 context.RequestAborted);
         }
         catch (Exception ex)

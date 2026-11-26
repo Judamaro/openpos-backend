@@ -16,7 +16,15 @@ internal static class ApiServiceExtensions
 {
     public static IServiceCollection AddOpenPosAuthentication(this IServiceCollection services)
     {
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        // One default scheme that picks the handler per request: API keys (`Bearer pos_sk_...`, registered by the Identity module)
+        // or the JWT bearer handler for everything else.
+        services.AddAuthentication(OpenPosAuthSchemes.Selector)
+            .AddPolicyScheme(OpenPosAuthSchemes.Selector, "API key or JWT", options =>
+                options.ForwardDefaultSelector = context =>
+                    context.Request.Headers.Authorization.ToString().StartsWith(OpenPosAuthSchemes.ApiKeyBearerPrefix, StringComparison.Ordinal)
+                        ? OpenPosAuthSchemes.ApiKey
+                        : JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
             .Configure<JwtTokenService>((options, jwt) =>
             {

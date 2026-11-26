@@ -30,6 +30,11 @@ public sealed class ProblemResult(Error error) : IResult
             response.Headers.WWWAuthenticate = "Bearer";
         }
 
+        if (Error.Extensions?.TryGetValue(Error.RetryAfterSecondsKey, out var retryAfter) == true && retryAfter is int seconds)
+        {
+            response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         await JsonSerializer.SerializeAsync(response.Body, problem, json, httpContext.RequestAborted);
     }
 }

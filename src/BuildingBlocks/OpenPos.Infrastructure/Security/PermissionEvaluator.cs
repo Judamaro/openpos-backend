@@ -6,7 +6,7 @@ using OpenPos.SharedKernel.Results;
 namespace OpenPos.Infrastructure.Security;
 
 /// <summary>Evaluates permissions against <see cref="ICurrentActor.Permissions"/> and, when missing, a valid override grant.</summary>
-internal sealed class PermissionEvaluator(ICurrentActor actor) : IPermissionEvaluator
+internal sealed class PermissionEvaluator(ICurrentActor actor, ISensitivePermissionCatalog sensitive, IOverrideTokenConsumer? consumer = null) : IPermissionEvaluator
 {
     public bool Has(string permission) => actor.IsAuthenticated && actor.Permissions.Contains(permission);
 
@@ -23,6 +23,28 @@ internal sealed class PermissionEvaluator(ICurrentActor actor) : IPermissionEval
         }
 
         return Error.From(ErrorCodes.Forbidden, detail: permission);
+    }
+
+    public async Task<Result<PermissionDecision>> RequireOrOverrideAsync(string permission, CancellationToken cancellationToken = default)
+    {
+        var immediate = RequireOrOverride(permission);
+        if (immediate.IsSuccess
+            || consumer is null
+            || !sensitive.IsSensitive(permission)
+            || string.IsNullOrWhiteSpace(actor.OverrideToken)
+            || !actor.IsAuthenticated)
+        {
+            return immediate;
+        }
+
+        var grant = await consumer.ConsumeAsync(actor.OverrideToken, permission, cancellationToken);
+        if (grant.IsFailure)
+        {
+            return grant.Error;
+        }
+
+        actor.GrantOverride(grant.Value);
+        return new PermissionDecision(ViaOverride: true, AuthorizedBy: grant.Value.AuthorizedBy);
     }
 }
 
@@ -53,6 +75,11 @@ internal sealed class BackgroundActor : ICurrentActor
     public RoleLimits RoleLimits => RoleLimits.Unlimited;
 
     public OverrideGrant? OverrideGrant => null;
+
+    public string? OverrideToken => null;
+
+    public void GrantOverride(OverrideGrant grant) =>
+        throw new InvalidOperationException("Overrides exist only for authenticated HTTP requests.");
 
     public string? Ip => null;
 

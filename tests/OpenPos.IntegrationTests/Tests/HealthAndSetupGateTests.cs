@@ -20,6 +20,7 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
     public async Task Ready_reports_unhealthy_when_a_migration_is_pending()
     {
         // Rolling the history back by one row simulates a pending migration; the check must notice it.
+        var lastMigration = await ScalarAsync<string>("SELECT max(migration_id) FROM platform.__ef_migrations_history");
         var removed = await ExecuteSqlAsync("DELETE FROM platform.__ef_migrations_history WHERE migration_id = (SELECT max(migration_id) FROM platform.__ef_migrations_history)");
         try
         {
@@ -29,7 +30,7 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
         }
         finally
         {
-            await ExecuteSqlAsync("INSERT INTO platform.__ef_migrations_history (migration_id, product_version) VALUES ('20261126194140_Initial', '10.0.15') ON CONFLICT DO NOTHING");
+            await ExecuteSqlAsync("INSERT INTO platform.__ef_migrations_history (migration_id, product_version) VALUES (@id, '10.0.15') ON CONFLICT DO NOTHING", ("id", lastMigration));
         }
 
         (await Client.GetAsync("/health/ready")).StatusCode.ShouldBe(HttpStatusCode.OK);

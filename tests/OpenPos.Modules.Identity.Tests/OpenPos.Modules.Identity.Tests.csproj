@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Identity\OpenPos.Modules.Identity.Domain\OpenPos.Modules.Identity.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Identity\OpenPos.Modules.Identity.Application\OpenPos.Modules.Identity.Application.csproj" />
+  </ItemGroup>
+</Project>

@@ -33,6 +33,12 @@ public interface ICurrentActor
 
     OverrideGrant? OverrideGrant { get; }
 
+    /// <summary>Raw <c>X-Override-Token</c> header of the request, if any (spec CFG-02 RN-6).</summary>
+    string? OverrideToken { get; }
+
+    /// <summary>Records that a supervisor override was consumed for this request; later audit entries carry <c>authorized_by</c>.</summary>
+    void GrantOverride(OverrideGrant grant);
+
     string? Ip { get; }
 
     string? UserAgent { get; }

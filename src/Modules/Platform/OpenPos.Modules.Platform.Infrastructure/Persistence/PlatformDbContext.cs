@@ -21,6 +21,8 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
 
     public DbSet<SystemStateEntry> SystemState => Set<SystemStateEntry>();
 
+    public DbSet<Asset> Assets => Set<Asset>();
+
     protected override string Schema => SchemaName;
 
     protected override void ConfigureModule(ModelBuilder modelBuilder) =>

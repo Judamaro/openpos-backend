@@ -9,9 +9,9 @@ modular monolith (Clean Architecture per module), exposing a documented REST API
 * Functional specification: [`docs/spec/tdd.md`](docs/spec/tdd.md). Architecture and plan:
   [`docs/architecture/implementation-plan.md`](docs/architecture/implementation-plan.md).
 
-> **Status:** MVP in progress. Phase F0 (foundations) is in place: building blocks, the `platform` module (outbox, inbox,
-> idempotency, tamper-evident audit log), API/worker/CLI hosts, health checks, OpenAPI, deployment files and the test
-> harness. Business modules arrive in the following phases.
+> **Status:** MVP in progress. Phase F0 (foundations: building blocks, the `platform` module, hosts, test harness) and phase F1
+> (the `organization` and `identity` modules: setup wizard, business settings, branches/registers/terminals, users, roles,
+> authentication, overrides, API keys) are in place. The remaining business modules arrive in the following phases.
 
 ## Quickstart with Docker Compose
 
@@ -35,6 +35,23 @@ under a PostgreSQL advisory lock, so replicas never migrate concurrently.
 Until the first-run wizard completes, every endpoint except `/api/v1/setup*`, `/api/v1/auth*`, `/health*`, `/docs*` and the
 OpenAPI document answers `423 SETUP_REQUIRED`.
 
+### First run
+
+`POST /api/v1/setup` (public, only while the installation is not configured) creates the business settings, the administrator,
+the main branch, the register "Caja 1" and a default terminal in one transaction, and returns the device token of that terminal
+once. `GET /api/v1/setup/status` tells whether it was done; `GET /api/v1/setup/currencies` lists the ISO 4217 currencies.
+
+```bash
+curl -sX POST localhost:8080/api/v1/setup -H 'content-type: application/json' -d '{
+  "business": { "legal_name": "Mi Tienda SAS", "tax_id": "800197268-4", "country_code": "CO", "base_currency": "COP", "timezone": "America/Bogota" },
+  "admin": { "username": "admin", "full_name": "Administrador", "password": "a-long-passphrase-of-your-own" }
+}'
+curl -sX POST localhost:8080/api/v1/auth/login -H 'content-type: application/json' -d '{"username":"admin","password":"a-long-passphrase-of-your-own"}'
+```
+
+Passwords need 10 to 128 characters, must not be in the embedded list of compromised passwords and must not contain the username or
+the business name. Terminals are paired with `POST /api/v1/registers/{id}/pairing-codes` followed by `POST /api/v1/terminals/pair`.
+
 Data lives in the named volumes `db-data` (PostgreSQL), `assets` (logos, uploads) and `backups`.
 
 ### Configuration
@@ -47,6 +64,7 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `ConnectionStrings__Migrations` | Optional connection string with DDL rights, used only to run migrations |
 | `Jwt__SigningKey` | HS256 signing key, 32+ characters (required) |
 | `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenMinutes` | Token settings (defaults `openpos`, `openpos`, 15) |
+| `Assets__Path` | Folder of the asset store (business logo); the compose files mount the `assets` volume at `/data/assets` |
 | `Cors__AllowedOrigins__0` ... | Allowed browser origins |
 | `RateLimiting__PublicPerMinute` | Per-IP limit for public endpoints (default 120) |
 | `Database__MigrateOnStartup` | `true` by default; set `false` to migrate only with `pos migrate` |
@@ -87,7 +105,7 @@ dotnet run --project src/Hosts/OpenPos.Cli -- migrate     # CLI binary name: pos
 
 ```
 src/BuildingBlocks/   SharedKernel, Application.Abstractions, Infrastructure, Web (shared by every module)
-src/Modules/<Module>/ Domain, Application, Contracts, Infrastructure (Platform today; more per phase)
+src/Modules/<Module>/ Domain, Application, Contracts, Infrastructure (Platform, Organization, Identity; more per phase)
 src/Hosts/            OpenPos.Api, OpenPos.Worker, OpenPos.Cli
 tests/                SharedKernel.Tests, IntegrationTests (Testcontainers), ArchitectureTests
 deploy/               Dockerfiles, docker-compose.yml, .env.example

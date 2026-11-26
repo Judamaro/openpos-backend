@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\OpenPos.Modules.Organization.Domain\OpenPos.Modules.Organization.Domain.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Organization.Application\OpenPos.Modules.Organization.Application.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Organization.Contracts\OpenPos.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Infrastructure\OpenPos.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Web\OpenPos.Web.csproj" />
+    <ProjectReference Include="..\..\Platform\OpenPos.Modules.Platform.Contracts\OpenPos.Modules.Platform.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\OpenPos.Modules.Identity.Contracts\OpenPos.Modules.Identity.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+    <EmbeddedResource Include="Seed\iso4217.csv" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPos.IntegrationTests" />
+  </ItemGroup>
+</Project>

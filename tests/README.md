@@ -3,8 +3,10 @@
 | Project | Needs a container? | Content |
 | --- | --- | --- |
 | `OpenPos.SharedKernel.Tests` | no | Value objects, rounding (HALF_UP / HALF_EVEN, increments), barcode check digits, Luhn, PAN detection and redaction, phone normalization, error catalog |
+| `OpenPos.Modules.Identity.Tests` | no | PIN rules, password policy, lockout arithmetic, user / role / API key / session domain behaviour, the Annex A role mapping |
+| `OpenPos.Modules.Organization.Tests` | no | NIT check digit and tax-id validator selection, business settings rules (currency lock, patch semantics), ticket numbering, terminal and register behaviour |
 | `OpenPos.ArchitectureTests` | no | Dependency rules of the implementation plan for **every** `OpenPos.Modules.*` assembly, card-data names, endpoint access metadata, host/installer registration |
-| `OpenPos.IntegrationTests` | **yes** (PostgreSQL 17) | The real API host and database: dispatcher pipeline, idempotency, outbox/inbox, audit hash chain, health, setup gate, Problem Details, authorization |
+| `OpenPos.IntegrationTests` | **yes** (PostgreSQL 17) | The real API host and database: dispatcher pipeline, idempotency, outbox/inbox, audit hash chain, health, Problem Details, authorization, and the F1 scenarios (setup wizard, business settings and logo, terminals and pairing, ticket numbering, login / refresh / PIN / lockouts, roles, overrides, API keys) |
 
 Run everything (the repository uses the Microsoft Testing Platform runner, see `global.json`):
 
@@ -43,9 +45,8 @@ public sealed class MyTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     [Fact]
     public async Task Example()
     {
-        await SetSetupCompletedAsync();                              // open the SetupGate
-        using var client = CreateAuthenticatedClient("catalog.read"); // JWT with these permissions
-        var response = await client.GetAsync("/api/v1/...");
+        var cashier = await CreateCashierClientAsync();               // setup + paired terminal + cajero signed in by PIN
+        var response = await cashier.Client.GetAsync("/api/v1/...");   // bearer token and X-Device-Token already set
 
         var result = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new MyCommand()));
         (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")).ShouldBe(1);
@@ -53,12 +54,37 @@ public sealed class MyTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 }
 ```
 
-* One PostgreSQL container and one `WebApplicationFactory<Program>` are shared by the whole collection; Respawn wipes the
-  data (schema `platform`, except the migrations history) before every test.
-* `Client` is an anonymous client, `CreateAuthenticatedClient(...)` issues real access tokens through `JwtTokenService`
-  (permissions travel as `perm` claims until the Identity module resolves them from the database).
+* One PostgreSQL container and one `WebApplicationFactory<Program>` are shared by the whole collection. Respawn wipes the data of the
+  schemas `platform`, `organization` and `identity` before every test, except the reference data (`organization.currencies`,
+  `organization.currency_denominations`, `identity.permissions`); the roles, their permissions and the security settings are
+  seeded again after each reset. **When you add a module, add its schema to `SchemasToInclude` in `OpenPosFixture`** (and its seed
+  tables to `TablesToIgnore` or re-seed them in `ResetAsync`).
 * `WithScopeAsync` runs code in a DI scope like a request would; `IOutboxProcessor.ProcessPendingAsync()` dispatches the outbox
   synchronously.
 * `ScalarAsync` / `ExecuteSqlAsync` run SQL as the database owner, e.g. to inspect or tamper with rows.
 * The test assembly contains a **probe module** (`Probe/`) with endpoints, commands, handlers, integration events and a
-  DbContext used to exercise the building blocks; copy its patterns for new tests.
+  DbContext used to exercise the building blocks; copy its patterns for new tests. `POST /api/v1/_probe/sensitive` is guarded by the
+  sensitive permission `sales.void` and is handy for override tests.
+
+### Getting an authenticated caller
+
+All helpers go through the real API (the wizard, the user endpoints, the login endpoints), so they exercise the production code and
+leave the database in a realistic state. They are idempotent within a test where it makes sense. Every client is disposed with the test.
+
+| Helper | What you get |
+| --- | --- |
+| `await CompleteSetupAsync()` | Runs `POST /api/v1/setup` (business "Tienda de Prueba SAS", NIT `800197268-4`, COP, `America/Bogota`, admin `admin`, branch, "Caja 1" prefix `A-`, default terminal) and opens the SetupGate. Returns `SetupInfo(AdminUsername, AdminPassword, AdminUserId, BranchId, RegisterId, TerminalId, DeviceToken)` |
+| `await CreateAdminClientAsync()` | `HttpClient` signed in as that administrator (runs the setup if needed) |
+| `await CreateUserAsync(roleCode, username?, withPin = true, password?)` | A user with a system or custom role on all branches; returns `TestUser(Id, Username, Password, Pin, RoleCode)` |
+| `await CreateSupervisorClientAsync()` | `(HttpClient Client, TestUser User)` for a new `supervisor` signed in with the password; `User.Pin` is the PIN to authorize overrides |
+| `await CreateCashierClientAsync()` | `CashierSession(Client, User, TerminalId, DeviceToken, BranchId, RegisterId)`: a new `cajero` signed in by PIN on a newly paired terminal; `Client` sends `Authorization` and `X-Device-Token` |
+| `await LoginAsync(username, password, deviceToken?)` | `HttpClient` with the bearer token of that user |
+| `await PairTerminalAsync(adminClient, registerId)` | `(TerminalId, DeviceToken)` through the pairing-code flow |
+| `CreateAuthenticatedClient(params string[] permissions)` / `(userId, permissions)` | A client whose user holds exactly those permissions (a throw-away role inserted with SQL). Permissions are resolved from the database like for any user; the token carries no permission claims |
+| `NewClient()` | A plain client of the test host, disposed with the test |
+| `Json` | The API's JSON options (snake_case, UPPER_SNAKE enums) for building bodies |
+| `TestPassword` | The password of every helper-created user (long and not compromised) |
+| `Clock` | The `TestClock` that replaces `IClock`: `Clock.Advance(TimeSpan)` moves lockout windows, override and refresh-token lifetimes without sleeping; it is reset before each test. Access tokens are still validated against the real time, so do not use a token issued after advancing the clock by more than its lifetime |
+
+Rate limiting of public endpoints is effectively disabled in the test host (`RateLimiting:PublicPerMinute`), the asset store writes
+to a temporary folder (`Assets:Path`), and `SetSetupCompletedAsync()` still exists when you only need the SetupGate open without any data.

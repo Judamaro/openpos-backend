@@ -99,3 +99,20 @@ public sealed class SystemStateEntry
 
     public DateTimeOffset UpdatedAt { get; set; }
 }
+
+/// <summary>Row of <c>platform.assets</c>: registry of binary assets kept by the asset store.</summary>
+public sealed class Asset
+{
+    public Guid Id { get; set; }
+
+    public string ContentType { get; set; } = string.Empty;
+
+    public long Size { get; set; }
+
+    public string Sha256 { get; set; } = string.Empty;
+
+    /// <summary>Path of the content relative to the store root.</summary>
+    public string Path { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAt { get; set; }
+}

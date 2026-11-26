@@ -38,5 +38,6 @@ public static class DependencyInjection
     /// <summary>Token staleness check followed by central permission authorization. Call after routing and authentication.</summary>
     public static IApplicationBuilder UseOpenPosAuthorization(this IApplicationBuilder app) =>
         app.UseMiddleware<TokenStaleMiddleware>()
+           .UseMiddleware<ActorContextMiddleware>()
            .UseMiddleware<PermissionAuthorizationMiddleware>();
 }

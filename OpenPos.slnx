@@ -11,6 +11,18 @@
     <Project Path="src/Modules/Platform/OpenPos.Modules.Platform.Contracts/OpenPos.Modules.Platform.Contracts.csproj" />
     <Project Path="src/Modules/Platform/OpenPos.Modules.Platform.Infrastructure/OpenPos.Modules.Platform.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/Modules/Organization/">
+    <Project Path="src/Modules/Organization/OpenPos.Modules.Organization.Domain/OpenPos.Modules.Organization.Domain.csproj" />
+    <Project Path="src/Modules/Organization/OpenPos.Modules.Organization.Application/OpenPos.Modules.Organization.Application.csproj" />
+    <Project Path="src/Modules/Organization/OpenPos.Modules.Organization.Contracts/OpenPos.Modules.Organization.Contracts.csproj" />
+    <Project Path="src/Modules/Organization/OpenPos.Modules.Organization.Infrastructure/OpenPos.Modules.Organization.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Identity/">
+    <Project Path="src/Modules/Identity/OpenPos.Modules.Identity.Domain/OpenPos.Modules.Identity.Domain.csproj" />
+    <Project Path="src/Modules/Identity/OpenPos.Modules.Identity.Application/OpenPos.Modules.Identity.Application.csproj" />
+    <Project Path="src/Modules/Identity/OpenPos.Modules.Identity.Contracts/OpenPos.Modules.Identity.Contracts.csproj" />
+    <Project Path="src/Modules/Identity/OpenPos.Modules.Identity.Infrastructure/OpenPos.Modules.Identity.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/Hosts/">
     <Project Path="src/Hosts/OpenPos.Api/OpenPos.Api.csproj" />
     <Project Path="src/Hosts/OpenPos.Worker/OpenPos.Worker.csproj" />
@@ -18,6 +30,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OpenPos.SharedKernel.Tests/OpenPos.SharedKernel.Tests.csproj" />
+    <Project Path="tests/OpenPos.Modules.Identity.Tests/OpenPos.Modules.Identity.Tests.csproj" />
+    <Project Path="tests/OpenPos.Modules.Organization.Tests/OpenPos.Modules.Organization.Tests.csproj" />
     <Project Path="tests/OpenPos.IntegrationTests/OpenPos.IntegrationTests.csproj" />
     <Project Path="tests/OpenPos.ArchitectureTests/OpenPos.ArchitectureTests.csproj" />
   </Folder>

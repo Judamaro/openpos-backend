@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using Npgsql;
+using OpenPos.Modules.Identity.Infrastructure.Seed;
 using Respawn;
 using Testcontainers.PostgreSql;
 
@@ -42,8 +43,18 @@ public sealed class OpenPosFixture : IAsyncLifetime
         _respawner = await Respawner.CreateAsync(connection, new RespawnerOptions
         {
             DbAdapter = DbAdapter.Postgres,
-            SchemasToInclude = ["platform"],
-            TablesToIgnore = [new Respawn.Graph.Table("platform", "__ef_migrations_history")],
+            SchemasToInclude = ["platform", "organization", "identity"],
+            TablesToIgnore =
+            [
+                new Respawn.Graph.Table("platform", "__ef_migrations_history"),
+                new Respawn.Graph.Table("organization", "__ef_migrations_history"),
+                new Respawn.Graph.Table("identity", "__ef_migrations_history"),
+
+                // Reference data seeded by the migrators: kept between tests.
+                new Respawn.Graph.Table("organization", "currencies"),
+                new Respawn.Graph.Table("organization", "currency_denominations"),
+                new Respawn.Graph.Table("identity", "permissions"),
+            ],
         });
     }
 
@@ -52,6 +63,9 @@ public sealed class OpenPosFixture : IAsyncLifetime
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
         await _respawner!.ResetAsync(connection);
+
+        // Roles, role permissions and the security settings are wiped with the rest: seed them again.
+        await IdentitySeeder.SeedAsync(ConnectionString, CancellationToken.None);
     }
 
     public async ValueTask DisposeAsync()

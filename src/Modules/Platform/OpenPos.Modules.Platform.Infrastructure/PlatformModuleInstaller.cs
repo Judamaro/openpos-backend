@@ -21,6 +21,8 @@ public sealed class PlatformModuleInstaller : IModuleInstaller
         services.AddModuleDbContext<PlatformDbContext>(PlatformDbContext.SchemaName);
         services.AddHandlersFromAssembly(typeof(VerifyAuditChainQuery).Assembly);
         services.AddScoped<ISystemStateStore, SystemStateStore>();
+        services.AddOptions<AssetStoreOptions>().Bind(configuration.GetSection(AssetStoreOptions.Section)).ValidateDataAnnotations();
+        services.AddScoped<IAssetStore, FileSystemAssetStore>();
         services.AddSingleton<ISetupStatusProvider, SystemStateSetupStatusProvider>();
         services.AddScheduledJob<AuditChainVerificationJob>();
         services.AddScheduledJob<AuditPartitionMaintenanceJob>();

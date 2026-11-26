@@ -39,6 +39,9 @@ public static class DependencyInjection
             throw new InvalidOperationException("ConnectionStrings:Default is not configured (set ConnectionStrings__Default).");
         }
 
+        // Dapper reads snake_case columns into PascalCase properties (legal_name into LegalName).
+        Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
+
         services.AddSingleton(new DatabaseSettings(connectionString, configuration.GetConnectionString("Migrations")));
         services.AddSingleton(NpgsqlDataSource.Create(connectionString));
         services.AddSingleton(TimeProvider.System);
@@ -74,6 +77,9 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<ITokenHasher, TokenHasher>();
         services.AddSingleton<ISecureTokenGenerator, SecureTokenGenerator>();
+
+        // Hosts that never issue tokens (worker, CLI) still compose the Identity handlers; AddOpenPosJwt replaces this placeholder.
+        services.TryAddSingleton<IJwtTokenService, JwtNotConfigured>();
         services.AddScoped<IPermissionEvaluator, PermissionEvaluator>();
         services.AddSingleton<ISensitivePermissionCatalog, SensitivePermissionCatalog>();
         services.AddSingleton<IExceptionMapper, ConcurrencyExceptionMapper>();

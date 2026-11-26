@@ -31,6 +31,14 @@ public sealed class OpenPosProblemFactory(ErrorTitleProvider titles)
             problem.Extensions["errors"] = error.Errors.Select(e => new { field = e.Field, code = e.Code, message = e.Message }).ToList();
         }
 
+        if (error.Extensions is { Count: > 0 })
+        {
+            foreach (var (key, value) in error.Extensions)
+            {
+                problem.Extensions[key] = value;
+            }
+        }
+
         problem.Extensions["request_id"] = context.TraceIdentifier;
         return problem;
     }

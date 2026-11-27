@@ -7,12 +7,13 @@ using OpenPos.Infrastructure.Logging;
 using OpenPos.Infrastructure.Migrations;
 using OpenPos.Modules.Catalog.Infrastructure;
 using OpenPos.Modules.Identity.Infrastructure;
+using OpenPos.Modules.Inventory.Infrastructure;
 using OpenPos.Modules.Organization.Infrastructure;
 using OpenPos.Modules.Platform.Infrastructure;
 using OpenPos.Web.Modules;
 
 // Same module list as the hosts (migrations of every module must be known to the CLI).
-IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller()];
+IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller()];
 
 var root = new RootCommand("OpenPOS command line: operational tasks for self-hosters.");
 

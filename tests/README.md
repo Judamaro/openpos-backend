@@ -6,8 +6,9 @@
 | `OpenPos.Modules.Identity.Tests` | no | PIN rules, password policy, lockout arithmetic, user / role / API key / session domain behaviour, the Annex A role mapping |
 | `OpenPos.Modules.Organization.Tests` | no | NIT check digit and tax-id validator selection, business settings rules (currency lock, patch semantics), ticket numbering, terminal and register behaviour |
 | `OpenPos.Modules.Catalog.Tests` | no | Scale barcode parser, SKU/prefix generation, tax period overlap and resolution order, category tree depth, product/variant/import-job rules, the CSV import planner |
+| `OpenPos.Modules.Inventory.Tests` | no | The stock ledger aggregate (weighted average cost, on_hand <= 0 reset, D-05 negative rule, threshold crossing and re-arm, sign rules, on_hand = sum of movements for random sequences), adjustment reasons and state machine, approval threshold, alerts and discrepancies |
 | `OpenPos.ArchitectureTests` | no | Dependency rules of the implementation plan for **every** `OpenPos.Modules.*` assembly, card-data names, endpoint access metadata, host/installer registration |
-| `OpenPos.IntegrationTests` | **yes** (PostgreSQL 17) | The real API host and database: dispatcher pipeline, idempotency, outbox/inbox, audit hash chain, health, Problem Details, authorization, and the F1 and F2 scenarios (catalog, taxes, CSV import/export, POS search; setup wizard, business settings and logo, terminals and pairing, ticket numbering, login / refresh / PIN / lockouts, roles, overrides, API keys) |
+| `OpenPos.IntegrationTests` | **yes** (PostgreSQL 17) | The real API host and database: dispatcher pipeline, idempotency, outbox/inbox, audit hash chain, health, Problem Details, authorization, and the F1, F2 and F3 scenarios (inventory: adjustments, initial stock, sale stock contract, concurrency, low-stock alerts; catalog, taxes, CSV import/export, POS search; setup wizard, business settings and logo, terminals and pairing, ticket numbering, login / refresh / PIN / lockouts, roles, overrides, API keys) |
 
 Run everything (the repository uses the Microsoft Testing Platform runner, see `global.json`):
 
@@ -56,8 +57,8 @@ public sealed class MyTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 ```
 
 * One PostgreSQL container and one `WebApplicationFactory<Program>` are shared by the whole collection. Respawn wipes the data of the
-  schemas `platform`, `organization`, `identity` and `catalog` before every test, except the reference data (`organization.currencies`,
-  `organization.currency_denominations`, `identity.permissions`); the roles, their permissions and the security settings are
+  schemas `platform`, `organization`, `identity`, `catalog` and `inventory` before every test, except the reference data (`organization.currencies`,
+  `organization.currency_denominations`, `identity.permissions`, `inventory.adjustment_reasons`); the roles, their permissions and the security settings are
   seeded again after each reset. **When you add a module, add its schema to `SchemasToInclude` in `OpenPosFixture`** (and its seed
   tables to `TablesToIgnore` or re-seed them in `ResetAsync`).
 * `WithScopeAsync` runs code in a DI scope like a request would; `IOutboxProcessor.ProcessPendingAsync()` dispatches the outbox
@@ -95,3 +96,11 @@ to a temporary folder (`Assets:Path`), and `SetSetupCompletedAsync()` still exis
 `CatalogTestBase` (Tests/) adds helpers on top of `ApiTestBase`: `CreateCategoryAsync`, `CreateProductAsync`, `CreateTaxRateAsync`, `CreateTaxProfileAsync`,
 `UploadCsvAsync` and `PatchAsync`/`PutAsync` with `If-Match`. CSV import jobs are processed by the Worker in production; in tests call
 `RunImportJobsAsync()` (it runs `IImportJobProcessor.ProcessPendingAsync()` synchronously) after uploading and after applying.
+
+### Inventory tests
+
+`InventoryTestBase` (Tests/) adds `CreateVariantAsync` (tracked or not, `allow_negative_stock`, threshold, cost), `AdjustAsync`, `ReceiveAsync` (a posted CORRECTION entry with cost), `ImportInitialStockAsync`
+and SQL checks (`OnHandAsync`, `MovementSumAsync`, `OutboxCountAsync`...). Sales does not exist yet, so the stock side of a sale is driven through the public contract:
+`SellAsync(branch, saleId, offline, (variantId, quantity)...)` calls `IInventoryLedger.RecordSaleAsync` in a DI scope and `WithLedgerAsync(l => l.ReverseSaleAsync(id))` the reversal.
+The contract joins the active transaction (`IUnitOfWork.BeginAsync`) or opens and commits its own, which the atomicity tests rely on. Tokens issued by `CreateAuthenticatedClient` carry a random
+branch id: always pass `branch_id` explicitly.

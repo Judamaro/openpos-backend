@@ -52,6 +52,7 @@
   <data name="CODE_AMBIGUOUS" xml:space="preserve"><value>El código coincide con más de un producto</value></data>
   <data name="JOB_ALREADY_APPLIED" xml:space="preserve"><value>El trabajo ya fue aplicado</value></data>
   <data name="JOB_NOT_VALIDATED" xml:space="preserve"><value>El trabajo todavía no está validado</value></data>
+  <data name="INVALID_STATE" xml:space="preserve"><value>El recurso no está en un estado que permita la operación</value></data>
   <data name="INSUFFICIENT_STOCK" xml:space="preserve"><value>Stock insuficiente</value></data>
   <data name="INITIAL_STOCK_NOT_ALLOWED" xml:space="preserve"><value>No se permite stock inicial: ya hay movimientos</value></data>
   <data name="NO_OPEN_CASH_SESSION" xml:space="preserve"><value>No hay una caja abierta</value></data>

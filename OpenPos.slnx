@@ -30,7 +30,10 @@
     <Project Path="src/Modules/Catalog/OpenPos.Modules.Catalog.Infrastructure/OpenPos.Modules.Catalog.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/Modules/Inventory/">
+    <Project Path="src/Modules/Inventory/OpenPos.Modules.Inventory.Domain/OpenPos.Modules.Inventory.Domain.csproj" />
+    <Project Path="src/Modules/Inventory/OpenPos.Modules.Inventory.Application/OpenPos.Modules.Inventory.Application.csproj" />
     <Project Path="src/Modules/Inventory/OpenPos.Modules.Inventory.Contracts/OpenPos.Modules.Inventory.Contracts.csproj" />
+    <Project Path="src/Modules/Inventory/OpenPos.Modules.Inventory.Infrastructure/OpenPos.Modules.Inventory.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/Hosts/">
     <Project Path="src/Hosts/OpenPos.Api/OpenPos.Api.csproj" />
@@ -42,6 +45,7 @@
     <Project Path="tests/OpenPos.Modules.Identity.Tests/OpenPos.Modules.Identity.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Organization.Tests/OpenPos.Modules.Organization.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Catalog.Tests/OpenPos.Modules.Catalog.Tests.csproj" />
+    <Project Path="tests/OpenPos.Modules.Inventory.Tests/OpenPos.Modules.Inventory.Tests.csproj" />
     <Project Path="tests/OpenPos.IntegrationTests/OpenPos.IntegrationTests.csproj" />
     <Project Path="tests/OpenPos.ArchitectureTests/OpenPos.ArchitectureTests.csproj" />
   </Folder>

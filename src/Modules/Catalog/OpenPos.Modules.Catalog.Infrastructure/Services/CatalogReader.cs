@@ -39,6 +39,28 @@ internal sealed class CatalogReader(IDbSession session, IOptions<ScaleBarcodeOpt
         return rows.Select(r => r.ToModel()).ToDictionary(v => v.VariantId);
     }
 
+    public async Task<IReadOnlyDictionary<string, SellableVariant>> FindBySkusAsync(IReadOnlyCollection<string> skus, CancellationToken cancellationToken = default)
+    {
+        if (skus.Count == 0)
+        {
+            return new Dictionary<string, SellableVariant>();
+        }
+
+        var keys = skus.Select(s => s.Trim().ToLowerInvariant()).Where(s => s.Length > 0).Distinct().ToArray();
+        var rows = await session.QueryAsync<Row>($"SELECT {Columns} {From} WHERE lower(v.sku) = ANY(@keys) AND v.deleted_at IS NULL AND p.deleted_at IS NULL", new { keys }, cancellationToken);
+        return rows.Select(r => r.ToModel()).ToDictionary(v => v.Sku.ToLowerInvariant());
+    }
+
+    public async Task<IReadOnlyList<Guid>> SearchVariantIdsAsync(string text, int limit, CancellationToken cancellationToken = default)
+    {
+        var pattern = "%" + text.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+        var ids = await session.QueryAsync<Guid>(
+            $"SELECT v.id {From} WHERE v.deleted_at IS NULL AND p.deleted_at IS NULL AND catalog.immutable_unaccent(lower(v.sku || ' ' || p.name || coalesce(' ' || nullif(v.name_suffix, ''), ''))) LIKE catalog.immutable_unaccent(lower(@pattern)) ORDER BY v.sku LIMIT @limit",
+            new { pattern, limit },
+            cancellationToken);
+        return ids.ToList();
+    }
+
     public async Task<CodeLookupOutcome> FindByCodeAsync(string code, CancellationToken cancellationToken = default)
     {
         code = code.Trim();

@@ -49,6 +49,12 @@ public interface ICatalogReader
     /// <summary>Batch version of <see cref="GetVariantAsync"/>; unknown ids are simply absent from the result.</summary>
     Task<IReadOnlyDictionary<Guid, SellableVariant>> GetVariantsAsync(IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken = default);
 
+    /// <summary>Variants by SKU (case-insensitive; the keys are lower-cased SKUs). Archived variants are included, soft-deleted ones are flagged; unknown SKUs are absent.</summary>
+    Task<IReadOnlyDictionary<string, SellableVariant>> FindBySkusAsync(IReadOnlyCollection<string> skus, CancellationToken cancellationToken = default);
+
+    /// <summary>Ids of the non-deleted variants whose SKU or display name contains <paramref name="text"/> (accent- and case-insensitive), at most <paramref name="limit"/>.</summary>
+    Task<IReadOnlyList<Guid>> SearchVariantIdsAsync(string text, int limit, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Resolves a scanned or typed code: barcode, then SKU (case-insensitive), then scale barcode. Only active variants of active products.
     /// Null when nothing matches. An ambiguous code is reported through <see cref="CodeLookupOutcome.CodeAmbiguous"/>.

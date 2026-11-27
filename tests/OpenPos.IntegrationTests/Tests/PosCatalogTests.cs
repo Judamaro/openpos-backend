@@ -194,7 +194,7 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
         item["sku"]!.GetValue<string>().ShouldBe("BEB-1");
         item["price"]!.GetValue<string>().ShouldBe("3500.0000");
         item["tax_profile_id"]!.GetValue<Guid>().ShouldBe(profile["id"]!.GetValue<Guid>()); // effective: inherited from the category
-        item["stock_available"].ShouldBeNull(); // no Inventory module yet
+        item["stock_available"].ShouldBeNull(); // no stock row yet: nothing is known about this variant
         item.AsObject().ContainsKey("image_url").ShouldBeTrue();
     }
 

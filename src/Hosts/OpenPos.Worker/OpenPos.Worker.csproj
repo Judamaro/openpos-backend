@@ -8,5 +8,6 @@
     <ProjectReference Include="..\..\Modules\Organization\OpenPos.Modules.Organization.Infrastructure\OpenPos.Modules.Organization.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Identity\OpenPos.Modules.Identity.Infrastructure\OpenPos.Modules.Identity.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Catalog\OpenPos.Modules.Catalog.Infrastructure\OpenPos.Modules.Catalog.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Inventory\OpenPos.Modules.Inventory.Infrastructure\OpenPos.Modules.Inventory.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

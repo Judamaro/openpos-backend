@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Sales\OpenPos.Modules.Sales.Domain\OpenPos.Modules.Sales.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Sales\OpenPos.Modules.Sales.Application\OpenPos.Modules.Sales.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Pricing\pricing-cases.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

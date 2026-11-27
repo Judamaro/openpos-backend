@@ -45,7 +45,7 @@ public sealed class OpenPosFixture : IAsyncLifetime
         _respawner = await Respawner.CreateAsync(connection, new RespawnerOptions
         {
             DbAdapter = DbAdapter.Postgres,
-            SchemasToInclude = ["platform", "organization", "identity", "catalog", "inventory", "cash", "customers"],
+            SchemasToInclude = ["platform", "organization", "identity", "catalog", "inventory", "cash", "customers", "sales"],
             TablesToIgnore =
             [
                 new Respawn.Graph.Table("platform", "__ef_migrations_history"),
@@ -55,6 +55,7 @@ public sealed class OpenPosFixture : IAsyncLifetime
                 new Respawn.Graph.Table("inventory", "__ef_migrations_history"),
                 new Respawn.Graph.Table("cash", "__ef_migrations_history"),
                 new Respawn.Graph.Table("customers", "__ef_migrations_history"),
+                new Respawn.Graph.Table("sales", "__ef_migrations_history"),
 
                 // Reference data seeded by the migrators: kept between tests.
                 new Respawn.Graph.Table("organization", "currencies"),
@@ -62,6 +63,7 @@ public sealed class OpenPosFixture : IAsyncLifetime
                 new Respawn.Graph.Table("identity", "permissions"),
                 new Respawn.Graph.Table("inventory", "adjustment_reasons"),
                 new Respawn.Graph.Table("cash", "cash_movement_reasons"),
+                new Respawn.Graph.Table("sales", "discount_reasons"),
             ],
         });
     }

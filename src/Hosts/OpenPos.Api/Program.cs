@@ -13,6 +13,7 @@ using OpenPos.Modules.Identity.Infrastructure;
 using OpenPos.Modules.Inventory.Infrastructure;
 using OpenPos.Modules.Organization.Infrastructure;
 using OpenPos.Modules.Platform.Infrastructure;
+using OpenPos.Modules.Sales.Infrastructure;
 using OpenPos.Web;
 using OpenPos.Web.Modules;
 using OpenPos.Web.OpenApi;
@@ -20,7 +21,7 @@ using OpenPos.Web.Security;
 using Scalar.AspNetCore;
 
 // Modules composed by this host. Adding a module = implement IModuleInstaller and list it here (and in Worker/Cli).
-IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller(), new CashModuleInstaller(), new CustomersModuleInstaller()];
+IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller(), new CashModuleInstaller(), new CustomersModuleInstaller(), new SalesModuleInstaller()];
 
 var builder = WebApplication.CreateBuilder(args);
 

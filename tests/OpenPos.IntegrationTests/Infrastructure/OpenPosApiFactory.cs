@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenPos.Infrastructure;
 using OpenPos.IntegrationTests.Probe;
 using OpenPos.Modules.Sales.Contracts;
+using OpenPos.Modules.Sales.Infrastructure.Services;
 using OpenPos.SharedKernel.Time;
 using OpenPos.Web.Modules;
 
@@ -38,11 +39,12 @@ public sealed class OpenPosApiFactory(string connectionString) : WebApplicationF
             services.AddSingleton<TestClock>();
             services.AddSingleton<IClock>(sp => sp.GetRequiredService<TestClock>());
 
-            // Sales (F5) does not exist yet: tests script what it would report to Cash (open sales, tax lines, voids, sellers).
+            // Tests script what Sales reports to Cash (open sales, tax lines, voids, sellers). The probe falls through to the real one of the
+            // Sales module for sessions nothing was scripted for; the summary query (F5b) is still a stand-in.
             services.AddSingleton<SalesStubs>();
             services.RemoveAll<ISalesSessionProbe>();
             services.RemoveAll<ISalesSessionSummaryQuery>();
-            services.AddScoped<ISalesSessionProbe, StubSalesSessionProbe>();
+            services.AddScoped<ISalesSessionProbe>(sp => new StubSalesSessionProbe(sp.GetRequiredService<SalesStubs>(), sp.GetRequiredService<SalesSessionProbe>()));
             services.AddScoped<ISalesSessionSummaryQuery, StubSalesSessionSummaryQuery>();
 
             services.AddSingleton<IModuleInstaller>(new ProbeModule());
@@ -80,10 +82,10 @@ public sealed class SalesStubs
     }
 }
 
-internal sealed class StubSalesSessionProbe(SalesStubs stubs) : ISalesSessionProbe
+internal sealed class StubSalesSessionProbe(SalesStubs stubs, SalesSessionProbe real) : ISalesSessionProbe
 {
     public Task<BlockingSales> GetBlockingSalesAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(stubs.Blocking.GetValueOrDefault(sessionId, BlockingSales.None));
+        stubs.Blocking.TryGetValue(sessionId, out var scripted) ? Task.FromResult(scripted) : real.GetBlockingSalesAsync(sessionId, cancellationToken);
 }
 
 internal sealed class StubSalesSessionSummaryQuery(SalesStubs stubs) : ISalesSessionSummaryQuery

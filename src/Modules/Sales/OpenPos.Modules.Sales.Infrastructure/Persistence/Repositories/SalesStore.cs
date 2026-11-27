@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Repositories;
+
+/// <summary>Loads and saves the sale aggregate and reads the discount reasons. Everything shares the request transaction.</summary>
+/// <param name="db">The db.</param>
+/// <param name="session">The session.</param>
+internal sealed class SalesStore(SalesDbContext db, IDbSession session) : ISaleRepository, ISalesUnitOfWork, IDiscountReasonRepository
+{
+    public Task<Sale?> GetAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Sales
+            .Include(sale => sale.Lines)
+            .ThenInclude(line => line.Taxes)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(sale => sale.Id == id, cancellationToken);
+
+    public async Task<bool> LockAsync(Guid id, CancellationToken cancellationToken) =>
+        await session.ExecuteScalarAsync<Guid?>("SELECT id FROM sales.sales WHERE id = @id FOR UPDATE", new { id }, cancellationToken) is not null;
+
+    public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Sales.AsNoTracking().AnyAsync(sale => sale.Id == id, cancellationToken);
+
+    public void Add(Sale sale) => db.Sales.Add(sale);
+
+    public void Remove(Sale sale) => db.Sales.Remove(sale);
+
+    public async Task<IReadOnlyList<Guid>> ClaimStaleDraftIdsAsync(DateTimeOffset cutoff, int limit, CancellationToken cancellationToken) =>
+        [.. await session.QueryAsync<Guid>(
+            """
+            SELECT id FROM sales.sales
+             WHERE status = 'DRAFT' AND last_activity_at < @cutoff
+             ORDER BY last_activity_at, id
+             LIMIT @limit
+             FOR UPDATE SKIP LOCKED
+            """,
+            new { cutoff, limit },
+            cancellationToken)];
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
+
+    public void SetExpectedVersion(Sale sale, int expectedVersion) => db.SetExpectedVersion(sale, expectedVersion);
+
+    public void DiscardChanges() => db.ChangeTracker.Clear();
+
+    public async Task<DiscountReasonInfo?> FindAsync(string code, CancellationToken cancellationToken)
+    {
+        var row = await db.DiscountReasons.AsNoTracking().SingleOrDefaultAsync(reason => reason.Code == code, cancellationToken);
+        return row is null ? null : new DiscountReasonInfo(row.Code, row.Name, row.Status == "ACTIVE");
+    }
+
+    public async Task<IReadOnlyList<DiscountReasonInfo>> ListAsync(bool activeOnly, CancellationToken cancellationToken)
+    {
+        var rows = await db.DiscountReasons.AsNoTracking()
+            .Where(reason => !activeOnly || reason.Status == "ACTIVE")
+            .OrderBy(reason => reason.SortOrder).ThenBy(reason => reason.Code)
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(reason => new DiscountReasonInfo(reason.Code, reason.Name, reason.Status == "ACTIVE"))];
+    }
+}

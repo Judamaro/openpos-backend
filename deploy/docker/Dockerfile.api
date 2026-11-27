@@ -18,6 +18,10 @@ RUN dotnet publish src/Hosts/OpenPos.Api/OpenPos.Api.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
+# A TrueType font family for the PDF reports (PDFsharp bundles none).
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+
 # Writable locations for uploaded assets and backups (mount the named volumes here).
 RUN mkdir -p /data/assets /data/backups && chown -R $APP_UID:$APP_UID /data
 

@@ -7,6 +7,8 @@
 | `OpenPos.Modules.Organization.Tests` | no | NIT check digit and tax-id validator selection, business settings rules (currency lock, patch semantics), ticket numbering, terminal and register behaviour |
 | `OpenPos.Modules.Catalog.Tests` | no | Scale barcode parser, SKU/prefix generation, tax period overlap and resolution order, category tree depth, product/variant/import-job rules, the CSV import planner |
 | `OpenPos.Modules.Inventory.Tests` | no | The stock ledger aggregate (weighted average cost, on_hand <= 0 reset, D-05 negative rule, threshold crossing and re-arm, sign rules, on_hand = sum of movements for random sequences), adjustment reasons and state machine, approval threshold, alerts and discrepancies |
+| `OpenPos.Modules.Cash.Tests` | no | Expected-cash formula table, difference/tolerance policy, breakdown sums, cash session state machine, movements, payment methods and register settings |
+| `OpenPos.Modules.Customers.Tests` | no | Phone/e-mail normalization, search text, customer aggregate (consent, system customer, anonymization) |
 | `OpenPos.ArchitectureTests` | no | Dependency rules of the implementation plan for **every** `OpenPos.Modules.*` assembly, card-data names, endpoint access metadata, host/installer registration |
 | `OpenPos.IntegrationTests` | **yes** (PostgreSQL 17) | The real API host and database: dispatcher pipeline, idempotency, outbox/inbox, audit hash chain, health, Problem Details, authorization, and the F1, F2 and F3 scenarios (inventory: adjustments, initial stock, sale stock contract, concurrency, low-stock alerts; catalog, taxes, CSV import/export, POS search; setup wizard, business settings and logo, terminals and pairing, ticket numbering, login / refresh / PIN / lockouts, roles, overrides, API keys) |
 
@@ -57,8 +59,8 @@ public sealed class MyTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 ```
 
 * One PostgreSQL container and one `WebApplicationFactory<Program>` are shared by the whole collection. Respawn wipes the data of the
-  schemas `platform`, `organization`, `identity`, `catalog` and `inventory` before every test, except the reference data (`organization.currencies`,
-  `organization.currency_denominations`, `identity.permissions`, `inventory.adjustment_reasons`); the roles, their permissions and the security settings are
+  schemas `platform`, `organization`, `identity`, `catalog`, `inventory`, `cash` and `customers` before every test, except the reference data (`organization.currencies`,
+  `organization.currency_denominations`, `identity.permissions`, `inventory.adjustment_reasons`, `cash.cash_movement_reasons`); the default payment methods and Consumidor final are re-seeded after each reset; the roles, their permissions and the security settings are
   seeded again after each reset. **When you add a module, add its schema to `SchemasToInclude` in `OpenPosFixture`** (and its seed
   tables to `TablesToIgnore` or re-seed them in `ResetAsync`).
 * `WithScopeAsync` runs code in a DI scope like a request would; `IOutboxProcessor.ProcessPendingAsync()` dispatches the outbox
@@ -104,3 +106,7 @@ and SQL checks (`OnHandAsync`, `MovementSumAsync`, `OutboxCountAsync`...). Sales
 `SellAsync(branch, saleId, offline, (variantId, quantity)...)` calls `IInventoryLedger.RecordSaleAsync` in a DI scope and `WithLedgerAsync(l => l.ReverseSaleAsync(id))` the reversal.
 The contract joins the active transaction (`IUnitOfWork.BeginAsync`) or opens and commits its own, which the atomicity tests rely on. Tokens issued by `CreateAuthenticatedClient` carry a random
 branch id: always pass `branch_id` explicitly.
+
+### Cash tests
+
+`CashTestBase` drives the sales side through `ICashLedger`/`ICashSessionGateway` (`SellAsync`, `SellByCardAsync`, `EnsureCanSellAsync`) and scripts what Sales will report with `SalesStubs` (`Blocking`, `Summaries`; reset per test).

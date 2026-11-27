@@ -53,6 +53,7 @@ public abstract class ApiTestBase(OpenPosFixture fixture) : IAsyncLifetime
     {
         await Fixture.ResetAsync();
         Counter.Reset();
+        Services.GetRequiredService<SalesStubs>().Reset();
         Events.Reset();
         Clock.Reset();
         Client = Fixture.Factory.CreateClient();

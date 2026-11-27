@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+    <ProjectReference Include="..\OpenPos.Modules.Customers.Domain\OpenPos.Modules.Customers.Domain.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Customers.Contracts\OpenPos.Modules.Customers.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Organization\OpenPos.Modules.Organization.Contracts\OpenPos.Modules.Organization.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPos.Modules.Customers.Tests" />
+  </ItemGroup>
+</Project>

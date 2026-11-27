@@ -90,6 +90,47 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
     }
 
     [Fact]
+    public async Task An_idempotency_key_that_looks_like_a_card_number_is_not_rejected_as_card_data()
+    {
+        // The dashes of a UUID are digit separators for the PAN detector: about one random UUID in 460 holds a Luhn-valid run of 13 to
+        // 19 digits. That made unrelated tests (and real clients) fail at random with SENSITIVE_DATA_REJECTED.
+        var key = FindUuidThatLooksLikeACardNumber();
+        OpenPos.SharedKernel.Security.SensitiveDataDetector.ContainsPan(key).ShouldBeTrue("the fixture key must trip the detector");
+
+        var first = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("pan-like-key", key)));
+        var replay = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("pan-like-key", key)));
+
+        first.IsSuccess.ShouldBeTrue(first.IsFailure ? first.Error.Code : string.Empty);
+        replay.IsSuccess.ShouldBeTrue();
+        Counter.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Real_card_data_in_an_ordinary_field_is_still_rejected_next_to_an_idempotency_key()
+    {
+        var result = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("4111 1111 1111 1111", Guid.NewGuid().ToString())));
+
+        result.Error.Code.ShouldBe(ErrorCodes.SensitiveDataRejected);
+    }
+
+    private static string FindUuidThatLooksLikeACardNumber()
+    {
+        var random = new Random(7);
+        var bytes = new byte[16];
+        for (var attempt = 0; attempt < 5_000_000; attempt++)
+        {
+            random.NextBytes(bytes);
+            var candidate = new Guid(bytes).ToString("D");
+            if (OpenPos.SharedKernel.Security.SensitiveDataDetector.ContainsPan(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("No UUID that trips the detector was found.");
+    }
+
+    [Fact]
     public async Task Concurrent_requests_with_the_same_key_execute_the_handler_once()
     {
         var key = Guid.NewGuid().ToString();

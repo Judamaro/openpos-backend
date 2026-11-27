@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Reflection;
+using OpenPos.Application.Abstractions.Messaging;
 using OpenPos.SharedKernel.Security;
 
 namespace OpenPos.Infrastructure.Messaging;
@@ -11,6 +12,14 @@ internal static class SensitiveDataScanner
 {
     private const int MaxDepth = 8;
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> PropertyCache = new();
+
+    /// <summary>
+    /// The <c>Idempotency-Key</c> is a client UUID (the HTTP binding rejects anything else). The dashes of a UUID count as digit
+    /// separators for the detector, so about one UUID in 460 holds a Luhn-valid run of 13 to 19 digits and would be rejected at random
+    /// with SENSITIVE_DATA_REJECTED.
+    /// </summary>
+    private static bool IsIdempotencyKey(Type owner, PropertyInfo property) =>
+        property.Name == nameof(IIdempotentCommand.IdempotencyKey) && typeof(IIdempotentCommand).IsAssignableFrom(owner);
 
     /// <summary>Returns the path of the first offending string, or null. The value itself is never returned.</summary>
     public static string? FindPan(object? root) => Walk(root, string.Empty, 0);
@@ -74,7 +83,7 @@ internal static class SensitiveDataScanner
 
         foreach (var property in PropertyCache.GetOrAdd(type, static t => t
                      .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                     .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<SensitiveDataExemptAttribute>() is null)
+                     .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<SensitiveDataExemptAttribute>() is null && !IsIdempotencyKey(t, p))
                      .ToArray()))
         {
             var childPath = path.Length == 0 ? Json.NamingHelper.ToSnakeCase(property.Name) : $"{path}.{Json.NamingHelper.ToSnakeCase(property.Name)}";

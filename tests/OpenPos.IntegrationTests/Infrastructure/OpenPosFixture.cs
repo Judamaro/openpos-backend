@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using Npgsql;
+using OpenPos.Modules.Cash.Infrastructure.Persistence;
+using OpenPos.Modules.Customers.Infrastructure.Persistence;
 using OpenPos.Modules.Identity.Infrastructure.Seed;
 using Respawn;
 using Testcontainers.PostgreSql;
@@ -43,7 +45,7 @@ public sealed class OpenPosFixture : IAsyncLifetime
         _respawner = await Respawner.CreateAsync(connection, new RespawnerOptions
         {
             DbAdapter = DbAdapter.Postgres,
-            SchemasToInclude = ["platform", "organization", "identity", "catalog", "inventory"],
+            SchemasToInclude = ["platform", "organization", "identity", "catalog", "inventory", "cash", "customers"],
             TablesToIgnore =
             [
                 new Respawn.Graph.Table("platform", "__ef_migrations_history"),
@@ -51,12 +53,15 @@ public sealed class OpenPosFixture : IAsyncLifetime
                 new Respawn.Graph.Table("identity", "__ef_migrations_history"),
                 new Respawn.Graph.Table("catalog", "__ef_migrations_history"),
                 new Respawn.Graph.Table("inventory", "__ef_migrations_history"),
+                new Respawn.Graph.Table("cash", "__ef_migrations_history"),
+                new Respawn.Graph.Table("customers", "__ef_migrations_history"),
 
                 // Reference data seeded by the migrators: kept between tests.
                 new Respawn.Graph.Table("organization", "currencies"),
                 new Respawn.Graph.Table("organization", "currency_denominations"),
                 new Respawn.Graph.Table("identity", "permissions"),
                 new Respawn.Graph.Table("inventory", "adjustment_reasons"),
+                new Respawn.Graph.Table("cash", "cash_movement_reasons"),
             ],
         });
     }
@@ -69,6 +74,10 @@ public sealed class OpenPosFixture : IAsyncLifetime
 
         // Roles, role permissions and the security settings are wiped with the rest: seed them again.
         await IdentitySeeder.SeedAsync(ConnectionString, CancellationToken.None);
+
+        // The default payment methods and the system customer "Consumidor final" are rows that tests may edit: restore them too.
+        await CashSeed.SeedPaymentMethodsAsync(ConnectionString);
+        await CustomersSeed.SeedAsync(ConnectionString);
     }
 
     public async ValueTask DisposeAsync()

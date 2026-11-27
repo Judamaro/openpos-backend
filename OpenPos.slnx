@@ -35,6 +35,21 @@
     <Project Path="src/Modules/Inventory/OpenPos.Modules.Inventory.Contracts/OpenPos.Modules.Inventory.Contracts.csproj" />
     <Project Path="src/Modules/Inventory/OpenPos.Modules.Inventory.Infrastructure/OpenPos.Modules.Inventory.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/Modules/Cash/">
+    <Project Path="src/Modules/Cash/OpenPos.Modules.Cash.Domain/OpenPos.Modules.Cash.Domain.csproj" />
+    <Project Path="src/Modules/Cash/OpenPos.Modules.Cash.Application/OpenPos.Modules.Cash.Application.csproj" />
+    <Project Path="src/Modules/Cash/OpenPos.Modules.Cash.Contracts/OpenPos.Modules.Cash.Contracts.csproj" />
+    <Project Path="src/Modules/Cash/OpenPos.Modules.Cash.Infrastructure/OpenPos.Modules.Cash.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Customers/">
+    <Project Path="src/Modules/Customers/OpenPos.Modules.Customers.Domain/OpenPos.Modules.Customers.Domain.csproj" />
+    <Project Path="src/Modules/Customers/OpenPos.Modules.Customers.Application/OpenPos.Modules.Customers.Application.csproj" />
+    <Project Path="src/Modules/Customers/OpenPos.Modules.Customers.Contracts/OpenPos.Modules.Customers.Contracts.csproj" />
+    <Project Path="src/Modules/Customers/OpenPos.Modules.Customers.Infrastructure/OpenPos.Modules.Customers.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Sales/">
+    <Project Path="src/Modules/Sales/OpenPos.Modules.Sales.Contracts/OpenPos.Modules.Sales.Contracts.csproj" />
+  </Folder>
   <Folder Name="/Hosts/">
     <Project Path="src/Hosts/OpenPos.Api/OpenPos.Api.csproj" />
     <Project Path="src/Hosts/OpenPos.Worker/OpenPos.Worker.csproj" />
@@ -46,6 +61,8 @@
     <Project Path="tests/OpenPos.Modules.Organization.Tests/OpenPos.Modules.Organization.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Catalog.Tests/OpenPos.Modules.Catalog.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Inventory.Tests/OpenPos.Modules.Inventory.Tests.csproj" />
+    <Project Path="tests/OpenPos.Modules.Cash.Tests/OpenPos.Modules.Cash.Tests.csproj" />
+    <Project Path="tests/OpenPos.Modules.Customers.Tests/OpenPos.Modules.Customers.Tests.csproj" />
     <Project Path="tests/OpenPos.IntegrationTests/OpenPos.IntegrationTests.csproj" />
     <Project Path="tests/OpenPos.ArchitectureTests/OpenPos.ArchitectureTests.csproj" />
   </Folder>

@@ -13,6 +13,7 @@ using OpenPos.SharedKernel.Events;
 using OpenPos.Application.Abstractions.Idempotency;
 using OpenPos.Application.Abstractions.Jobs;
 using OpenPos.Application.Abstractions.Messaging;
+using OpenPos.Application.Abstractions.Reporting;
 using OpenPos.Application.Abstractions.Persistence;
 using OpenPos.Application.Abstractions.Security;
 using OpenPos.Infrastructure.Auditing;
@@ -22,6 +23,7 @@ using OpenPos.Infrastructure.Messaging;
 using OpenPos.Infrastructure.Migrations;
 using OpenPos.Infrastructure.Options;
 using OpenPos.Infrastructure.Outbox;
+using OpenPos.Infrastructure.Reporting;
 using OpenPos.Infrastructure.Persistence;
 using OpenPos.Infrastructure.Security;
 using OpenPos.SharedKernel.Results;
@@ -73,6 +75,7 @@ public static class DependencyInjection
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
         services.AddScoped<IAuditLog, AuditLog>();
         services.AddSingleton<IAuditChainVerifier, AuditChainVerifier>();
+        services.AddSingleton<ITabularExporter, TabularExporter>();
 
         // Security primitives.
         services.AddSingleton<IPasswordHasher, PasswordHasher>();

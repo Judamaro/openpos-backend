@@ -151,6 +151,20 @@ internal sealed class SaleAccess(ISaleRepository sales, ISalesUnitOfWork unitOfW
     }
 }
 
+/// <summary>Loads a sale for an operation that has no <c>If-Match</c> (void, reprint, print status): locks the row, so concurrent calls queue up.</summary>
+/// <param name="sales">The sales.</param>
+internal sealed class SaleLocker(ISaleRepository sales)
+{
+    /// <summary>Locks the sale row and loads the aggregate.</summary>
+    /// <param name="saleId">The sale.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The sale, or SALE NOT_FOUND.</returns>
+    public async Task<Result<Sale>> LoadLockedAsync(Guid saleId, CancellationToken cancellationToken) =>
+        await sales.LockAsync(saleId, cancellationToken) && await sales.GetAsync(saleId, cancellationToken) is { } sale
+            ? sale
+            : SaleErrors.SaleNotFound();
+}
+
 /// <summary>Builds the <see cref="SaleDto"/> (the customer through the Customers contract).</summary>
 /// <param name="customers">The customers.</param>
 internal sealed class SaleViewBuilder(ICustomerDirectory customers)

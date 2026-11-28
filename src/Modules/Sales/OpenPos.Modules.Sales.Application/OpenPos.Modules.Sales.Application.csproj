@@ -9,6 +9,9 @@
     <ProjectReference Include="..\..\Catalog\OpenPos.Modules.Catalog.Contracts\OpenPos.Modules.Catalog.Contracts.csproj" />
     <ProjectReference Include="..\..\Cash\OpenPos.Modules.Cash.Contracts\OpenPos.Modules.Cash.Contracts.csproj" />
     <ProjectReference Include="..\..\Customers\OpenPos.Modules.Customers.Contracts\OpenPos.Modules.Customers.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\OpenPos.Modules.Identity.Contracts\OpenPos.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Inventory\OpenPos.Modules.Inventory.Contracts\OpenPos.Modules.Inventory.Contracts.csproj" />
+    <ProjectReference Include="..\..\Platform\OpenPos.Modules.Platform.Contracts\OpenPos.Modules.Platform.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="OpenPos.Modules.Sales.Tests" />

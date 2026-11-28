@@ -29,6 +29,9 @@ public interface ISaleRepository
     /// <inheritdoc />
     void Remove(Sale sale);
 
+    /// <summary>Which of these payment ids exist already (the client chooses them, PAG-01).</summary>
+    Task<IReadOnlySet<Guid>> FindExistingPaymentIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken);
+
     /// <summary>
     /// Ids of DRAFT sales whose last activity is before <paramref name="cutoff"/>, locked with <c>FOR UPDATE SKIP LOCKED</c> (a sale being edited
     /// right now is skipped), at most <paramref name="limit"/>.
@@ -53,7 +56,8 @@ public interface ISalesUnitOfWork
     Task SaveChangesAsync(CancellationToken cancellationToken);
 
     /// <summary>Makes the optimistic check compare against the version the client saw (<c>If-Match</c>).</summary>
-    void SetExpectedVersion(Sale sale, int expectedVersion);
+    void SetExpectedVersion<TEntity>(TEntity entity, int expectedVersion)
+        where TEntity : class, IVersioned;
 
     /// <summary>Forgets every tracked change (a rejected operation must not leak into a later save of the same scope).</summary>
     void DiscardChanges();

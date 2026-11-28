@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Sales.Infrastructure.Endpoints;
+
+/// <summary>Minimal API endpoints of the payment phase: complete, void, receipt, reprint, print status and search.</summary>
+internal static class SalesPaymentEndpoints
+{
+    public static void MapSalesPaymentEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var sales = endpoints.MapGroup("/sales").WithTags("Sales");
+
+        sales.MapGet("/", async (
+                [FromQuery(Name = "ticket_number")] string? ticketNumber,
+                DateTimeOffset? from,
+                DateTimeOffset? to,
+                decimal? total,
+                [FromQuery(Name = "customer_id")] Guid? customerId,
+                [FromQuery(Name = "reference_last4")] string? referenceLast4,
+                string? status,
+                [FromQuery(Name = "branch_id")] Guid? branchId,
+                int? limit,
+                string? cursor,
+                IDispatcher dispatcher,
+                CancellationToken ct) =>
+                ParseStatus(status, out var saleStatus)
+                    ? (await dispatcher.Query(
+                        new SearchSalesQuery(new SaleSearchCriteria(ticketNumber, from, to, total, customerId, referenceLast4, saleStatus, branchId, null, limit, cursor)),
+                        ct)).ToHttpResult(page => Results.Ok(new { data = page.Data, next_cursor = page.NextCursor }))
+                    : Error.Validation("status", "is not a sale status", "invalid").ToProblem())
+            .WithSummary("Searches sales by ticket_number, from/to, total, customer_id, reference_last4 (last 4 of a payment reference) and status; cursor pagination, branch scope")
+            .RequirePermission(PermissionCodes.SalesCreate);
+
+        sales.MapPost("/{id:guid}/complete", async (Guid id, CompleteSaleRequest body, ExpectedVersion version, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new CompleteSaleCommand(id, version.Value, body.Payments ?? [], body.Print ?? false, body.Note, key.Value), ct)).ToHttpResult())
+            .WithSummary("Completes the sale in one transaction: payments, change, cash rounding, stock, ticket number, cash ledger. Requires If-Match and Idempotency-Key")
+            .RequirePermission(PermissionCodes.SalesCreate)
+            .WithIfMatch()
+            .WithIdempotencyKey();
+
+        sales.MapPost("/{id:guid}/void", async (Guid id, VoidSaleRequest body, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new VoidSaleCommand(id, body.ReasonCode, body.Note, key.Value), ct)).ToHttpResult())
+            .WithSummary("Voids a COMPLETED sale (sales.void or X-Override-Token; max_void_amount; sales.void.closed_session for a closed session)")
+            .RequirePermission(PermissionCodes.SalesCreate)
+            .WithIdempotencyKey();
+
+        sales.MapGet("/{id:guid}/receipt", async (Guid id, string? format, [FromQuery(Name = "printer_id")] Guid? printerId, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new GetReceiptQuery(id, format, printerId), ct)).ToHttpResult(ToResult))
+            .WithSummary("The neutral receipt as JSON (with the template), or format=escpos (bytes) / format=text for printer_id")
+            .RequirePermission(PermissionCodes.SalesCreate);
+
+        sales.MapPost("/{id:guid}/reprint", async (Guid id, string? format, [FromQuery(Name = "printer_id")] Guid? printerId, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ReprintSaleCommand(id, format, printerId), ct)).ToHttpResult(ToResult))
+            .WithSummary("The receipt as a copy (is_copy, reprint_number, ANULADA when voided); the last sale of the open session is free, otherwise sales.receipt.reprint")
+            .RequirePermission(PermissionCodes.SalesCreate);
+
+        sales.MapPost("/{id:guid}/print-status", async (Guid id, PrintStatusRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ReportPrintStatusCommand(id, body.Status, body.Error, body.PrinterId), ct)).ToHttpResult())
+            .WithSummary("The client reports PRINTED or FAILED; the sale itself never changes")
+            .RequirePermission(PermissionCodes.SalesCreate);
+
+        endpoints.MapGet("/void-reasons", async (IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new ListVoidReasonsQuery(true), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
+            .WithTags("Sales")
+            .WithSummary("The active void reasons (POS-06)")
+            .RequireAuthenticatedUser();
+    }
+
+    private static bool ParseStatus(string? text, out SaleStatus? status)
+    {
+        status = null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        if (Enum.TryParse<SaleStatus>(text.Replace("_", string.Empty, StringComparison.Ordinal), true, out var parsed))
+        {
+            status = parsed;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IResult ToResult(ReceiptOutput output) =>
+        output.Document is { } document ? Results.Ok(document) : Results.File(output.Content!, output.ContentType);
+}

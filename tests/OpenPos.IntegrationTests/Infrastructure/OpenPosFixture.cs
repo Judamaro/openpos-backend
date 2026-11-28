@@ -58,6 +58,7 @@ public sealed class OpenPosFixture : IAsyncLifetime
                 new Respawn.Graph.Table("inventory", "adjustment_reasons"),
                 new Respawn.Graph.Table("cash", "cash_movement_reasons"),
                 new Respawn.Graph.Table("sales", "discount_reasons"),
+                new Respawn.Graph.Table("sales", "void_reasons"),
             ],
         });
     }
@@ -74,6 +75,10 @@ public sealed class OpenPosFixture : IAsyncLifetime
         // The default payment methods and the system customer "Consumidor final" are rows that tests may edit: restore them too.
         await CashSeed.SeedPaymentMethodsAsync(ConnectionString);
         await CustomersSeed.SeedAsync(ConnectionString);
+
+        // The default print templates are editable rows too.
+        await using var templates = new NpgsqlCommand(OpenPos.Modules.Sales.Infrastructure.Persistence.SalesSeed.PrintTemplatesSql, connection);
+        await templates.ExecuteNonQueryAsync();
     }
 
     public async ValueTask DisposeAsync()

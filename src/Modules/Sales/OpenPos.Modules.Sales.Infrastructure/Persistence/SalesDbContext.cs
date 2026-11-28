@@ -14,7 +14,7 @@ internal sealed class DiscountReasonRow
     public int SortOrder { get; set; }
 }
 
-/// <summary>DbContext of the <c>sales</c> schema: sales, their lines and line taxes, and the discount reasons.</summary>
+/// <summary>DbContext of the <c>sales</c> schema: sales, their lines, taxes and payments, printers and templates, and the discount and void reasons.</summary>
 /// <param name="options">The options.</param>
 /// <param name="services">The services.</param>
 internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, ModuleDbContextServices? services = null)
@@ -32,7 +32,18 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, M
     /// <summary>Gets the sale line taxes.</summary>
     public DbSet<SaleLineTax> SaleLineTaxes => Set<SaleLineTax>();
 
+    /// <summary>Gets the payments.</summary>
+    public DbSet<Payment> Payments => Set<Payment>();
+
+    /// <summary>Gets the printers.</summary>
+    public DbSet<Printer> Printers => Set<Printer>();
+
+    /// <summary>Gets the print templates.</summary>
+    public DbSet<PrintTemplate> PrintTemplates => Set<PrintTemplate>();
+
     internal DbSet<DiscountReasonRow> DiscountReasons => Set<DiscountReasonRow>();
+
+    internal DbSet<VoidReasonRow> VoidReasons => Set<VoidReasonRow>();
 
     /// <summary>Gets the schema.</summary>
     protected override string Schema => SchemaName;

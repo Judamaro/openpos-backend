@@ -75,6 +75,8 @@ internal static class SalesEndpoints
         MapLines(endpoints);
         MapDiscounts(endpoints);
         MapPricing(endpoints);
+        endpoints.MapSalesPaymentEndpoints();
+        endpoints.MapPrintingEndpoints();
     }
 
     private static void MapSales(IEndpointRouteBuilder endpoints)

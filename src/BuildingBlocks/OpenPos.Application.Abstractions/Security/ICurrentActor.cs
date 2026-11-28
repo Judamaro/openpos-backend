@@ -15,7 +15,8 @@ public sealed record RoleLimits(decimal? MaxDiscountPercent, decimal? MaxVoidAmo
 /// <param name="Permission">Permission the grant is bound to.</param>
 /// <param name="GrantedAt">Instant at which the token was consumed.</param>
 /// <param name="Context">Optional free-form context of the override.</param>
-public sealed record OverrideGrant(Guid AuthorizedBy, string Permission, DateTimeOffset GrantedAt, string? Context = null);
+/// <param name="AuthorizerLimits">The numeric limits of the supervisor (for example <c>max_void_amount</c>), or null when not resolved.</param>
+public sealed record OverrideGrant(Guid AuthorizedBy, string Permission, DateTimeOffset GrantedAt, string? Context = null, RoleLimits? AuthorizerLimits = null);
 
 /// <summary>The caller of the current request or job.</summary>
 public interface ICurrentActor

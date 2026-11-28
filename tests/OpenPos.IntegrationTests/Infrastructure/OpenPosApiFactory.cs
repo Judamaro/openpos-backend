@@ -34,7 +34,16 @@ public sealed class OpenPosApiFactory(string connectionString) : WebApplicationF
             services.RemoveAll<ISalesSessionProbe>();
             services.RemoveAll<ISalesSessionSummaryQuery>();
             services.AddScoped<ISalesSessionProbe>(sp => new StubSalesSessionProbe(sp.GetRequiredService<SalesStubs>(), sp.GetRequiredService<SalesSessionProbe>()));
-            services.AddScoped<ISalesSessionSummaryQuery, StubSalesSessionSummaryQuery>();
+            services.AddScoped<ISalesSessionSummaryQuery>(sp => new StubSalesSessionSummaryQuery(sp.GetRequiredService<SalesStubs>(), sp.GetRequiredService<SalesSessionSummaryQuery>()));
+            services.AddScoped<SalesSessionSummaryQuery>();
+
+            // Fault injection: the cash ledger of the real module, armed by a test to fail after the stock movements (atomicity of complete).
+            services.AddSingleton<FaultInjector>();
+            var ledger = services.Last(descriptor => descriptor.ServiceType == typeof(ICashLedger));
+            services.Remove(ledger);
+            services.AddScoped<ICashLedger>(sp => new FaultInjectingCashLedger(
+                (ICashLedger)(ledger.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, ledger.ImplementationType!)),
+                sp.GetRequiredService<FaultInjector>()));
 
             services.AddSingleton<IModuleInstaller>(new ProbeModule());
             services.AddSingleton<CommandCounter>();
@@ -77,11 +86,31 @@ internal sealed class StubSalesSessionProbe(SalesStubs stubs, SalesSessionProbe 
         stubs.Blocking.TryGetValue(sessionId, out var scripted) ? Task.FromResult(scripted) : real.GetBlockingSalesAsync(sessionId, cancellationToken);
 }
 
-internal sealed class StubSalesSessionSummaryQuery(SalesStubs stubs) : ISalesSessionSummaryQuery
+internal sealed class StubSalesSessionSummaryQuery(SalesStubs stubs, SalesSessionSummaryQuery real) : ISalesSessionSummaryQuery
 {
-    public Task<SalesSessionSummary> GetAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(stubs.Summaries.GetValueOrDefault(sessionId, SalesSessionSummary.Empty));
+    public async Task<SalesSessionSummary> GetAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+        stubs.Summaries.TryGetValue(sessionId, out var scripted) ? scripted : await real.GetAsync(sessionId, cancellationToken);
 
-    public Task<IReadOnlyDictionary<Guid, SalesSessionSummary>> GetManyAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyDictionary<Guid, SalesSessionSummary>>(sessionIds.ToDictionary(id => id, id => stubs.Summaries.GetValueOrDefault(id, SalesSessionSummary.Empty)));
+    public async Task<IReadOnlyDictionary<Guid, SalesSessionSummary>> GetManyAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken cancellationToken = default)
+    {
+        var realOnes = await real.GetManyAsync([.. sessionIds.Where(id => !stubs.Summaries.ContainsKey(id))], cancellationToken);
+        return sessionIds.ToDictionary(id => id, id => stubs.Summaries.TryGetValue(id, out var scripted) ? scripted : realOnes[id]);
+    }
+}
+
+/// <summary>Armed by a test to make the next payment recording of the cash ledger fail.</summary>
+public sealed class FaultInjector
+{
+    public volatile bool FailNextPaymentRecording;
+}
+
+internal sealed class FaultInjectingCashLedger(ICashLedger inner, FaultInjector injector) : ICashLedger
+{
+    public Task<Result> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, CancellationToken cancellationToken = default) =>
+        injector.FailNextPaymentRecording
+            ? throw new InvalidOperationException("injected fault after the stock movements")
+            : inner.RecordSalePaymentsAsync(sessionId, saleId, payments, cancellationToken);
+
+    public Task<Result> RecordSaleRefundAsync(Guid currentOpenSessionId, Guid saleId, IReadOnlyList<SaleRefundEntry> refunds, CancellationToken cancellationToken = default) =>
+        inner.RecordSaleRefundAsync(currentOpenSessionId, saleId, refunds, cancellationToken);
 }

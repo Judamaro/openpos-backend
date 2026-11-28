@@ -46,6 +46,7 @@ public sealed class Sale : AggregateRoot<Guid>
     public static readonly TimeSpan DraftExpiry = TimeSpan.FromHours(24);
 
     private readonly List<SaleLine> _lines = [];
+    private readonly List<Payment> _payments = [];
 
     /// <summary>Required by Entity Framework Core.</summary>
     private Sale()
@@ -171,6 +172,9 @@ public sealed class Sale : AggregateRoot<Guid>
 
     /// <summary>Gets the lines.</summary>
     public IReadOnlyList<SaleLine> Lines => _lines;
+
+    /// <summary>The payments of the sale, in the order the client sent them (empty until it completes).</summary>
+    public IReadOnlyList<Payment> Payments => _payments;
 
     /// <summary>Gets a value indicating whether it is editable.</summary>
     public bool IsEditable => SaleStatusRules.IsEditable(Status);
@@ -575,8 +579,11 @@ public sealed class Sale : AggregateRoot<Guid>
         }
     }
 
-    /// <summary>DRAFT to COMPLETED with the ticket number and the figures of the payment (PAG-01/PAG-02).</summary>
-    public Result Complete(string ticketNumber, decimal roundingAdjustment, decimal paidTotal, decimal changeTotal, DateTimeOffset now)
+    /// <summary>
+    /// DRAFT to COMPLETED with the ticket number and the figures of the payment (PAG-01/PAG-02). The payments, when given, become part of the sale;
+    /// <paramref name="paidTotal"/> is their net sum (the payable amount) and <paramref name="changeTotal"/> the change returned.
+    /// </summary>
+    public Result Complete(string ticketNumber, decimal roundingAdjustment, decimal paidTotal, decimal changeTotal, DateTimeOffset now, IReadOnlyList<Payment>? payments = null)
     {
         var editable = EnsureEditable();
         if (editable.IsFailure)
@@ -601,10 +608,18 @@ public sealed class Sale : AggregateRoot<Guid>
         ChangeTotal = changeTotal;
         CompletedAt = now;
         LastActivityAt = now;
+        if (payments is not null)
+        {
+            _payments.AddRange(payments);
+        }
+
         return Result.Success();
     }
 
-    /// <summary>COMPLETED to VOIDED (POS-06). The sale keeps its ticket number.</summary>
+    /// <summary>
+    /// COMPLETED to VOIDED (POS-06). The sale keeps its ticket number and its captured payments become REFUNDED (cash comes out of the drawer, the
+    /// rest is returned by hand).
+    /// </summary>
     public Result Void(string reasonCode, string? note, Guid voidedBy, Guid? authorizedBy, DateTimeOffset now)
     {
         if (!SaleStatusRules.CanTransition(Status, SaleStatus.Voided))
@@ -617,12 +632,54 @@ public sealed class Sale : AggregateRoot<Guid>
             return SaleErrors.VoidReasonRequired();
         }
 
+        foreach (var payment in _payments.Where(payment => payment.Status == PaymentStatus.Captured))
+        {
+            var refunded = payment.Refund();
+            if (refunded.IsFailure)
+            {
+                return refunded;
+            }
+        }
+
         Status = SaleStatus.Voided;
         VoidReason = reasonCode.Trim().ToUpperInvariant();
         VoidNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         VoidedBy = voidedBy;
         AuthorizedBy = authorizedBy;
         VoidedAt = now;
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Counts a reprint of a COMPLETED or VOIDED sale (TIC-03 RN-4) and returns its number. The state of the sale does not change.
+    /// </summary>
+    public Result<int> RegisterReprint(DateTimeOffset now)
+    {
+        if (Status is not (SaleStatus.Completed or SaleStatus.Voided))
+        {
+            return SaleErrors.NoReceipt(Status);
+        }
+
+        ReprintCount++;
+        LastActivityAt = now;
+        return ReprintCount;
+    }
+
+    /// <summary>Records what the client reported about the print of the receipt (TIC-01 RN-5); never changes the status of the sale.</summary>
+    public Result SetPrintStatus(string status, DateTimeOffset now)
+    {
+        if (!PrintStatuses.IsReportable(status))
+        {
+            return SaleErrors.InvalidPrintStatus();
+        }
+
+        if (Status is not (SaleStatus.Completed or SaleStatus.Voided))
+        {
+            return SaleErrors.NoReceipt(Status);
+        }
+
+        PrintStatus = status;
         LastActivityAt = now;
         return Result.Success();
     }

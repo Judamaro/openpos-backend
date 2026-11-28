@@ -2,8 +2,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Modules\Sales\OpenPos.Modules.Sales.Domain\OpenPos.Modules.Sales.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\Sales\OpenPos.Modules.Sales.Application\OpenPos.Modules.Sales.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Sales\OpenPos.Modules.Sales.Infrastructure\OpenPos.Modules.Sales.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="Pricing\pricing-cases.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Printing\Snapshots\*.hex" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -44,6 +44,24 @@ internal sealed class PermissionResolver(IDbSession session, PermissionCache cac
     }
 
     /// <inheritdoc />
+    /// <summary>The combined numeric limits of a user in a branch (not cached: used when an override token is consumed, POS-06 RN-2).</summary>
+    /// <param name="userId">The user.</param>
+    /// <param name="branchId">The branch, or null for every branch.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The limits.</returns>
+    public async Task<RoleLimits> ResolveLimitsAsync(Guid userId, Guid? branchId, CancellationToken cancellationToken)
+    {
+        var limits = (await session.QueryAsync<string>(
+            """
+            SELECT r.limits::text
+              FROM identity.user_roles ur JOIN identity.roles r ON r.id = ur.role_id
+             WHERE ur.user_id = @userId AND (ur.branch_id IS NULL OR ur.branch_id = @branchId)
+            """,
+            new { userId, branchId },
+            cancellationToken)).Select(json => JsonSerializer.Deserialize<RoleLimitValues>(json) ?? RoleLimitValues.Unlimited).ToList();
+        return CombineLimits(limits);
+    }
+
     public async Task<ActorResolution> ResolveAsync(ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(principal.FindFirstValue(OpenPosClaims.Subject), out var userId))

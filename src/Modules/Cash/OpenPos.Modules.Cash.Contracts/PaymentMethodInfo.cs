@@ -11,6 +11,7 @@ namespace OpenPos.Modules.Cash.Contracts;
 /// <param name="OpensDrawer">Whether the drawer opens for the method.</param>
 /// <param name="IsActive">Whether the method is offered.</param>
 /// <param name="BranchIds">The branches where the method is offered; <c>null</c> means every branch.</param>
+/// <param name="PluginProvider">The plugin that processes the payments of the method; Sales rejects such methods in the MVP.</param>
 public sealed record PaymentMethodInfo(
     Guid Id,
     string Code,
@@ -19,7 +20,8 @@ public sealed record PaymentMethodInfo(
     bool RequiresReference,
     bool OpensDrawer,
     bool IsActive,
-    IReadOnlyList<Guid>? BranchIds)
+    IReadOnlyList<Guid>? BranchIds,
+    string? PluginProvider = null)
 {
     /// <summary>Whether the method is active and offered in the branch.</summary>
     /// <param name="branchId">The branch.</param>

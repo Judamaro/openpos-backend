@@ -10,7 +10,8 @@ namespace OpenPos.Modules.Identity.Infrastructure.Services;
 /// <param name="hasher">Hashes the presented token.</param>
 /// <param name="actor">The current actor.</param>
 /// <param name="clock">The clock.</param>
-internal sealed class OverrideTokenConsumer(IDbSession session, ITokenHasher hasher, ICurrentActor actor, IClock clock) : IOverrideTokenConsumer
+/// <param name="resolver">Resolves the numeric limits of the supervisor who granted the token.</param>
+internal sealed class OverrideTokenConsumer(IDbSession session, ITokenHasher hasher, ICurrentActor actor, IClock clock, PermissionResolver resolver) : IOverrideTokenConsumer
 {
     /// <inheritdoc />
     public async Task<Result<OverrideGrant>> ConsumeAsync(string token, string permission, CancellationToken cancellationToken = default)
@@ -28,9 +29,13 @@ internal sealed class OverrideTokenConsumer(IDbSession session, ITokenHasher has
                 cancellationToken)
             : null;
 
-        return row is null
-            ? AuthErrors.OverrideTokenInvalid()
-            : new OverrideGrant(row.GrantedBy, permission, now, row.Context);
+        if (row is null)
+        {
+            return AuthErrors.OverrideTokenInvalid();
+        }
+
+        var limits = await resolver.ResolveLimitsAsync(row.GrantedBy, actor.BranchId, cancellationToken);
+        return new OverrideGrant(row.GrantedBy, permission, now, row.Context, limits);
     }
 
     private sealed class Row

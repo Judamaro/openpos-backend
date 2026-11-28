@@ -140,6 +140,15 @@ public sealed record TaxBreakdownDto(
 /// <param name="CreatedAt">The created at.</param>
 /// <param name="CompletedAt">The completed at.</param>
 /// <param name="EngineVersion">The engine version.</param>
+/// <param name="Payments">The payments (PAG-01), empty until the sale completes.</param>
+/// <param name="ReceiptUrl">The URL of the receipt of a completed or voided sale.</param>
+/// <param name="PrintStatus">NONE, PRINTED or FAILED as the client reported (TIC-01).</param>
+/// <param name="ReprintCount">How many reprints the sale has (TIC-03).</param>
+/// <param name="VoidedAt">When the sale was voided.</param>
+/// <param name="VoidReason">The void reason code.</param>
+/// <param name="VoidNote">The void note.</param>
+/// <param name="VoidedBy">Who voided the sale.</param>
+/// <param name="AuthorizedBy">The supervisor of the void override.</param>
 /// <param name="Version">The version.</param>
 public sealed record SaleDto(
     Guid Id,
@@ -170,6 +179,15 @@ public sealed record SaleDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? CompletedAt,
     int EngineVersion,
+    IReadOnlyList<SalePaymentDto> Payments,
+    string? ReceiptUrl,
+    string PrintStatus,
+    int ReprintCount,
+    DateTimeOffset? VoidedAt,
+    string? VoidReason,
+    string? VoidNote,
+    Guid? VoidedBy,
+    Guid? AuthorizedBy,
     int Version) : IVersioned;
 
 /// <summary>Response model: discount reason.</summary>
@@ -212,7 +230,30 @@ internal static class SaleDtoMapper
         sale.CreatedAt,
         sale.CompletedAt,
         sale.EngineVersion,
+        [.. sale.Payments.OrderBy(payment => payment.Position).Select(ToDto)],
+        sale.Status is SaleStatus.Completed or SaleStatus.Voided ? $"/api/v1/sales/{sale.Id}/receipt" : null,
+        sale.PrintStatus,
+        sale.ReprintCount,
+        sale.VoidedAt,
+        sale.VoidReason,
+        sale.VoidNote,
+        sale.VoidedBy,
+        sale.AuthorizedBy,
         sale.Version);
+
+    private static SalePaymentDto ToDto(Payment payment) => new(
+        payment.Id,
+        payment.MethodId,
+        payment.MethodCode,
+        payment.MethodName,
+        payment.Kind,
+        payment.Amount,
+        payment.TenderedAmount,
+        payment.ChangeAmount,
+        payment.Reference,
+        payment.ProofAssetId,
+        payment.Status,
+        payment.OpensDrawer);
 
     private static SaleLineDto ToDto(SaleLine line) => new(
         line.Id,

@@ -9,7 +9,7 @@
 | `OpenPos.Modules.Inventory.Tests` | no | The stock ledger aggregate (weighted average cost, on_hand <= 0 reset, D-05 negative rule, threshold crossing and re-arm, sign rules, on_hand = sum of movements for random sequences), adjustment reasons and state machine, approval threshold, alerts and discrepancies |
 | `OpenPos.Modules.Cash.Tests` | no | Expected-cash formula table, difference/tolerance policy, breakdown sums, cash session state machine, movements, payment methods and register settings |
 | `OpenPos.Modules.Customers.Tests` | no | Phone/e-mail normalization, search text, customer aggregate (consent, system customer, anonymization) |
-| `OpenPos.Modules.Sales.Tests` | no | The totals engine (POS-04): `Pricing/pricing-cases.json` golden file (296 cases: 46 hand-written from the spec, 250 generated and computed by an independent exact-fraction reference implementation), random property tests, cash rounding, the discount limit math, the sale aggregate (state machine, merge rule, quantity rules, discounts, reprice) |
+| `OpenPos.Modules.Sales.Tests` | no | The totals engine (POS-04): `Pricing/pricing-cases.json` golden file (296 cases: 46 hand-written from the spec, 250 generated and computed by an independent exact-fraction reference implementation), random property tests, cash rounding, the discount limit math, the sale aggregate (state machine, merge rule, quantity rules, discounts, reprice), the payment planner (change, cash rounding), template syntax errors, ticket layout and the ESC/POS snapshots (`Printing/Snapshots`) |
 | `OpenPos.ArchitectureTests` | no | Dependency rules of the implementation plan for **every** `OpenPos.Modules.*` assembly, card-data names, endpoint access metadata, host/installer registration |
 | `OpenPos.IntegrationTests` | **yes** (PostgreSQL 17) | The real API host and database: dispatcher pipeline, idempotency, outbox/inbox, audit hash chain, health, Problem Details, authorization, and the F1 to F5a scenarios (sales: cart, price override, discounts and limits, CFG-05 through real lines, pricing preview, draft purge; cash and customers; inventory: adjustments, initial stock, sale stock contract, concurrency, low-stock alerts; catalog, taxes, CSV import/export, POS search; setup wizard, business settings and logo, terminals and pairing, ticket numbering, login / refresh / PIN / lockouts, roles, overrides, API keys) |
 
@@ -119,3 +119,9 @@ branch id: always pass `branch_id` explicitly.
 and `SendVersionedAsync` (sends `If-Match` from the sale's `version`, optionally `X-Override-Token`). Overrides are requested with `RequestOverrideAsync(till.Client, supervisor.Username, supervisor.Pin, permission)`;
 note the caller of `/auth/override` must be authenticated. The first tax profile created becomes the default profile, so products without a profile are taxed by it. The draft purge is exercised by moving `Clock` and running the
 `sales.draft-purge` job (`IScheduledJob`). To regenerate the pricing golden file after changing the generator: `OPENPOS_REGENERATE_GOLDEN=1 dotnet test --project tests/OpenPos.Modules.Sales.Tests`.
+
+### Checkout tests (F5b)
+
+`CheckoutTestBase` (Tests/) adds `CashPayment`/`CardPayment`/`TransferPayment`, `TryCompleteAsync`/`CompleteAsync` (If-Match and Idempotency-Key), `TryVoidAsync`, `PlainProductAsync` (no stock tracking; catalog products track stock by default),
+`TrackedProductAsync` (with stock) and `StockAsync`. Ticket numbers look like `A-00000001`. `FaultInjector` (singleton in the factory) makes the next `ICashLedger.RecordSalePaymentsAsync` throw, to prove the atomicity of complete.
+The fixture re-seeds the default print templates after every reset; `sales.void_reasons` is reference data.

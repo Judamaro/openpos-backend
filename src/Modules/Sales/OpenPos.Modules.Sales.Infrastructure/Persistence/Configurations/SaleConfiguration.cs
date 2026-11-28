@@ -43,6 +43,8 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
 
         builder.HasMany(sale => sale.Lines).WithOne().HasForeignKey(line => line.SaleId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(sale => sale.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.HasMany(sale => sale.Payments).WithOne().HasForeignKey(payment => payment.SaleId).OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(sale => sale.Payments).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(sale => new { sale.CashSessionId, sale.Status });
         builder.HasIndex(sale => new { sale.CustomerId, sale.CompletedAt }).IsDescending(false, true);

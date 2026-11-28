@@ -4,7 +4,7 @@ namespace OpenPos.Modules.Sales.Infrastructure.Services;
 
 /// <summary>
 /// The real <see cref="ISalesSessionProbe"/> (replaces the null object of Cash): the DRAFT and PARKED sales of a session block its closing
-/// (CAJ-02 RN-3). Payments are recorded already captured in the MVP, so none is ever PENDING.
+/// (CAJ-02 RN-3), and so do the payments still PENDING (always none in the MVP, where every payment is captured, but the count is real).
 /// </summary>
 /// <param name="session">The session.</param>
 internal sealed class SalesSessionProbe(IDbSession session) : ISalesSessionProbe
@@ -15,7 +15,11 @@ internal sealed class SalesSessionProbe(IDbSession session) : ISalesSessionProbe
             "SELECT id FROM sales.sales WHERE cash_session_id = @sessionId AND status IN ('DRAFT', 'PARKED') ORDER BY created_at, id",
             new { sessionId },
             cancellationToken);
-        return new BlockingSales([.. ids], 0);
+        var pending = await session.ExecuteScalarAsync<long>(
+            "SELECT count(*) FROM sales.payments WHERE cash_session_id = @sessionId AND status = 'PENDING'",
+            new { sessionId },
+            cancellationToken);
+        return new BlockingSales([.. ids], (int)pending);
     }
 }
 
@@ -32,6 +36,7 @@ internal sealed class SalesUniqueViolationMapper : IExceptionMapper
         return pg.ConstraintName switch
         {
             "pk_sales" => SaleErrors.IdTaken(),
+            "pk_payments" => Error.Validation("payments", "a payment id is already in use", "id_taken"),
             _ => null,
         };
     }

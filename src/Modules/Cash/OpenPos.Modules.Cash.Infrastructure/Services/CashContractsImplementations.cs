@@ -201,5 +201,5 @@ internal sealed class PaymentMethodCatalog(CashDbContext db) : IPaymentMethodCat
     }
 
     private static PaymentMethodInfo ToInfo(PaymentMethod m) =>
-        new(m.Id, m.Code, m.Name, Enum.Parse<PaymentMethodKind>(m.Kind.ToString()), m.RequiresReference, m.OpensDrawer, m.IsActive, m.BranchIds);
+        new(m.Id, m.Code, m.Name, Enum.Parse<PaymentMethodKind>(m.Kind.ToString()), m.RequiresReference, m.OpensDrawer, m.IsActive, m.BranchIds, m.PluginProvider);
 }

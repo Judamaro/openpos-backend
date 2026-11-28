@@ -186,4 +186,121 @@ public static class SaleErrors
     /// <param name="message">The message.</param>
     /// <returns>VALIDATION_FAILED.</returns>
     public static Error Required(string field, string message = "is required") => Error.Validation(field, message, "required");
+
+    // ----- payments (PAG-01, PAG-02) --------------------------------------------------------------------------------------------
+
+    /// <summary>TOO_MANY_PAYMENTS: a sale accepts at most <paramref name="max"/> payments.</summary>
+    /// <param name="max">The limit.</param>
+    /// <returns>The error.</returns>
+    public static Error TooManyPayments(int max) => Error.From(ErrorCodes.TooManyPayments, detail: $"A sale accepts at most {max} payments");
+
+    /// <summary>PAYMENT_INSUFFICIENT: the payments do not cover the sale; <c>pending</c> carries what is missing.</summary>
+    /// <param name="pending">The amount still to pay.</param>
+    /// <returns>The error.</returns>
+    public static Error PaymentInsufficient(decimal pending) =>
+        Error.From(ErrorCodes.PaymentInsufficient, detail: $"The payments do not cover the sale: {pending.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} is still pending")
+            .WithExtension("pending", pending.ToString("F4", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>NON_CASH_OVERPAYMENT: only CASH can exceed what is pending.</summary>
+    /// <param name="excess">The excess.</param>
+    /// <param name="detail">An alternative detail.</param>
+    /// <returns>The error.</returns>
+    public static Error NonCashOverpayment(decimal excess, string? detail = null) =>
+        Error.From(ErrorCodes.NonCashOverpayment, detail: detail ?? $"Card, transfer and other non-cash payments exceed the amount pending by {excess.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}")
+            .WithExtension("excess", excess.ToString("F4", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>REFERENCE_REQUIRED: the method needs a reference of 4 to 12 characters.</summary>
+    /// <param name="index">Index of the payment.</param>
+    /// <param name="min">Shortest reference.</param>
+    /// <param name="max">Longest reference.</param>
+    /// <returns>The error.</returns>
+    public static Error ReferenceRequired(int index, int min, int max) =>
+        Error.From(
+            ErrorCodes.ReferenceRequired,
+            detail: $"payments[{index}] needs a reference of {min} to {max} characters",
+            errors: [new FieldError($"payments[{index}].reference", "reference_required", $"required, {min} to {max} characters")]);
+
+    /// <summary>TENDERED_LESS_THAN_AMOUNT: the cash handed over is less than the amount of the payment.</summary>
+    /// <param name="index">Index of the payment.</param>
+    /// <returns>The error.</returns>
+    public static Error TenderedLessThanAmount(int index) =>
+        Error.From(
+            ErrorCodes.TenderedLessThanAmount,
+            detail: $"payments[{index}]: the tendered amount is less than the amount",
+            errors: [new FieldError($"payments[{index}].tendered_amount", "tendered_less_than_amount", "must not be less than amount")]);
+
+    /// <summary>VALIDATION_FAILED: a tendered amount only makes sense for CASH.</summary>
+    /// <param name="index">Index of the payment.</param>
+    /// <returns>The error.</returns>
+    public static Error TenderedOnlyForCash(int index) =>
+        Error.Validation($"payments[{index}].tendered_amount", "only CASH payments have a tendered amount", "invalid");
+
+    /// <summary>VALIDATION_FAILED: the amount of a payment must be positive.</summary>
+    /// <param name="index">Index of the payment.</param>
+    /// <returns>The error.</returns>
+    public static Error InvalidPaymentAmount(int index) =>
+        Error.Validation($"payments[{index}].amount", "must be greater than zero", "invalid_amount");
+
+    /// <summary>VALIDATION_FAILED: after the change, a cash payment would not take part in the sale.</summary>
+    /// <param name="index">Index of the payment.</param>
+    /// <returns>The error.</returns>
+    public static Error CashPaymentNotNeeded(int index) =>
+        Error.Validation($"payments[{index}]", "the sale is already covered: this cash payment is not needed", "payment_not_needed");
+
+    /// <summary>VALIDATION_FAILED: an unknown, inactive, out-of-branch or plugin payment method.</summary>
+    /// <param name="index">Index of the payment.</param>
+    /// <param name="reason">Why.</param>
+    /// <returns>The error.</returns>
+    public static Error PaymentMethodUnavailable(int index, string reason) =>
+        Error.Validation($"payments[{index}].method_id", reason, "payment_method_unavailable");
+
+    /// <summary>VALIDATION_FAILED: the same payment id twice, or an id that exists already.</summary>
+    /// <param name="index">Index of the payment.</param>
+    /// <returns>The error.</returns>
+    public static Error PaymentIdTaken(int index) => Error.Validation($"payments[{index}].id", "is already in use", "id_taken");
+
+    /// <summary>VALIDATION_FAILED: the proof asset does not exist, or the method is not a transfer.</summary>
+    /// <param name="index">Index of the payment.</param>
+    /// <param name="reason">Why.</param>
+    /// <returns>The error.</returns>
+    public static Error InvalidProof(int index, string reason) => Error.Validation($"payments[{index}].proof_asset_id", reason, "invalid");
+
+    /// <summary>INVALID_STATE: only a captured payment can be refunded.</summary>
+    /// <param name="status">The current status.</param>
+    /// <returns>The error.</returns>
+    public static Error PaymentNotRefundable(PaymentStatus status) =>
+        Error.From(ErrorCodes.InvalidState, detail: $"A payment in {status.ToString().ToUpperInvariant()} cannot be refunded");
+
+    // ----- void (POS-06) --------------------------------------------------------------------------------------------------------
+
+    /// <summary>VOID_AMOUNT_ABOVE_LIMIT: the total is above the void limit of whoever authorizes it.</summary>
+    /// <param name="limit">The limit of the authorizer.</param>
+    /// <param name="total">The total of the sale.</param>
+    /// <returns>The error.</returns>
+    public static Error VoidAmountAboveLimit(decimal limit, decimal total) =>
+        Error.From(ErrorCodes.VoidAmountAboveLimit, detail: $"The void limit is {limit.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} and the sale is {total.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}")
+            .WithExtension("limit", limit.ToString("F4", System.Globalization.CultureInfo.InvariantCulture))
+            .WithExtension("total", total.ToString("F4", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>SESSION_CLOSED: voiding a sale of a closed cash session needs <c>sales.void.closed_session</c>.</summary>
+    /// <returns>The error.</returns>
+    public static Error VoidSessionClosed() =>
+        Error.From(ErrorCodes.SessionClosed, detail: "The sale belongs to a closed cash session: sales.void.closed_session is required");
+
+    /// <summary>VALIDATION_FAILED: the void reason is not in the catalog.</summary>
+    /// <param name="reasonCode">The code sent.</param>
+    /// <returns>The error.</returns>
+    public static Error UnknownVoidReason(string reasonCode) => Error.Validation("reason_code", $"unknown or inactive reason '{reasonCode}'", "unknown_reason");
+
+    // ----- receipts (TIC-01, TIC-03) --------------------------------------------------------------------------------------------
+
+    /// <summary>INVALID_STATE: only a COMPLETED or VOIDED sale has a receipt.</summary>
+    /// <param name="status">The current status.</param>
+    /// <returns>The error.</returns>
+    public static Error NoReceipt(SaleStatus status) =>
+        Error.From(ErrorCodes.InvalidState, detail: $"A sale in {status.ToString().ToUpperInvariant()} has no receipt");
+
+    /// <summary>VALIDATION_FAILED: the print status reported by the client is not PRINTED or FAILED.</summary>
+    /// <returns>The error.</returns>
+    public static Error InvalidPrintStatus() => Error.Validation("status", "must be PRINTED or FAILED", "invalid");
 }

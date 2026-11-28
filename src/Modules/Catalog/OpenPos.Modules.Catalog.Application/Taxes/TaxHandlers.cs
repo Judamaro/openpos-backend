@@ -1,36 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Contracts.Events;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Events;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Catalog.Application.Taxes;
 
-// ---------------------------------------------------------------------------------------------------- rates
-
+/// <summary>Lists the tax rates.</summary>
 public sealed record ListTaxRatesQuery : IQuery<IReadOnlyList<TaxRateDto>>;
 
+/// <summary>Gets a tax rate.</summary>
+/// <param name="Id">The rate.</param>
 public sealed record GetTaxRateQuery(Guid Id) : IQuery<TaxRateDto>;
 
+/// <summary>Creates a tax rate.</summary>
+/// <param name="Name">The name.</param>
+/// <param name="Type">Whether the rate is a percentage or a fixed amount.</param>
+/// <param name="Rate">The rate value.</param>
+/// <param name="IsCompound">Whether the rate builds on the previous ones.</param>
+/// <param name="FiscalCode">The fiscal code, or null.</param>
+/// <param name="ValidFrom">The first valid day, or null when open.</param>
+/// <param name="ValidTo">The last valid day, or null when open.</param>
 public sealed record CreateTaxRateCommand(string Name, TaxRateType Type, decimal Rate, bool IsCompound, string? FiscalCode, DateOnly? ValidFrom, DateOnly? ValidTo) : ICommand<TaxRateDto>;
 
+/// <summary>Updates a tax rate.</summary>
+/// <param name="Id">The rate.</param>
+/// <param name="ExpectedVersion">The version the client saw (<c>If-Match</c>).</param>
+/// <param name="Patch">The fields to change.</param>
 public sealed record UpdateTaxRateCommand(Guid Id, int ExpectedVersion, TaxRatePatch Patch) : ICommand<TaxRateDto>;
 
+/// <summary>Deletes a tax rate that no profile uses.</summary>
+/// <param name="Id">The rate.</param>
 public sealed record DeleteTaxRateCommand(Guid Id) : ICommand;
 
-public sealed class CreateTaxRateCommandValidator : AbstractValidator<CreateTaxRateCommand>
+/// <summary>Validates <see cref="CreateTaxRateCommand"/>.</summary>
+internal sealed class CreateTaxRateCommandValidator : AbstractValidator<CreateTaxRateCommand>
 {
-    public CreateTaxRateCommandValidator() => RuleFor(c => c.Name).NotEmpty().MaximumLength(100);
+    /// <summary>Initializes a new instance of the <see cref="CreateTaxRateCommandValidator" /> class.</summary>
+    public CreateTaxRateCommandValidator() => RuleFor(command => command.Name).NotEmpty().MaximumLength(100);
 }
 
+/// <summary>Handles the tax rate queries and commands (CFG-05).</summary>
+/// <param name="rates">The tax rate repository.</param>
+/// <param name="unitOfWork">The unit of work.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class TaxRateHandlers(ITaxRateRepository rates, ICatalogUnitOfWork unitOfWork, IAuditLog audit, IEventBus events) :
     IQueryHandler<ListTaxRatesQuery, IReadOnlyList<TaxRateDto>>,
     IQueryHandler<GetTaxRateQuery, TaxRateDto>,
@@ -38,12 +48,15 @@ internal sealed class TaxRateHandlers(ITaxRateRepository rates, ICatalogUnitOfWo
     ICommandHandler<UpdateTaxRateCommand, TaxRateDto>,
     ICommandHandler<DeleteTaxRateCommand, Unit>
 {
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<TaxRateDto>>> Handle(ListTaxRatesQuery query, CancellationToken cancellationToken) =>
         Result<IReadOnlyList<TaxRateDto>>.Success((await rates.ListAsync(cancellationToken)).Select(TaxRateDto.From).ToList());
 
+    /// <inheritdoc />
     public async Task<Result<TaxRateDto>> Handle(GetTaxRateQuery query, CancellationToken cancellationToken) =>
-        await rates.GetAsync(query.Id, cancellationToken) is { } rate ? TaxRateDto.From(rate) : Error.NotFound("Tax rate not found");
+        await rates.GetAsync(query.Id, cancellationToken) is { } rate ? TaxRateDto.From(rate) : TaxRateErrors.NotFound();
 
+    /// <inheritdoc />
     public async Task<Result<TaxRateDto>> Handle(CreateTaxRateCommand command, CancellationToken cancellationToken)
     {
         var created = TaxRate.Create(command.Name, command.Type, command.Rate, command.IsCompound, command.FiscalCode, command.ValidFrom, command.ValidTo);
@@ -65,12 +78,13 @@ internal sealed class TaxRateHandlers(ITaxRateRepository rates, ICatalogUnitOfWo
         return TaxRateDto.From(created.Value);
     }
 
+    /// <inheritdoc />
     public async Task<Result<TaxRateDto>> Handle(UpdateTaxRateCommand command, CancellationToken cancellationToken)
     {
         var rate = await rates.GetAsync(command.Id, cancellationToken);
         if (rate is null)
         {
-            return Error.NotFound("Tax rate not found");
+            return TaxRateErrors.NotFound();
         }
 
         var version = rate.EnsureVersion(command.ExpectedVersion);
@@ -103,17 +117,18 @@ internal sealed class TaxRateHandlers(ITaxRateRepository rates, ICatalogUnitOfWo
         return TaxRateDto.From(rate);
     }
 
+    /// <inheritdoc />
     public async Task<Result<Unit>> Handle(DeleteTaxRateCommand command, CancellationToken cancellationToken)
     {
         var rate = await rates.GetAsync(command.Id, cancellationToken);
         if (rate is null)
         {
-            return Error.NotFound("Tax rate not found");
+            return TaxRateErrors.NotFound();
         }
 
         if (await rates.IsInAnyProfileAsync(rate.Id, cancellationToken))
         {
-            return Error.From(ErrorCodes.TaxProfileInUse, detail: "The rate belongs to a tax profile; remove it from the profile or deactivate the rate instead");
+            return TaxRateErrors.InUse();
         }
 
         rates.Remove(rate);
@@ -124,20 +139,43 @@ internal sealed class TaxRateHandlers(ITaxRateRepository rates, ICatalogUnitOfWo
     }
 }
 
-// ---------------------------------------------------------------------------------------------------- profiles
-
+/// <summary>Lists the tax profiles.</summary>
 public sealed record ListTaxProfilesQuery : IQuery<IReadOnlyList<TaxProfileDto>>;
 
+/// <summary>Gets a tax profile.</summary>
+/// <param name="Id">The profile.</param>
 public sealed record GetTaxProfileQuery(Guid Id) : IQuery<TaxProfileDto>;
 
+/// <summary>Creates a tax profile; the first profile of the business becomes the default.</summary>
+/// <param name="Name">The name.</param>
+/// <param name="RateIds">The rates in application order, or null for none.</param>
+/// <param name="IsDefault">Whether to make the profile the default.</param>
 public sealed record CreateTaxProfileCommand(string Name, IReadOnlyList<Guid>? RateIds, bool? IsDefault) : ICommand<TaxProfileDto>;
 
+/// <summary>Updates a tax profile.</summary>
+/// <param name="Id">The profile.</param>
+/// <param name="ExpectedVersion">The version the client saw (<c>If-Match</c>).</param>
+/// <param name="Name">The new name, or null to keep it.</param>
+/// <param name="RateIds">The new rates in application order, or null to keep them.</param>
+/// <param name="IsDefault">Whether to make the profile the default (true) or to unset it (false), or null to keep it.</param>
+/// <param name="Status">The new status, or null to keep it.</param>
 public sealed record UpdateTaxProfileCommand(Guid Id, int ExpectedVersion, string? Name, IReadOnlyList<Guid>? RateIds, bool? IsDefault, TaxStatus? Status) : ICommand<TaxProfileDto>;
 
+/// <summary>Deletes a tax profile that is not the default and not in use.</summary>
+/// <param name="Id">The profile.</param>
 public sealed record DeleteTaxProfileCommand(Guid Id) : ICommand;
 
+/// <summary>Imports a tax template (idempotent).</summary>
+/// <param name="Template">The code of the template.</param>
 public sealed record ImportTaxTemplateCommand(string Template) : ICommand<TaxTemplateImportDto>;
 
+/// <summary>Handles the tax profile queries and commands (CFG-05).</summary>
+/// <param name="profiles">The tax profile repository.</param>
+/// <param name="rates">The tax rate repository.</param>
+/// <param name="unitOfWork">The unit of work.</param>
+/// <param name="templates">The registered tax templates.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class TaxProfileHandlers(
     ITaxProfileRepository profiles,
     ITaxRateRepository rates,
@@ -152,25 +190,28 @@ internal sealed class TaxProfileHandlers(
     ICommandHandler<DeleteTaxProfileCommand, Unit>,
     ICommandHandler<ImportTaxTemplateCommand, TaxTemplateImportDto>
 {
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<TaxProfileDto>>> Handle(ListTaxProfilesQuery query, CancellationToken cancellationToken)
     {
-        var all = (await rates.ListAsync(cancellationToken)).ToDictionary(r => r.Id);
-        return Result<IReadOnlyList<TaxProfileDto>>.Success((await profiles.ListAsync(cancellationToken)).Select(p => TaxProfileDto.From(p, all)).ToList());
+        var all = (await rates.ListAsync(cancellationToken)).ToDictionary(rate => rate.Id);
+        return Result<IReadOnlyList<TaxProfileDto>>.Success((await profiles.ListAsync(cancellationToken)).Select(profile => TaxProfileDto.From(profile, all)).ToList());
     }
 
+    /// <inheritdoc />
     public async Task<Result<TaxProfileDto>> Handle(GetTaxProfileQuery query, CancellationToken cancellationToken)
     {
         var profile = await profiles.GetAsync(query.Id, cancellationToken);
-        return profile is null ? Error.NotFound("Tax profile not found") : TaxProfileDto.From(profile, await RatesById(cancellationToken));
+        return profile is null ? TaxProfileErrors.NotFound() : TaxProfileDto.From(profile, await RatesById(cancellationToken));
     }
 
+    /// <inheritdoc />
     public async Task<Result<TaxProfileDto>> Handle(CreateTaxProfileCommand command, CancellationToken cancellationToken)
     {
         var rateIds = command.RateIds ?? [];
         var known = await RatesById(cancellationToken);
-        if (rateIds.Any(id => !known.ContainsKey(id)))
+        if (rateIds.Any(rateId => !known.ContainsKey(rateId)))
         {
-            return Error.Validation("rate_ids", "one or more rates do not exist", "unknown_rate");
+            return TaxProfileErrors.UnknownRate();
         }
 
         // The first profile of the business becomes the default.
@@ -192,12 +233,13 @@ internal sealed class TaxProfileHandlers(
         return TaxProfileDto.From(created.Value, known);
     }
 
+    /// <inheritdoc />
     public async Task<Result<TaxProfileDto>> Handle(UpdateTaxProfileCommand command, CancellationToken cancellationToken)
     {
         var profile = await profiles.GetAsync(command.Id, cancellationToken);
         if (profile is null)
         {
-            return Error.NotFound("Tax profile not found");
+            return TaxProfileErrors.NotFound();
         }
 
         var version = profile.EnsureVersion(command.ExpectedVersion);
@@ -216,9 +258,9 @@ internal sealed class TaxProfileHandlers(
 
         if (command.RateIds is not null)
         {
-            if (command.RateIds.Any(id => !known.ContainsKey(id)))
+            if (command.RateIds.Any(rateId => !known.ContainsKey(rateId)))
             {
-                return Error.Validation("rate_ids", "one or more rates do not exist", "unknown_rate");
+                return TaxProfileErrors.UnknownRate();
             }
 
             if (profile.SetRates(command.RateIds) is { IsFailure: true } set)
@@ -255,22 +297,23 @@ internal sealed class TaxProfileHandlers(
         return TaxProfileDto.From(profile, known);
     }
 
+    /// <inheritdoc />
     public async Task<Result<Unit>> Handle(DeleteTaxProfileCommand command, CancellationToken cancellationToken)
     {
         var profile = await profiles.GetAsync(command.Id, cancellationToken);
         if (profile is null)
         {
-            return Error.NotFound("Tax profile not found");
+            return TaxProfileErrors.NotFound();
         }
 
         if (profile.IsDefault)
         {
-            return Error.From(ErrorCodes.DefaultProfileRequired, detail: "The default profile cannot be deleted; designate another default first");
+            return TaxProfileErrors.DefaultCannotBeDeleted();
         }
 
         if (await profiles.IsInUseAsync(profile.Id, cancellationToken))
         {
-            return Error.From(ErrorCodes.TaxProfileInUse, detail: "The profile is assigned to categories or products; deactivate it instead of deleting it");
+            return TaxProfileErrors.InUse();
         }
 
         var known = await RatesById(cancellationToken);
@@ -285,10 +328,10 @@ internal sealed class TaxProfileHandlers(
     /// <summary>Idempotent: rates and profiles that already exist (by lineage + rate, by name) are skipped.</summary>
     public async Task<Result<TaxTemplateImportDto>> Handle(ImportTaxTemplateCommand command, CancellationToken cancellationToken)
     {
-        var provider = templates.FirstOrDefault(t => string.Equals(t.Code, command.Template, StringComparison.OrdinalIgnoreCase));
+        var provider = templates.FirstOrDefault(candidate => string.Equals(candidate.Code, command.Template, StringComparison.OrdinalIgnoreCase));
         if (provider is null)
         {
-            return Error.Validation("template", $"unknown template '{command.Template}'; available: {string.Join(", ", templates.Select(t => t.Code))}", "unknown_template");
+            return TaxProfileErrors.UnknownTemplate(command.Template, templates.Select(candidate => candidate.Code));
         }
 
         var template = provider.Build();
@@ -299,8 +342,8 @@ internal sealed class TaxProfileHandlers(
 
         foreach (var spec in template.Rates)
         {
-            var match = existingRates.FirstOrDefault(r =>
-                r.Lineage == TaxRate.LineageOf(spec.Name, spec.FiscalCode) && r.Rate == spec.Rate && r.Type == spec.Type);
+            var match = existingRates.FirstOrDefault(existing =>
+                existing.Lineage == TaxRate.LineageOf(spec.Name, spec.FiscalCode) && existing.Rate == spec.Rate && existing.Type == spec.Type);
             if (match is not null)
             {
                 byName[spec.Name] = match;
@@ -327,18 +370,18 @@ internal sealed class TaxProfileHandlers(
             await events.PublishAsync(new TaxRateUpdated(created.Value.Id, created.Value.Name, "created", []), cancellationToken: cancellationToken);
         }
 
-        var hasDefault = existingProfiles.Any(p => p.IsDefault);
-        Guid? defaultId = existingProfiles.FirstOrDefault(p => p.IsDefault)?.Id;
+        var hasDefault = existingProfiles.Any(existing => existing.IsDefault);
+        Guid? defaultId = existingProfiles.FirstOrDefault(existing => existing.IsDefault)?.Id;
         foreach (var spec in template.Profiles)
         {
-            if (existingProfiles.Any(p => string.Equals(p.Name, spec.Name, StringComparison.OrdinalIgnoreCase)))
+            if (existingProfiles.Any(existing => string.Equals(existing.Name, spec.Name, StringComparison.OrdinalIgnoreCase)))
             {
                 skipped++;
                 continue;
             }
 
             var makeDefault = !hasDefault && string.Equals(spec.Name, template.DefaultProfileName, StringComparison.OrdinalIgnoreCase);
-            var created = TaxProfile.Create(spec.Name, [.. spec.RateNames.Select(n => byName[n].Id)], makeDefault);
+            var created = TaxProfile.Create(spec.Name, [.. spec.RateNames.Select(rateName => byName[rateName].Id)], makeDefault);
             if (created.IsFailure)
             {
                 return created.Error;
@@ -363,7 +406,7 @@ internal sealed class TaxProfileHandlers(
     }
 
     private async Task<IReadOnlyDictionary<Guid, TaxRate>> RatesById(CancellationToken cancellationToken) =>
-        (await rates.ListAsync(cancellationToken)).ToDictionary(r => r.Id);
+        (await rates.ListAsync(cancellationToken)).ToDictionary(rate => rate.Id);
 
     private async Task Record(string change, TaxProfile profile, TaxProfileDto? before, CancellationToken cancellationToken)
     {
@@ -377,8 +420,10 @@ internal sealed class TaxProfileHandlers(
 /// <summary>Colombian template (DIAN): IVA 19 %, IVA 5 %, Exento, Excluido (no rate) and INC 8 %. IVA is fiscal code 01, INC 04.</summary>
 public sealed class CoDianTaxTemplateProvider : ITaxTemplateProvider
 {
+    /// <inheritdoc />
     public string Code => "co-dian";
 
+    /// <inheritdoc />
     public TaxTemplate Build() => new(
         [
             new("IVA 19%", TaxRateType.Percent, 19m, false, "01"),
@@ -396,17 +441,24 @@ public sealed class CoDianTaxTemplateProvider : ITaxTemplateProvider
         "IVA 19%");
 }
 
+/// <summary>Gets the effective tax of a product at an instant (CFG-05 RN-3 and RN-4).</summary>
+/// <param name="ProductId">The product.</param>
+/// <param name="At">The instant, or null for now.</param>
 public sealed record GetEffectiveTaxQuery(Guid ProductId, DateTimeOffset? At) : IQuery<EffectiveTaxDto>;
 
+/// <summary>Handles <see cref="GetEffectiveTaxQuery"/>.</summary>
+/// <param name="resolver">The tax resolution service.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class GetEffectiveTaxQueryHandler(ITaxResolutionService resolver, IClock clock) : IQueryHandler<GetEffectiveTaxQuery, EffectiveTaxDto>
 {
+    /// <inheritdoc />
     public async Task<Result<EffectiveTaxDto>> Handle(GetEffectiveTaxQuery query, CancellationToken cancellationToken)
     {
         var at = query.At ?? clock.UtcNow;
         var result = await resolver.ResolveForProductAsync(query.ProductId, at, cancellationToken);
         if (result is null)
         {
-            return Error.NotFound("Product not found");
+            return ProductErrors.NotFound();
         }
 
         var profile = result.Profile;
@@ -417,6 +469,6 @@ internal sealed class GetEffectiveTaxQueryHandler(ITaxResolutionService resolver
             profile?.ProfileId,
             profile?.ProfileName,
             profile?.Source,
-            [.. (profile?.Rates ?? []).Select(r => new EffectiveTaxRateDto(r.RateId, r.Name, r.Type, r.Rate, r.IsCompound, r.FiscalCode, r.Sequence))]);
+            [.. (profile?.Rates ?? []).Select(rate => new EffectiveTaxRateDto(rate.RateId, rate.Name, rate.Type, rate.Rate, rate.IsCompound, rate.FiscalCode, rate.Sequence))]);
     }
 }

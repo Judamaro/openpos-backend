@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Application.Services;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.Modules.Identity.Contracts;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.Modules.Sales.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Cash.Application.Sessions;
 
 /// <summary>Builds the Z report (CAJ-02 RN-7) of a closed session: ledger totals, method totals, movements and the Sales figures.</summary>
+/// <param name="sessions">The cash sessions.</param>
+/// <param name="queries">The read side of the cash module.</param>
+/// <param name="view">Builds the session views.</param>
+/// <param name="access">Decides who may see a session.</param>
+/// <param name="business">Reads the business settings.</param>
+/// <param name="branches">The branches and registers of the organization.</param>
+/// <param name="users">The directory of users.</param>
+/// <param name="salesSummary">The sales figures of a session.</param>
+/// <param name="renderer">Renders the PDF.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class ZReportHandler(
     ICashSessionRepository sessions,
     ICashQueries queries,
@@ -25,12 +25,13 @@ internal sealed class ZReportHandler(
     IZReportRenderer renderer,
     IClock clock) : IQueryHandler<GetZReportQuery, ZReportResult>
 {
+    /// <inheritdoc />
     public async Task<Result<ZReportResult>> Handle(GetZReportQuery query, CancellationToken cancellationToken)
     {
         var session = await sessions.GetAsync(query.SessionId, cancellationToken);
         if (session is null)
         {
-            return Error.NotFound("Cash session not found");
+            return CashSessionErrors.NotFound();
         }
 
         var allowed = access.EnsureCanView(session);
@@ -41,13 +42,13 @@ internal sealed class ZReportHandler(
 
         if (session.Status != SessionStatus.Closed)
         {
-            return Error.From(ErrorCodes.InvalidState, detail: "The Z report is produced when the session is CLOSED");
+            return CashReportErrors.ZReportNotClosed();
         }
 
         var settings = await business.GetAsync(cancellationToken);
         if (settings is null)
         {
-            return Error.From(ErrorCodes.SetupRequired);
+            return CashReportErrors.SetupRequired();
         }
 
         var ledgerView = await view.LoadLedgerAsync(session, cancellationToken);
@@ -58,7 +59,7 @@ internal sealed class ZReportHandler(
         var branch = await branches.GetAsync(session.BranchId, cancellationToken);
 
         var userIds = new[] { session.OpenedBy, session.ClosedBy, session.ApprovedBy }.OfType<Guid>()
-            .Concat(sales.SoldByCashier.Select(c => c.CashierId));
+            .Concat(sales.SoldByCashier.Select(cashier => cashier.CashierId));
         var names = await users.GetManyAsync(userIds, cancellationToken);
         string? Name(Guid? id) => id is { } value && names.TryGetValue(value, out var user) ? user.FullName : null;
 
@@ -104,12 +105,12 @@ internal sealed class ZReportHandler(
                 sales.SalesCount,
                 sales.GrossTotal,
                 sales.DiscountsTotal,
-                [.. sales.Taxes.Select(t => new ZReportTax(t.Name, t.Rate, t.TaxableBase, t.TaxAmount))],
+                [.. sales.Taxes.Select(tax => new ZReportTax(tax.Name, tax.Rate, tax.TaxableBase, tax.TaxAmount))],
                 sales.VoidsCount,
                 sales.VoidsAmount,
                 sales.FirstTicketNumber,
                 sales.LastTicketNumber,
-                [.. sales.SoldByCashier.Select(c => new ZReportCashier(c.CashierId, Name(c.CashierId), c.SalesCount, c.Amount))]),
+                [.. sales.SoldByCashier.Select(cashier => new ZReportCashier(cashier.CashierId, Name(cashier.CashierId), cashier.SalesCount, cashier.Amount))]),
             movements);
 
         return new ZReportResult(report, query.Pdf ? renderer.ToPdf(report) : null);

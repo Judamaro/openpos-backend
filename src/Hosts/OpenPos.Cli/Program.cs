@@ -1,19 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.CommandLine;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Infrastructure;
-using OpenPos.Infrastructure.Logging;
-using OpenPos.Infrastructure.Migrations;
-using OpenPos.Modules.Cash.Infrastructure;
-using OpenPos.Modules.Catalog.Infrastructure;
-using OpenPos.Modules.Customers.Infrastructure;
-using OpenPos.Modules.Identity.Infrastructure;
-using OpenPos.Modules.Inventory.Infrastructure;
-using OpenPos.Modules.Organization.Infrastructure;
-using OpenPos.Modules.Platform.Infrastructure;
-using OpenPos.Modules.Sales.Infrastructure;
-using OpenPos.Web.Modules;
 
 // Same module list as the hosts (migrations of every module must be known to the CLI).
 IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller(), new CashModuleInstaller(), new CustomersModuleInstaller(), new SalesModuleInstaller()];

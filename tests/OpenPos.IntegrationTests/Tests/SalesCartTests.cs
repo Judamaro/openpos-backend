@@ -291,7 +291,7 @@ public sealed class SalesCartTests(OpenPosFixture fixture) : SalesTestBase(fixtu
         }
 
         Assert.Equal(500, sale["lines"]!.AsArray().Count);
-        Assert.Equal(Enumerable.Range(101, 500).Sum(x => (decimal)x), Total(sale));
+        Assert.Equal(Enumerable.Range(101, 500).Sum(value => (decimal)value), Total(sale));
 
         var over = await TryAddLineAsync(till.Client, sale, new { variant_id = product.VariantId, quantity = "1", unit_price = "9999.0000" });
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "LINE_LIMIT_EXCEEDED"), (await FailureAsync(over)));
@@ -459,9 +459,9 @@ public sealed class SalesCartTests(OpenPosFixture fixture) : SalesTestBase(fixtu
                 TryPatchLineAsync(till.Client, before, lineId, new { quantity = "3" }),
                 TryPatchLineAsync(till.Client, before, lineId, new { quantity = "4" }));
 
-            Assert.Equal(1, calls.Count(r => r.StatusCode == HttpStatusCode.OK));
-            Assert.Equal(1, calls.Count(r => r.StatusCode == HttpStatusCode.PreconditionFailed));
-            var failed = calls.Single(r => r.StatusCode == HttpStatusCode.PreconditionFailed);
+            Assert.Equal(1, calls.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.OK));
+            Assert.Equal(1, calls.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.PreconditionFailed));
+            var failed = calls.Single(httpResponse => httpResponse.StatusCode == HttpStatusCode.PreconditionFailed);
             Assert.Equal("VERSION_MISMATCH", (await CodeOf(failed)));
             Assert.Equal(VersionOf(before) + 1, (await GetSaleAsync(till.Client, sale))["version"]!.GetValue<int>());
         }

@@ -8,7 +8,7 @@ public sealed class SalesPurgeTests(OpenPosFixture fixture) : SalesTestBase(fixt
 {
     private Task RunJobAsync() => WithScopeAsync(async sp =>
     {
-        var job = sp.GetServices<IScheduledJob>().Single(j => j.Name == "sales.draft-purge");
+        var job = sp.GetServices<IScheduledJob>().Single(job => job.Name == "sales.draft-purge");
         await job.ExecuteAsync(CancellationToken.None);
     });
 

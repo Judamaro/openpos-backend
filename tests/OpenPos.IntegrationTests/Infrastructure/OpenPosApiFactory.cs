@@ -1,15 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using OpenPos.Infrastructure;
-using OpenPos.IntegrationTests.Probe;
-using OpenPos.Modules.Sales.Contracts;
-using OpenPos.Modules.Sales.Infrastructure.Services;
-using OpenPos.SharedKernel.Time;
-using OpenPos.Web.Modules;
 
 namespace OpenPos.IntegrationTests.Infrastructure;
 

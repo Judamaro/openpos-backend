@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text;
-using OpenPos.Application.Abstractions.Reporting;
-using OpenPos.Infrastructure.Reporting;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -26,7 +23,7 @@ public sealed class TabularExporterTests
 
     private static string[] Lines(ExportedFile file)
     {
-        file.Content[..3].ShouldBe([0xEF, 0xBB, 0xBF]);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, file.Content[..3]);
         return Encoding.UTF8.GetString(file.Content, 3, file.Content.Length - 3).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
     }
 
@@ -35,11 +32,11 @@ public sealed class TabularExporterTests
     {
         var file = Exporter.ToCsv(Sample([ "Café", 3, 1234567.5m, 12.5m, new DateTimeOffset(2026, 11, 26, 14, 30, 0, TimeSpan.FromHours(-5)), true ]));
 
-        file.ContentType.ShouldBe("text/csv; charset=utf-8");
-        file.FileName.ShouldBe("sample.csv");
+        Assert.Equal("text/csv; charset=utf-8", file.ContentType);
+        Assert.Equal("sample.csv", file.FileName);
         var lines = Lines(file);
-        lines[0].ShouldBe("Nombre,Cantidad,Total (COP),Impuesto (USD),Fecha,Activo");
-        lines[1].ShouldBe("Café,3,1234568,12.50,2026-11-26T19:30:00Z,true");
+        Assert.Equal("Nombre,Cantidad,Total (COP),Impuesto (USD),Fecha,Activo", lines[0]);
+        Assert.Equal("Café,3,1234568,12.50,2026-11-26T19:30:00Z,true", lines[1]);
     }
 
     [Fact]
@@ -52,7 +49,7 @@ public sealed class TabularExporterTests
 
             var lines = Lines(Exporter.ToCsv(Sample(["x", 1000000, 1000000m, 1234567.891m, null, false])));
 
-            lines[1].ShouldBe("x,1000000,1000000,1234567.89,,false");
+            Assert.Equal("x,1000000,1000000,1234567.89,,false", lines[1]);
         }
         finally
         {
@@ -65,8 +62,8 @@ public sealed class TabularExporterTests
     {
         var lines = Lines(Exporter.ToCsv(Sample(["Ana, \"la\" jefa", 1, 1m, 1m, null, true], ["Línea\nnueva", 2, 2m, 2m, null, false])));
 
-        lines[1].ShouldStartWith("\"Ana, \"\"la\"\" jefa\",1,");
-        string.Join("\r\n", lines).ShouldContain("\"Línea\nnueva\"");
+        Assert.StartsWith("\"Ana, \"\"la\"\" jefa\",1,", lines[1]);
+        Assert.Contains("\"Línea\nnueva\"", string.Join("\r\n", lines));
     }
 
     [Fact]
@@ -74,26 +71,26 @@ public sealed class TabularExporterTests
     {
         var lines = Lines(Exporter.ToCsv(Sample(["a;b", 1, 1m, 1m, null, true]), new CsvExportOptions(';')));
 
-        lines[0].ShouldBe("Nombre;Cantidad;Total (COP);Impuesto (USD);Fecha;Activo");
-        lines[1].ShouldStartWith("\"a;b\";1;");
+        Assert.Equal("Nombre;Cantidad;Total (COP);Impuesto (USD);Fecha;Activo", lines[0]);
+        Assert.StartsWith("\"a;b\";1;", lines[1]);
     }
 
     [Fact]
     public void A_report_without_rows_still_has_its_header()
     {
-        Lines(Exporter.ToCsv(Sample())).Length.ShouldBe(1);
+        Assert.Single(Lines(Exporter.ToCsv(Sample())));
     }
 
     [Fact]
     public void The_pdf_is_a_valid_document_even_with_many_rows_and_accents()
     {
-        var rows = Enumerable.Range(0, 300).Select(i => (IReadOnlyList<object?>)[$"Cliente ñandú {i}", i, i * 1000m, i * 1.5m, DateTimeOffset.UtcNow, i % 2 == 0]).ToArray();
+        var rows = Enumerable.Range(0, 300).Select(index => (IReadOnlyList<object?>)[$"Cliente ñandú {index}", index, index * 1000m, index * 1.5m, DateTimeOffset.UtcNow, index % 2 == 0]).ToArray();
 
         var file = Exporter.ToPdf(Sample(rows));
 
-        file.ContentType.ShouldBe("application/pdf");
-        file.FileName.ShouldBe("sample.pdf");
-        Encoding.ASCII.GetString(file.Content, 0, 5).ShouldBe("%PDF-");
-        file.Content.Length.ShouldBeGreaterThan(5000);
+        Assert.Equal("application/pdf", file.ContentType);
+        Assert.Equal("sample.pdf", file.FileName);
+        Assert.Equal("%PDF-", Encoding.ASCII.GetString(file.Content, 0, 5));
+        Assert.True(file.Content.Length > 5000);
     }
 }

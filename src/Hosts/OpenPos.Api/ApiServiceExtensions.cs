@@ -1,19 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Options;
-using OpenPos.Api.Health;
-using OpenPos.Infrastructure.Security;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.Web.Problems;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Api;
 
+/// <summary>Service registration of the API host: authentication, CORS, rate limiting and health checks.</summary>
 internal static class ApiServiceExtensions
 {
+    /// <summary>Registers the API key / JWT authentication schemes behind a single selector scheme.</summary>
+    /// <param name="services">The service collection to register into.</param>
+    /// <returns>The same <paramref name="services"/> for chaining.</returns>
     public static IServiceCollection AddOpenPosAuthentication(this IServiceCollection services)
     {
         // One default scheme that picks the handler per request: API keys (`Bearer pos_sk_...`, registered by the Identity module)
@@ -34,6 +28,10 @@ internal static class ApiServiceExtensions
         return services;
     }
 
+    /// <summary>Registers the default CORS policy from <c>Cors:AllowedOrigins</c>; no origin is allowed when the list is empty.</summary>
+    /// <param name="services">The service collection to register into.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <returns>The same <paramref name="services"/> for chaining.</returns>
     public static IServiceCollection AddOpenPosCors(this IServiceCollection services, IConfiguration configuration)
     {
         var origins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -51,6 +49,9 @@ internal static class ApiServiceExtensions
     }
 
     /// <summary>Per-IP limiter for public endpoints (API-01 RN-3: 120/min). Rejections are Problem Details with <c>Retry-After</c>.</summary>
+    /// <param name="services">The service collection to register into.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <returns>The same <paramref name="services"/> for chaining.</returns>
     public static IServiceCollection AddOpenPosRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         var perMinute = configuration.GetValue("RateLimiting:PublicPerMinute", 120);
@@ -80,6 +81,9 @@ internal static class ApiServiceExtensions
         return services;
     }
 
+    /// <summary>Registers the readiness health check.</summary>
+    /// <param name="services">The service collection to register into.</param>
+    /// <returns>The same <paramref name="services"/> for chaining.</returns>
     public static IServiceCollection AddOpenPosHealth(this IServiceCollection services)
     {
         services.AddHealthChecks().AddCheck<ReadinessHealthCheck>("database", tags: ["ready"]);

@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Collections.Concurrent;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Infrastructure.Messaging;
 
 /// <summary>Mediator: resolves the handler of a request and wraps it in the registered <see cref="IPipelineDecorator{TRequest,TResponse}"/> chain.</summary>
+/// <param name="services">Provider used to resolve handlers and decorators.</param>
 internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
 {
     private static readonly ConcurrentDictionary<(Type Request, Type Response, bool IsQuery), object> Invokers = new();
 
+    /// <inheritdoc />
     public Task<Result<TResponse>> Send<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken = default) =>
         Invoke<TResponse>(command, isQuery: false, cancellationToken);
 
+    /// <inheritdoc />
     public async Task<Result> Send(ICommand command, CancellationToken cancellationToken = default)
     {
-        var result = await Invoke<Unit>(command, isQuery: false, cancellationToken);
+        Result<Unit> result = await Invoke<Unit>(command, isQuery: false, cancellationToken);
         return result.ToResult();
     }
 
+    /// <inheritdoc />
     public Task<Result<TResponse>> Query<TResponse>(IQuery<TResponse> query, CancellationToken cancellationToken = default) =>
         Invoke<TResponse>(query, isQuery: true, cancellationToken);
 

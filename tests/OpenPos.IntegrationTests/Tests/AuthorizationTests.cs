@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Text.Json;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -11,7 +8,7 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
     public async Task Public_endpoints_need_no_token()
     {
         await SetSetupCompletedAsync();
-        (await Client.GetAsync("/api/v1/_probe/public")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await Client.GetAsync("/api/v1/_probe/public")).StatusCode);
     }
 
     [Fact]
@@ -20,14 +17,14 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
         await SetSetupCompletedAsync();
 
         var anonymous = await Client.GetAsync("/api/v1/_probe/me");
-        anonymous.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        JsonDocument.Parse(await anonymous.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString().ShouldBe("UNAUTHENTICATED");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal("UNAUTHENTICATED", JsonDocument.Parse(await anonymous.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString());
 
         var userId = Guid.CreateVersion7();
         using var client = CreateAuthenticatedClient(userId);
         var response = await client.GetAsync("/api/v1/_probe/me");
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("user_id").GetGuid().ShouldBe(userId);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(userId, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("user_id").GetGuid());
     }
 
     [Fact]
@@ -37,7 +34,7 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
         using var client = Fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", "not.a.jwt");
 
-        (await client.GetAsync("/api/v1/_probe/me")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/_probe/me")).StatusCode);
     }
 
     [Fact]
@@ -48,13 +45,13 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
 
         var response = await client.GetAsync("/api/v1/_probe/secret");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        problem.GetProperty("code").GetString().ShouldBe("FORBIDDEN");
-        problem.GetProperty("detail").GetString().ShouldBe("catalog.read");
+        Assert.Equal("FORBIDDEN", problem.GetProperty("code").GetString());
+        Assert.Equal("catalog.read", problem.GetProperty("detail").GetString());
 
         // A non-sensitive permission is not audited.
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")).ShouldBe(0);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")));
     }
 
     [Fact]
@@ -62,7 +59,7 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
     {
         await SetSetupCompletedAsync();
         using var client = CreateAuthenticatedClient("catalog.read", "sales.create");
-        (await client.GetAsync("/api/v1/_probe/secret")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/_probe/secret")).StatusCode);
     }
 
     [Fact]
@@ -74,9 +71,9 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
 
         var response = await client.PostAsync("/api/v1/_probe/sensitive", null);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied' AND actor_id = @a", ("a", userId))).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE actor_id = @a", ("a", userId)))!.ShouldContain("sales.void");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied' AND actor_id = @a", ("a", userId))));
+        Assert.Contains("sales.void", (await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE actor_id = @a", ("a", userId)))!);
     }
 
     [Fact]
@@ -85,6 +82,6 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
         await SetSetupCompletedAsync();
         using var client = CreateAuthenticatedClient("catalog.read");
 
-        (await client.GetAsync("/api/v1/_probe/nopolicy")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/_probe/nopolicy")).StatusCode);
     }
 }

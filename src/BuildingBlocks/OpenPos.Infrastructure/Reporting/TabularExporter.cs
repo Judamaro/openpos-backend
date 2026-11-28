@@ -1,23 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using System.Text;
-using MigraDoc.DocumentObjectModel;
-using MigraDoc.DocumentObjectModel.Tables;
-using MigraDoc.Rendering;
-using OpenPos.Application.Abstractions.Reporting;
 
 namespace OpenPos.Infrastructure.Reporting;
 
 /// <summary>CSV and PDF output of <see cref="TabularReport"/> (REP-02 RN-1 and RN-2).</summary>
-public sealed class TabularExporter : ITabularExporter
+internal sealed class TabularExporter : ITabularExporter
 {
     private static readonly UTF8Encoding Utf8WithBom = new(encoderShouldEmitUTF8Identifier: true);
 
+    /// <inheritdoc />
     public ExportedFile ToCsv(TabularReport report, CsvExportOptions? options = null)
     {
         var delimiter = (options ?? new CsvExportOptions()).Delimiter;
         var text = new StringBuilder();
-        text.AppendJoin(delimiter, report.Columns.Select(c => Escape(c.DisplayHeader, delimiter))).Append("\r\n");
+        text.AppendJoin(delimiter, report.Columns.Select(column => Escape(column.DisplayHeader, delimiter))).Append("\r\n");
         foreach (var row in report.Rows)
         {
             for (var i = 0; i < report.Columns.Count; i++)
@@ -37,6 +32,7 @@ public sealed class TabularExporter : ITabularExporter
         return new ExportedFile(content, "text/csv; charset=utf-8", report.FileBaseName + ".csv");
     }
 
+    /// <inheritdoc />
     public ExportedFile ToPdf(TabularReport report)
     {
         PdfFontResolver.EnsureInstalled();
@@ -50,13 +46,13 @@ public sealed class TabularExporter : ITabularExporter
         var section = document.AddSection();
         section.PageSetup.PageFormat = PageFormat.A4;
         section.PageSetup.Orientation = report.Columns.Count > 6 ? Orientation.Landscape : Orientation.Portrait;
-        section.PageSetup.LeftMargin = section.PageSetup.RightMargin = Unit.FromCentimeter(1.5);
-        section.PageSetup.TopMargin = section.PageSetup.BottomMargin = Unit.FromCentimeter(1.5);
+        section.PageSetup.LeftMargin = section.PageSetup.RightMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.5);
+        section.PageSetup.TopMargin = section.PageSetup.BottomMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.5);
 
         var title = section.AddParagraph(report.Title);
         title.Format.Font.Size = 14;
         title.Format.Font.Bold = true;
-        title.Format.SpaceAfter = Unit.FromPoint(6);
+        title.Format.SpaceAfter = MigraDoc.DocumentObjectModel.Unit.FromPoint(6);
 
         foreach (var (key, value) in report.Header)
         {
@@ -65,7 +61,7 @@ public sealed class TabularExporter : ITabularExporter
             line.AddText(value);
         }
 
-        section.AddParagraph().Format.SpaceAfter = Unit.FromPoint(6);
+        section.AddParagraph().Format.SpaceAfter = MigraDoc.DocumentObjectModel.Unit.FromPoint(6);
 
         var table = section.AddTable();
         table.Borders.Width = 0.25;
@@ -73,13 +69,13 @@ public sealed class TabularExporter : ITabularExporter
         table.Rows.LeftIndent = 0;
 
         var pageWidth = section.PageSetup.Orientation == Orientation.Landscape
-            ? Unit.FromCentimeter(29.7 - 3)
-            : Unit.FromCentimeter(21.0 - 3);
-        var weights = report.Columns.Select(c => c.Kind is TabularColumnKind.Text ? 1.6 : 1.0).ToArray();
+            ? MigraDoc.DocumentObjectModel.Unit.FromCentimeter(29.7 - 3)
+            : MigraDoc.DocumentObjectModel.Unit.FromCentimeter(21.0 - 3);
+        var weights = report.Columns.Select(column => column.Kind is TabularColumnKind.Text ? 1.6 : 1.0).ToArray();
         var totalWeight = weights.Sum();
         for (var i = 0; i < report.Columns.Count; i++)
         {
-            var column = table.AddColumn(Unit.FromPoint(pageWidth.Point * weights[i] / totalWeight));
+            var column = table.AddColumn(MigraDoc.DocumentObjectModel.Unit.FromPoint(pageWidth.Point * weights[i] / totalWeight));
             column.Format.Alignment = IsNumeric(report.Columns[i]) ? ParagraphAlignment.Right : ParagraphAlignment.Left;
         }
 
@@ -108,7 +104,8 @@ public sealed class TabularExporter : ITabularExporter
         return new ExportedFile(stream.ToArray(), "application/pdf", report.FileBaseName + ".pdf");
     }
 
-    private static bool IsNumeric(TabularColumn column) => column.Kind is TabularColumnKind.Integer or TabularColumnKind.Decimal or TabularColumnKind.Money;
+    private static bool IsNumeric(TabularColumn column) =>
+        column.Kind is TabularColumnKind.Integer or TabularColumnKind.Decimal or TabularColumnKind.Money;
 
     private static string Escape(string value, char delimiter) =>
         value.AsSpan().IndexOfAny([delimiter, '"', '\r', '\n']) >= 0 || value.StartsWith(' ') || value.EndsWith(' ')

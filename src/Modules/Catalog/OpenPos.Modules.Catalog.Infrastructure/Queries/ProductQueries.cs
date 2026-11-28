@@ -1,13 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.RegularExpressions;
-using Dapper;
-using OpenPos.Application.Abstractions.Pagination;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Application.Products;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Queries;
 
@@ -56,8 +47,8 @@ internal static partial class CatalogSql
     /// <summary><c>cafe mol</c> becomes <c>cafe:* &amp; mol:*</c>; null when the text has no letters or digits.</summary>
     public static string? PrefixTsQuery(string text)
     {
-        var words = Word().Matches(text.ToLowerInvariant()).Select(m => m.Value).Take(8).ToList();
-        return words.Count == 0 ? null : string.Join(" & ", words.Select(w => w + ":*"));
+        var words = Word().Matches(text.ToLowerInvariant()).Select(item => item.Value).Take(8).ToList();
+        return words.Count == 0 ? null : string.Join(" & ", words.Select(word => word + ":*"));
     }
 
     public static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
@@ -189,8 +180,8 @@ internal sealed class ProductQueries(IDbSession session) : IProductQueries
             cancellationToken)).ToList();
 
         var page = rows.Take(filter.Limit).ToList();
-        var barcodes = await BarcodesAsync(page.Select(r => r.VariantId).ToList(), cancellationToken);
-        var data = page.Select(r => r.ToDto(barcodes.TryGetValue(r.VariantId, out var list) ? list : [])).ToList();
+        var barcodes = await BarcodesAsync(page.Select(row => row.VariantId).ToList(), cancellationToken);
+        var data = page.Select(row => row.ToDto(barcodes.TryGetValue(row.VariantId, out var list) ? list : [])).ToList();
         var next = rows.Count > filter.Limit ? CursorCodec.Encode(new ProductPosition(page[^1].Name.ToLowerInvariant(), page[^1].Id)) : null;
         return new CursorPage<ProductDto>(data, next);
     }
@@ -223,7 +214,7 @@ internal sealed class ProductQueries(IDbSession session) : IProductQueries
             """,
             parameters,
             cancellationToken)).ToList();
-        var page = rows.Take(limit).Select(r => new PriceHistoryDto(r.Id, r.VariantId, r.OldPrice, r.NewPrice, r.OldCost, r.NewCost, r.ChangedBy, CatalogSql.Utc(r.ChangedAt), r.Reason)).ToList();
+        var page = rows.Take(limit).Select(row => new PriceHistoryDto(row.Id, row.VariantId, row.OldPrice, row.NewPrice, row.OldCost, row.NewCost, row.ChangedBy, CatalogSql.Utc(row.ChangedAt), row.Reason)).ToList();
         var next = rows.Count > limit ? CursorCodec.Encode(new HistoryPosition(page[^1].ChangedAt, page[^1].Id)) : null;
         return new CursorPage<PriceHistoryDto>(page, next);
     }
@@ -234,7 +225,7 @@ internal sealed class ProductQueries(IDbSession session) : IProductQueries
             "SELECT variant_id AS VariantId, code AS Code, symbology AS Symbology FROM catalog.variant_barcodes WHERE variant_id = ANY(@ids) ORDER BY created_at, code",
             new { ids = variantIds.ToArray() },
             cancellationToken);
-        return rows.GroupBy(r => r.VariantId).ToDictionary(g => g.Key, g => (IReadOnlyList<BarcodeDto>)[.. g.Select(r => new BarcodeDto(r.Code, r.Symbology))]);
+        return rows.GroupBy(row => row.VariantId).ToDictionary(group => group.Key, group => (IReadOnlyList<BarcodeDto>)[.. group.Select(row => new BarcodeDto(row.Code, row.Symbology))]);
     }
 
     private sealed record HistoryPosition(DateTimeOffset At, Guid Id);

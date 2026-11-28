@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Dapper;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Application.Pos;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Queries;
 
@@ -113,7 +109,7 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
                 limit,
             },
             cancellationToken);
-        return [.. rows.Select(r => r.ToDto())];
+        return [.. rows.Select(row => row.ToDto())];
     }
 
     public async Task<(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, SnapshotPosition? Last, bool HasMore)> SnapshotAsync(
@@ -137,8 +133,8 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
         var page = rows.Take(limit).ToList();
         var last = page.Count == 0 ? null : new SnapshotPosition(CatalogSql.Utc(page[^1].ChangedAt), page[^1].Id);
         return (
-            [.. page.Where(r => !r.Removed).Select(r => r.ToDto())],
-            [.. page.Where(r => r.Removed).Select(r => r.Id)],
+            [.. page.Where(row => !row.Removed).Select(row => row.ToDto())],
+            [.. page.Where(row => row.Removed).Select(row => row.Id)],
             last,
             rows.Count > limit);
     }

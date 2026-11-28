@@ -1,54 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Pagination;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Inventory.Application.Abstractions;
-using OpenPos.Modules.Inventory.Application.Ledger;
-using OpenPos.Modules.Inventory.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Inventory.Application.Adjustments;
 
-public sealed record AdjustmentLineInput(Guid VariantId, decimal QuantityDelta, decimal? UnitCost);
-
-/// <summary>POST /stock-adjustments: a DRAFT, or POSTED atomically when <c>Post</c> is true. Posting above the value threshold needs approval.</summary>
-[Audited(PermissionCodes.InventoryAdjust)]
-public sealed record CreateStockAdjustmentCommand(
-    Guid? Id,
-    Guid? BranchId,
-    string? ReasonCode,
-    string? Note,
-    IReadOnlyList<AdjustmentLineInput> Lines,
-    bool Post,
-    string? IdempotencyKey) : ICommand<StockAdjustmentDto>, IIdempotentCommand;
-
-[Audited(PermissionCodes.InventoryAdjust)]
-public sealed record PostStockAdjustmentCommand(Guid Id) : ICommand<StockAdjustmentDto>;
-
-/// <summary>Creates and posts the inverse adjustment that references the original; the original becomes REVERSED.</summary>
-[Audited(PermissionCodes.InventoryAdjust)]
-public sealed record ReverseStockAdjustmentCommand(Guid Id, string? Note) : ICommand<StockAdjustmentDto>;
-
-public sealed record GetStockAdjustmentQuery(Guid Id) : IQuery<StockAdjustmentDto>;
-
-public sealed record ListStockAdjustmentsQuery(Guid? BranchId, string? Status, int? Limit, string? Cursor) : IQuery<CursorPage<StockAdjustmentDto>>;
-
-public sealed record ListAdjustmentReasonsQuery : IQuery<IReadOnlyList<AdjustmentReasonDto>>;
-
-public sealed class CreateStockAdjustmentCommandValidator : AbstractValidator<CreateStockAdjustmentCommand>
-{
-    public const int MaxLines = 500;
-
-    public CreateStockAdjustmentCommandValidator()
-    {
-        RuleFor(x => x.Lines).Must(l => l is { Count: > 0 and <= MaxLines }).WithMessage($"between 1 and {MaxLines} lines are required");
-        RuleFor(x => x.Note).MaximumLength(500);
-    }
-}
-
+/// <summary>Handlers of the stock adjustment commands and queries (INV-01).</summary>
+/// <param name="adjustments">Adjustment repository.</param>
+/// <param name="reasons">Adjustment reason repository.</param>
+/// <param name="store">Persistence port of the ledger.</param>
+/// <param name="queries">Read side.</param>
+/// <param name="poster">Posts adjustments atomically.</param>
+/// <param name="actor">The current caller.</param>
+/// <param name="audit">Audit log.</param>
 internal sealed class AdjustmentHandlers(
     IAdjustmentRepository adjustments,
     IAdjustmentReasonRepository reasons,
@@ -64,9 +25,11 @@ internal sealed class AdjustmentHandlers(
     ICommandHandler<PostStockAdjustmentCommand, StockAdjustmentDto>,
     ICommandHandler<ReverseStockAdjustmentCommand, StockAdjustmentDto>
 {
+    /// <inheritdoc />
     public async Task<Result<StockAdjustmentDto>> Handle(GetStockAdjustmentQuery query, CancellationToken cancellationToken) =>
-        await queries.GetAdjustmentAsync(query.Id, cancellationToken) is { } dto ? dto : Error.NotFound("Adjustment not found");
+        await queries.GetAdjustmentAsync(query.Id, cancellationToken) is { } dto ? dto : StockAdjustmentErrors.NotFound();
 
+    /// <inheritdoc />
     public async Task<Result<CursorPage<StockAdjustmentDto>>> Handle(ListStockAdjustmentsQuery query, CancellationToken cancellationToken)
     {
         var branch = BranchResolver.Resolve(query.BranchId, actor);
@@ -78,9 +41,11 @@ internal sealed class AdjustmentHandlers(
         return await queries.ListAdjustmentsAsync(branch.Value, query.Status, PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<AdjustmentReasonDto>>> Handle(ListAdjustmentReasonsQuery query, CancellationToken cancellationToken) =>
         Result<IReadOnlyList<AdjustmentReasonDto>>.Success(await queries.ListReasonsAsync(cancellationToken));
 
+    /// <inheritdoc />
     public async Task<Result<StockAdjustmentDto>> Handle(CreateStockAdjustmentCommand command, CancellationToken cancellationToken)
     {
         var branch = BranchResolver.Resolve(command.BranchId, actor);
@@ -91,21 +56,21 @@ internal sealed class AdjustmentHandlers(
 
         if (string.IsNullOrWhiteSpace(command.ReasonCode))
         {
-            return Error.From(ErrorCodes.ReasonRequired, detail: "reason_code is required");
+            return StockAdjustmentErrors.ReasonCodeRequired();
         }
 
         var reason = await reasons.GetAsync(command.ReasonCode.Trim().ToUpperInvariant(), cancellationToken);
         if (reason is not { IsActive: true })
         {
-            return Error.Validation("reason_code", $"unknown or inactive reason '{command.ReasonCode}'", "unknown_reason");
+            return StockAdjustmentErrors.UnknownReason(command.ReasonCode);
         }
 
         if (command.Id is { } requestedId && await adjustments.ExistsAsync(requestedId, cancellationToken))
         {
-            return Error.Validation("id", "is already in use", "id_taken");
+            return StockAdjustmentErrors.IdTaken();
         }
 
-        var variants = await poster.LoadVariantsAsync(command.Lines.Select(l => l.VariantId), cancellationToken);
+        var variants = await poster.LoadVariantsAsync(command.Lines.Select(line => line.VariantId), cancellationToken);
         if (variants.IsFailure)
         {
             return variants.Error;
@@ -118,7 +83,7 @@ internal sealed class AdjustmentHandlers(
             number,
             reason,
             command.Note,
-            [.. command.Lines.Select(l => new AdjustmentLineDraft(l.VariantId, l.QuantityDelta, l.UnitCost))]);
+            [.. command.Lines.Select(line => new AdjustmentLineDraft(line.VariantId, line.QuantityDelta, line.UnitCost))]);
         if (created.IsFailure)
         {
             return created.Error;
@@ -151,20 +116,21 @@ internal sealed class AdjustmentHandlers(
         return (await queries.GetAdjustmentAsync(adjustment.Id, cancellationToken))!;
     }
 
+    /// <inheritdoc />
     public async Task<Result<StockAdjustmentDto>> Handle(PostStockAdjustmentCommand command, CancellationToken cancellationToken)
     {
         var adjustment = await adjustments.GetAsync(command.Id, cancellationToken);
         if (adjustment is null)
         {
-            return Error.NotFound("Adjustment not found");
+            return StockAdjustmentErrors.NotFound();
         }
 
         if (adjustment.Status != AdjustmentStatus.Draft)
         {
-            return Error.From(ErrorCodes.InvalidState, detail: $"the adjustment is {adjustment.Status.ToString().ToUpperInvariant()}, not DRAFT");
+            return StockAdjustmentErrors.NotDraft(adjustment.Status);
         }
 
-        var variants = await poster.LoadVariantsAsync(adjustment.Lines.Select(l => l.VariantId), cancellationToken);
+        var variants = await poster.LoadVariantsAsync(adjustment.Lines.Select(line => line.VariantId), cancellationToken);
         if (variants.IsFailure)
         {
             return variants.Error;
@@ -174,12 +140,13 @@ internal sealed class AdjustmentHandlers(
         return posted.IsFailure ? posted.Error : (await queries.GetAdjustmentAsync(adjustment.Id, cancellationToken))!;
     }
 
+    /// <inheritdoc />
     public async Task<Result<StockAdjustmentDto>> Handle(ReverseStockAdjustmentCommand command, CancellationToken cancellationToken)
     {
         var original = await adjustments.GetAsync(command.Id, cancellationToken);
         if (original is null)
         {
-            return Error.NotFound("Adjustment not found");
+            return StockAdjustmentErrors.NotFound();
         }
 
         var number = await adjustments.NextNumberAsync(original.BranchId, cancellationToken);

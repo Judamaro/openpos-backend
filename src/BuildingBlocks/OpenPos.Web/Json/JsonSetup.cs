@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.Http.Json;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace OpenPos.Web.Json;
 
+/// <summary>JSON serialization conventions shared by the HTTP layer (spec 0.1).</summary>
 public static class JsonSetup
 {
-    /// <summary>snake_case properties, UPPER_SNAKE enum strings (spec 0.1). Money/quantity decimals opt in with <see cref="MoneyStringAttribute"/>/<see cref="QuantityStringAttribute"/>.</summary>
+    /// <summary>snake_case properties, UPPER_SNAKE enum strings (spec 0.1). Money/quantity decimals opt in with <c>MoneyStringAttribute</c>/<c>QuantityStringAttribute</c>.</summary>
+    /// <param name="options">The serializer options to configure.</param>
     public static void Configure(JsonSerializerOptions options)
     {
         options.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
@@ -18,6 +16,9 @@ public static class JsonSetup
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper));
     }
 
+    /// <summary>Applies <see cref="Configure"/> to the minimal-API JSON options.</summary>
+    /// <param name="services">The service collection to register into.</param>
+    /// <returns>The same <paramref name="services"/> for chaining.</returns>
     public static IServiceCollection AddOpenPosJson(this IServiceCollection services) =>
-        services.Configure<JsonOptions>(o => Configure(o.SerializerOptions));
+        services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options => Configure(options.SerializerOptions));
 }

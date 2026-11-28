@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.SharedKernel.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.IntegrationTests.Probe;
 
@@ -94,8 +88,8 @@ public sealed class ValidatedCommandValidator : AbstractValidator<ValidatedComma
 {
     public ValidatedCommandValidator()
     {
-        RuleFor(c => c.Name).NotEmpty();
-        RuleFor(c => c.Quantity).GreaterThan(0);
+        RuleFor(command => command.Name).NotEmpty();
+        RuleFor(command => command.Quantity).GreaterThan(0);
     }
 }
 

@@ -1,75 +1,86 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel.Events;
-using System.Text.RegularExpressions;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Organization.Domain;
-
-/// <summary>Partial update of the business settings. Null means "unchanged"; an empty string clears an optional text; 0 clears the cash rounding increment.</summary>
-public sealed record BusinessSettingsPatch(
-    string? LegalName = null,
-    string? TradeName = null,
-    string? TaxId = null,
-    string? Address = null,
-    string? City = null,
-    string? CountryCode = null,
-    string? BaseCurrency = null,
-    string? Timezone = null,
-    string? Locale = null,
-    bool? PricesIncludeTax = null,
-    RoundingMode? RoundingMode = null,
-    decimal? CashRoundingIncrement = null,
-    bool? RequireDiscountReason = null);
 
 /// <summary>The single settings record of the installation (CFG-01 RN-1).</summary>
 public sealed partial class BusinessSettings : AggregateRoot<Guid>
 {
+    /// <summary>Locale used when the wizard does not receive one.</summary>
     public const string DefaultLocale = "es-CO";
 
+    /// <summary>Required by Entity Framework Core.</summary>
     private BusinessSettings()
     {
     }
 
+    /// <summary>Gets the legal name of the business.</summary>
     public string LegalName { get; private set; } = string.Empty;
 
+    /// <summary>Gets the trade name, if any.</summary>
     public string? TradeName { get; private set; }
 
+    /// <summary>Gets the normalized tax id (NIT in Colombia).</summary>
     public string TaxId { get; private set; } = string.Empty;
 
+    /// <summary>Gets the street address, if any.</summary>
     public string? Address { get; private set; }
 
+    /// <summary>Gets the city, if any.</summary>
     public string? City { get; private set; }
 
+    /// <summary>Gets the ISO 3166-1 alpha-2 country code.</summary>
     public string CountryCode { get; private set; } = string.Empty;
 
+    /// <summary>Gets the ISO 4217 base currency; immutable once <see cref="IsCurrencyLocked"/>.</summary>
     public string BaseCurrency { get; private set; } = string.Empty;
 
+    /// <summary>Gets the IANA time zone of the business.</summary>
     public string Timezone { get; private set; } = string.Empty;
 
+    /// <summary>Gets the BCP 47 locale.</summary>
     public string Locale { get; private set; } = DefaultLocale;
 
+    /// <summary>Gets a value indicating whether catalog prices already include tax.</summary>
     public bool PricesIncludeTax { get; private set; } = true;
 
+    /// <summary>Gets the rounding mode applied to money amounts.</summary>
     public RoundingMode RoundingMode { get; private set; } = RoundingMode.HalfUp;
 
+    /// <summary>Gets the increment cash totals are rounded to, if any.</summary>
     public decimal? CashRoundingIncrement { get; private set; }
 
+    /// <summary>Gets the stored logo asset, if any.</summary>
     public Guid? LogoAssetId { get; private set; }
 
+    /// <summary>Gets the stored monochrome logo asset for thermal printers, if any.</summary>
     public Guid? LogoMonoAssetId { get; private set; }
 
+    /// <summary>Gets a value indicating whether the setup wizard created the record.</summary>
     public bool SetupCompleted { get; private set; }
 
     /// <summary>Set by the first completed sale; from then on <see cref="BaseCurrency"/> is immutable (CFG-01 RN-2).</summary>
     public DateTimeOffset? CurrencyLockedAt { get; private set; }
 
+    /// <summary>Gets a value indicating whether discounts must carry a reason.</summary>
     public bool RequireDiscountReason { get; private set; } = true;
 
+    /// <summary>Gets a value indicating whether the base currency can no longer change.</summary>
     public bool IsCurrencyLocked => CurrencyLockedAt is not null;
 
+    /// <summary>Creates the settings from the setup wizard; the record is born with <see cref="SetupCompleted"/> set.</summary>
+    /// <param name="legalName">Legal name.</param>
+    /// <param name="tradeName">Trade name.</param>
+    /// <param name="taxId">Normalized tax id.</param>
+    /// <param name="address">Address.</param>
+    /// <param name="city">City.</param>
+    /// <param name="countryCode">ISO 3166-1 alpha-2 country code.</param>
+    /// <param name="baseCurrency">ISO 4217 base currency.</param>
+    /// <param name="timezone">IANA time zone.</param>
+    /// <param name="locale">BCP 47 locale; blank uses <see cref="DefaultLocale"/>.</param>
+    /// <param name="pricesIncludeTax">Whether prices include tax.</param>
+    /// <param name="roundingMode">Rounding mode.</param>
+    /// <param name="cashRoundingIncrement">Cash rounding increment; null or 0 for none.</param>
+    /// <returns>The settings, or VALIDATION_FAILED listing the malformed fields.</returns>
     public static Result<BusinessSettings> Create(
         string legalName,
         string? tradeName,
@@ -108,15 +119,22 @@ public sealed partial class BusinessSettings : AggregateRoot<Guid>
     /// Applies the patch and returns the fields that actually changed. Fails with VALIDATION_FAILED for malformed values and with
     /// CURRENCY_LOCKED when the base currency changes after the first sale. Nothing is modified when it fails.
     /// </summary>
+    /// <param name="patch">The fields to change.</param>
+    /// <returns>The fields that actually changed, or the validation failure.</returns>
     public Result<IReadOnlyList<FieldChange>> Update(BusinessSettingsPatch patch)
     {
         ArgumentNullException.ThrowIfNull(patch);
         return Apply(patch, creating: false);
     }
 
+    /// <summary>Freezes the base currency from the first completed sale on; later calls keep the first instant.</summary>
+    /// <param name="now">Current instant.</param>
     public void LockCurrency(DateTimeOffset now) => CurrencyLockedAt ??= now;
 
     /// <summary>Replaces the logo assets; returns the previous asset ids so the caller can delete them.</summary>
+    /// <param name="logoAssetId">The new logo asset.</param>
+    /// <param name="logoMonoAssetId">The new monochrome asset, if any.</param>
+    /// <returns>The previous logo and monochrome logo asset ids.</returns>
     public (Guid? Logo, Guid? LogoMono) ChangeLogo(Guid logoAssetId, Guid? logoMonoAssetId)
     {
         var previous = (LogoAssetId, LogoMonoAssetId);
@@ -153,28 +171,28 @@ public sealed partial class BusinessSettings : AggregateRoot<Guid>
 
         if (errors.Count > 0)
         {
-            return Error.Validation(errors);
+            return BusinessSettingsErrors.ValidationFailed(errors);
         }
 
         if (!creating && IsCurrencyLocked && !string.Equals(currency, BaseCurrency, StringComparison.Ordinal))
         {
-            return Error.From(ErrorCodes.CurrencyLocked, detail: "The base currency cannot change after the first sale");
+            return BusinessSettingsErrors.CurrencyLocked();
         }
 
         var changes = new List<FieldChange>();
-        Set(changes, "legal_name", LegalName, legalName, v => LegalName = v);
-        Set(changes, "trade_name", TradeName, tradeName, v => TradeName = v);
-        Set(changes, "tax_id", TaxId, taxId, v => TaxId = v);
-        Set(changes, "address", Address, address, v => Address = v);
-        Set(changes, "city", City, city, v => City = v);
-        Set(changes, "country_code", CountryCode, country, v => CountryCode = v);
-        Set(changes, "base_currency", BaseCurrency, currency, v => BaseCurrency = v);
-        Set(changes, "timezone", Timezone, timezone, v => Timezone = v);
-        Set(changes, "locale", Locale, locale, v => Locale = v);
-        Set(changes, "prices_include_tax", PricesIncludeTax, patch.PricesIncludeTax ?? PricesIncludeTax, v => PricesIncludeTax = v);
-        Set(changes, "rounding_mode", RoundingMode, patch.RoundingMode ?? RoundingMode, v => RoundingMode = v);
-        Set(changes, "cash_rounding_increment", CashRoundingIncrement, increment, v => CashRoundingIncrement = v);
-        Set(changes, "require_discount_reason", RequireDiscountReason, patch.RequireDiscountReason ?? RequireDiscountReason, v => RequireDiscountReason = v);
+        Set(changes, "legal_name", LegalName, legalName, value => LegalName = value);
+        Set(changes, "trade_name", TradeName, tradeName, value => TradeName = value);
+        Set(changes, "tax_id", TaxId, taxId, value => TaxId = value);
+        Set(changes, "address", Address, address, value => Address = value);
+        Set(changes, "city", City, city, value => City = value);
+        Set(changes, "country_code", CountryCode, country, value => CountryCode = value);
+        Set(changes, "base_currency", BaseCurrency, currency, value => BaseCurrency = value);
+        Set(changes, "timezone", Timezone, timezone, value => Timezone = value);
+        Set(changes, "locale", Locale, locale, value => Locale = value);
+        Set(changes, "prices_include_tax", PricesIncludeTax, patch.PricesIncludeTax ?? PricesIncludeTax, value => PricesIncludeTax = value);
+        Set(changes, "rounding_mode", RoundingMode, patch.RoundingMode ?? RoundingMode, value => RoundingMode = value);
+        Set(changes, "cash_rounding_increment", CashRoundingIncrement, increment, value => CashRoundingIncrement = value);
+        Set(changes, "require_discount_reason", RequireDiscountReason, patch.RequireDiscountReason ?? RequireDiscountReason, value => RequireDiscountReason = value);
         return changes;
     }
 

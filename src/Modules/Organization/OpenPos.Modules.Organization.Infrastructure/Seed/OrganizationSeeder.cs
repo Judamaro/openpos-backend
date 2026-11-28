@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using System.Reflection;
-using Npgsql;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Migrations;
-using OpenPos.Modules.Organization.Infrastructure.Persistence;
 
 namespace OpenPos.Modules.Organization.Infrastructure.Seed;
 
@@ -23,6 +17,10 @@ internal static class OrganizationSeeder
         ("USD", 1m, "COIN"), ("USD", 0.50m, "COIN"), ("USD", 0.25m, "COIN"), ("USD", 0.10m, "COIN"), ("USD", 0.05m, "COIN"), ("USD", 0.01m, "COIN"),
     ];
 
+    /// <summary>Inserts the currencies and denominations that are missing, in one transaction.</summary>
+    /// <param name="connectionString">Connection string of the database.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the reference data is stored.</returns>
     public static async Task SeedAsync(string connectionString, CancellationToken cancellationToken)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -64,10 +62,12 @@ internal static class OrganizationSeeder
         await transaction.CommitAsync(cancellationToken);
     }
 
+    /// <summary>Reads the ISO 4217 currencies from the embedded <c>iso4217.csv</c>.</summary>
+    /// <returns>The code, name, minor units and symbol of each currency.</returns>
     internal static IReadOnlyList<(string Code, string Name, int MinorUnits, string Symbol)> ReadCurrencies()
     {
         var assembly = Assembly.GetExecutingAssembly();
-        var resource = assembly.GetManifestResourceNames().Single(n => n.EndsWith("iso4217.csv", StringComparison.Ordinal));
+        var resource = assembly.GetManifestResourceNames().Single(name => name.EndsWith("iso4217.csv", StringComparison.Ordinal));
         using var reader = new StreamReader(assembly.GetManifestResourceStream(resource)!);
         var result = new List<(string, string, int, string)>();
         _ = reader.ReadLine(); // header
@@ -90,62 +90,41 @@ internal static class OrganizationSeeder
         var fields = new List<string>();
         var current = new System.Text.StringBuilder();
         var quoted = false;
-        for (var i = 0; i < line.Length; i++)
+        for (var index = 0; index < line.Length; index++)
         {
-            var c = line[i];
+            var character = line[index];
             if (quoted)
             {
-                if (c == '"' && i + 1 < line.Length && line[i + 1] == '"')
+                if (character == '"' && index + 1 < line.Length && line[index + 1] == '"')
                 {
                     current.Append('"');
-                    i++;
+                    index++;
                 }
-                else if (c == '"')
+                else if (character == '"')
                 {
                     quoted = false;
                 }
                 else
                 {
-                    current.Append(c);
+                    current.Append(character);
                 }
             }
-            else if (c == '"')
+            else if (character == '"')
             {
                 quoted = true;
             }
-            else if (c == ',')
+            else if (character == ',')
             {
                 fields.Add(current.ToString());
                 current.Clear();
             }
             else
             {
-                current.Append(c);
+                current.Append(character);
             }
         }
 
         fields.Add(current.ToString());
         return fields;
     }
-}
-
-/// <summary>Applies the EF migrations of the module and then its reference data.</summary>
-internal sealed class OrganizationModuleMigrator : IModuleMigrator
-{
-    private readonly EfModuleMigrator<OrganizationDbContext> _ef = new("Organization", Order, OrganizationDbContext.SchemaName);
-
-    public const int Order = 100;
-
-    public string Module => "Organization";
-
-    int IModuleMigrator.Order => Order;
-
-    public async Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
-    {
-        await _ef.MigrateAsync(connectionString, cancellationToken);
-        await OrganizationSeeder.SeedAsync(connectionString, cancellationToken);
-    }
-
-    public Task<bool> IsUpToDateAsync(string connectionString, CancellationToken cancellationToken) =>
-        _ef.IsUpToDateAsync(connectionString, cancellationToken);
 }

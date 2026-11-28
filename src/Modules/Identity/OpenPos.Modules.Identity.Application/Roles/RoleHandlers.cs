@@ -1,49 +1,62 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Contracts.Events;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Identity.Application.Roles;
 
+/// <summary>Lists every role.</summary>
 public sealed record ListRolesQuery : IQuery<IReadOnlyList<RoleDto>>;
 
+/// <summary>Gets one role.</summary>
+/// <param name="Id">The role identifier.</param>
 public sealed record GetRoleQuery(Guid Id) : IQuery<RoleDto>;
 
+/// <summary>Lists the permission catalog.</summary>
 public sealed record ListPermissionsQuery : IQuery<IReadOnlyList<PermissionDto>>;
 
+/// <summary>Handlers of the role queries.</summary>
+/// <param name="readModel">The read model.</param>
 internal sealed class RoleQueryHandlers(IIdentityReadModel readModel) :
     IQueryHandler<ListRolesQuery, IReadOnlyList<RoleDto>>,
     IQueryHandler<GetRoleQuery, RoleDto>,
     IQueryHandler<ListPermissionsQuery, IReadOnlyList<PermissionDto>>
 {
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<RoleDto>>> Handle(ListRolesQuery query, CancellationToken cancellationToken) =>
         Result<IReadOnlyList<RoleDto>>.Success(await readModel.ListRolesAsync(cancellationToken));
 
+    /// <inheritdoc />
     public async Task<Result<RoleDto>> Handle(GetRoleQuery query, CancellationToken cancellationToken) =>
-        await readModel.GetRoleAsync(query.Id, cancellationToken) is { } role ? role : Error.NotFound("Role not found");
+        await readModel.GetRoleAsync(query.Id, cancellationToken) is { } role ? role : RoleErrors.NotFound();
 
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<PermissionDto>>> Handle(ListPermissionsQuery query, CancellationToken cancellationToken) =>
         Result<IReadOnlyList<PermissionDto>>.Success(await readModel.ListPermissionsAsync(cancellationToken));
 }
 
 /// <summary>Creates a role, or clones an existing one when <c>CloneFrom</c> (id or code) is given (CFG-02 RN-2).</summary>
+/// <param name="Code">The code of the new role.</param>
+/// <param name="Name">The display name; optional when cloning.</param>
+/// <param name="Limits">The numeric limits, or null for the defaults.</param>
+/// <param name="Permissions">The permission codes to grant; ignored when cloning.</param>
+/// <param name="CloneFrom">The identifier or code of the role to clone, or null.</param>
 public sealed record CreateRoleCommand(string Code, string? Name, RoleLimitValues? Limits, IReadOnlyList<string>? Permissions, string? CloneFrom) : ICommand<RoleDto>;
 
-public sealed class CreateRoleCommandValidator : AbstractValidator<CreateRoleCommand>
+/// <summary>Validates <see cref="CreateRoleCommand" />.</summary>
+internal sealed class CreateRoleCommandValidator : AbstractValidator<CreateRoleCommand>
 {
+    /// <summary>Initializes a new instance of the <see cref="CreateRoleCommandValidator" /> class.</summary>
     public CreateRoleCommandValidator()
     {
-        RuleFor(c => c.Code).NotEmpty().MaximumLength(40);
-        RuleFor(c => c.Name).NotEmpty().When(c => string.IsNullOrWhiteSpace(c.CloneFrom)).WithMessage("is required");
+        RuleFor(command => command.Code).NotEmpty().MaximumLength(40);
+        RuleFor(command => command.Name).NotEmpty().When(command => string.IsNullOrWhiteSpace(command.CloneFrom)).WithMessage("is required");
     }
 }
 
+/// <summary>Handles <see cref="CreateRoleCommand" />.</summary>
+/// <param name="roles">The role repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the created role back.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class CreateRoleCommandHandler(
     IRoleRepository roles,
     IIdentityUnitOfWork unitOfWork,
@@ -51,12 +64,13 @@ internal sealed class CreateRoleCommandHandler(
     IAuditLog audit,
     IEventBus events) : ICommandHandler<CreateRoleCommand, RoleDto>
 {
+    /// <inheritdoc />
     public async Task<Result<RoleDto>> Handle(CreateRoleCommand command, CancellationToken cancellationToken)
     {
         var code = command.Code.Trim().ToLowerInvariant();
         if (await roles.GetByCodeAsync(code, cancellationToken) is not null)
         {
-            return Error.Validation("code", "is already in use", "role_code_taken");
+            return RoleErrors.CodeTaken();
         }
 
         Result<Role> role;
@@ -67,7 +81,7 @@ internal sealed class CreateRoleCommandHandler(
                 : await roles.GetByCodeAsync(command.CloneFrom.Trim().ToLowerInvariant(), cancellationToken);
             if (source is null)
             {
-                return Error.Validation("clone_from", "unknown role", "unknown_role");
+                return RoleErrors.UnknownCloneSource();
             }
 
             role = source.Clone(code, command.Name);
@@ -86,7 +100,7 @@ internal sealed class CreateRoleCommandHandler(
             var unknown = await roles.GetUnknownPermissionCodesAsync(permissions, cancellationToken);
             if (unknown.Count > 0)
             {
-                return Error.Validation("permissions", $"unknown permissions: {string.Join(", ", unknown)}", "unknown_permission");
+                return RoleErrors.UnknownPermissions("permissions", unknown);
             }
 
             role = Role.Create(code, command.Name!, command.Limits ?? RoleLimitValues.Unlimited, permissions);
@@ -114,8 +128,19 @@ internal sealed class CreateRoleCommandHandler(
 }
 
 /// <summary>PATCH of a role (guarded by <c>If-Match</c>): name, limits and the complete permission set. Every user holding the role gets a new <c>perm_version</c>.</summary>
+/// <param name="Id">The role identifier.</param>
+/// <param name="ExpectedVersion">The version the client last saw.</param>
+/// <param name="Name">The new name, or null to keep it.</param>
+/// <param name="Limits">The new limits, or null to keep them.</param>
+/// <param name="Permissions">The complete new permission set, or null to keep it.</param>
 public sealed record UpdateRoleCommand(Guid Id, int ExpectedVersion, string? Name, RoleLimitValues? Limits, IReadOnlyList<string>? Permissions) : ICommand<RoleDto>;
 
+/// <summary>Handles <see cref="UpdateRoleCommand" />.</summary>
+/// <param name="roles">The role repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the updated role back.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class UpdateRoleCommandHandler(
     IRoleRepository roles,
     IIdentityUnitOfWork unitOfWork,
@@ -123,12 +148,13 @@ internal sealed class UpdateRoleCommandHandler(
     IAuditLog audit,
     IEventBus events) : ICommandHandler<UpdateRoleCommand, RoleDto>
 {
+    /// <inheritdoc />
     public async Task<Result<RoleDto>> Handle(UpdateRoleCommand command, CancellationToken cancellationToken)
     {
         var role = await roles.GetAsync(command.Id, cancellationToken);
         if (role is null)
         {
-            return Error.NotFound("Role not found");
+            return RoleErrors.NotFound();
         }
 
         var editable = role.EnsureEditable();
@@ -172,7 +198,7 @@ internal sealed class UpdateRoleCommandHandler(
             var unknown = await roles.GetUnknownPermissionCodesAsync(command.Permissions, cancellationToken);
             if (unknown.Count > 0)
             {
-                return Error.Validation("permissions", $"unknown permissions: {string.Join(", ", unknown)}", "unknown_permission");
+                return RoleErrors.UnknownPermissions("permissions", unknown);
             }
 
             (added, removed) = role.ReplacePermissions(command.Permissions);
@@ -198,20 +224,27 @@ internal sealed class UpdateRoleCommandHandler(
 }
 
 /// <summary>Deletes a custom role (system roles cannot be deleted). Its assignments disappear and the affected users get a new <c>perm_version</c>.</summary>
+/// <param name="Id">The role identifier.</param>
 public sealed record DeleteRoleCommand(Guid Id) : ICommand;
 
+/// <summary>Handles <see cref="DeleteRoleCommand" />.</summary>
+/// <param name="roles">The role repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class DeleteRoleCommandHandler(
     IRoleRepository roles,
     IIdentityUnitOfWork unitOfWork,
     IAuditLog audit,
     IEventBus events) : ICommandHandler<DeleteRoleCommand>
 {
+    /// <inheritdoc />
     public async Task<Result> Handle(DeleteRoleCommand command, CancellationToken cancellationToken)
     {
         var role = await roles.GetAsync(command.Id, cancellationToken);
         if (role is null)
         {
-            return Error.NotFound("Role not found");
+            return RoleErrors.NotFound();
         }
 
         var deletable = role.EnsureDeletable();

@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Text.Json;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -13,7 +10,7 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
     public async Task Health_endpoints_answer_200_before_setup(string path)
     {
         var response = await Client.GetAsync(path);
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
@@ -24,16 +21,16 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
         var removed = await ExecuteSqlAsync("DELETE FROM platform.__ef_migrations_history WHERE migration_id = (SELECT max(migration_id) FROM platform.__ef_migrations_history)");
         try
         {
-            removed.ShouldBe(1);
-            (await Client.GetAsync("/health/ready")).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
-            (await Client.GetAsync("/health/live")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            Assert.Equal(1, removed);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Client.GetAsync("/health/ready")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Client.GetAsync("/health/live")).StatusCode);
         }
         finally
         {
             await ExecuteSqlAsync("INSERT INTO platform.__ef_migrations_history (migration_id, product_version) VALUES (@id, '10.0.15') ON CONFLICT DO NOTHING", ("id", lastMigration));
         }
 
-        (await Client.GetAsync("/health/ready")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await Client.GetAsync("/health/ready")).StatusCode);
     }
 
     [Fact]
@@ -41,11 +38,11 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
     {
         var response = await Client.GetAsync("/api/v1/no-such-route");
 
-        response.StatusCode.ShouldBe((HttpStatusCode)423);
-        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        Assert.Equal((HttpStatusCode)423, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        body.RootElement.GetProperty("code").GetString().ShouldBe("SETUP_REQUIRED");
-        body.RootElement.GetProperty("status").GetInt32().ShouldBe(423);
+        Assert.Equal("SETUP_REQUIRED", body.RootElement.GetProperty("code").GetString());
+        Assert.Equal(423, body.RootElement.GetProperty("status").GetInt32());
     }
 
     [Theory]
@@ -57,7 +54,7 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
     public async Task Whitelisted_routes_are_not_blocked_by_the_gate(string path)
     {
         var response = await Client.GetAsync(path);
-        response.StatusCode.ShouldNotBe((HttpStatusCode)423);
+        Assert.NotEqual((HttpStatusCode)423, response.StatusCode);
     }
 
     [Fact]
@@ -67,7 +64,7 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
 
         var response = await Client.GetAsync("/api/v1/no-such-route");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound); // no such route, but no longer locked
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode); // no such route, but no longer locked
     }
 
     [Fact]
@@ -76,11 +73,11 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
         var json = await Client.GetStringAsync("/api/v1/openapi.json");
         using var doc = JsonDocument.Parse(json);
 
-        doc.RootElement.GetProperty("openapi").GetString()!.ShouldStartWith("3.1");
+        Assert.StartsWith("3.1", doc.RootElement.GetProperty("openapi").GetString()!);
         var patch = doc.RootElement.GetProperty("paths").GetProperty("/api/v1/_probe/items/{id}").GetProperty("patch");
-        patch.GetProperty("x-permission").GetString().ShouldBe("catalog.products.update");
-        patch.GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()).ShouldContain("If-Match");
+        Assert.Equal("catalog.products.update", patch.GetProperty("x-permission").GetString());
+        Assert.Contains("If-Match", patch.GetProperty("parameters").EnumerateArray().Select(parameter => parameter.GetProperty("name").GetString()));
         var idempotent = doc.RootElement.GetProperty("paths").GetProperty("/api/v1/_probe/idempotent").GetProperty("post");
-        idempotent.GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()).ShouldContain("Idempotency-Key");
+        Assert.Contains("Idempotency-Key", idempotent.GetProperty("parameters").EnumerateArray().Select(parameter => parameter.GetProperty("name").GetString()));
     }
 }

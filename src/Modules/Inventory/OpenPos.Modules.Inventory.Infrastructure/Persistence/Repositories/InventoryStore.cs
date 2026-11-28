@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Inventory.Application.Abstractions;
-using OpenPos.Modules.Inventory.Domain;
 
 namespace OpenPos.Modules.Inventory.Infrastructure.Persistence.Repositories;
 
 /// <summary>Row locks, ledger inserts and the other writes of the module. Everything shares the request transaction.</summary>
+/// <param name="db">The module DbContext.</param>
+/// <param name="session">The shared database session (Dapper and transaction).</param>
 internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) :
     IStockLedgerStore,
     IAdjustmentRepository,
@@ -16,6 +13,7 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
     IStockAlertRepository,
     IInventorySettingsStore
 {
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Guid, StockLevel>> LockLevelsAsync(Guid branchId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
         var ids = variantIds.Distinct().Order().ToArray();
@@ -40,22 +38,25 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
             .FromSqlInterpolated($"SELECT * FROM inventory.stock_levels WHERE branch_id = {branchId} AND variant_id = ANY({ids}) ORDER BY variant_id FOR UPDATE")
             .AsTracking()
             .ToListAsync(cancellationToken);
-        return rows.ToDictionary(r => r.VariantId);
+        return rows.ToDictionary(level => level.VariantId);
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Guid, StockAlert>> GetActiveAlertsAsync(Guid branchId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
         var ids = variantIds.ToArray();
-        var alerts = await db.StockAlerts.Where(a => a.BranchId == branchId && a.Status == AlertStatus.Active && ids.Contains(a.VariantId)).ToListAsync(cancellationToken);
-        return alerts.ToDictionary(a => a.VariantId);
+        var alerts = await db.StockAlerts.Where(alert => alert.BranchId == branchId && alert.Status == AlertStatus.Active && ids.Contains(alert.VariantId)).ToListAsync(cancellationToken);
+        return alerts.ToDictionary(alert => alert.VariantId);
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StockMovement>> GetMovementsBySourceAsync(string sourceType, Guid sourceId, CancellationToken cancellationToken) =>
         await db.StockMovements.AsNoTracking()
-            .Where(m => m.SourceType == sourceType && m.SourceId == sourceId)
-            .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
+            .Where(movement => movement.SourceType == sourceType && movement.SourceId == sourceId)
+            .OrderBy(movement => movement.CreatedAt).ThenBy(movement => movement.Id)
             .ToListAsync(cancellationToken);
 
+    /// <inheritdoc />
     public async Task<IReadOnlySet<Guid>> VariantsWithMovementsAsync(Guid branchId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
         var ids = variantIds.ToArray();
@@ -66,12 +67,16 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
         return used.ToHashSet();
     }
 
+    /// <inheritdoc />
     public void Add(StockMovement movement) => db.StockMovements.Add(movement);
 
+    /// <inheritdoc />
     public void Add(StockAlert alert) => db.StockAlerts.Add(alert);
 
+    /// <inheritdoc />
     public void Add(StockDiscrepancy discrepancy) => db.StockDiscrepancies.Add(discrepancy);
 
+    /// <inheritdoc />
     public Task<int> ResolveDiscrepanciesOfSaleAsync(Guid saleId, Guid? resolvedBy, string note, DateTimeOffset now, CancellationToken cancellationToken) =>
         session.ExecuteAsync(
             """
@@ -82,17 +87,22 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
             new { saleId, resolvedBy, now, note },
             cancellationToken);
 
+    /// <inheritdoc />
     public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 
+    /// <inheritdoc />
     public void DiscardChanges() => db.ChangeTracker.Clear();
 
     // Adjustments
 
+    /// <inheritdoc />
     public void Add(StockAdjustment adjustment) => db.StockAdjustments.Add(adjustment);
 
+    /// <inheritdoc />
     public Task<StockAdjustment?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-        db.StockAdjustments.Include(a => a.Lines).SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+        db.StockAdjustments.Include(adjustment => adjustment.Lines).SingleOrDefaultAsync(adjustment => adjustment.Id == id, cancellationToken);
 
+    /// <inheritdoc />
     public async Task<long> NextNumberAsync(Guid branchId, CancellationToken cancellationToken) =>
         await session.ExecuteScalarAsync<long>(
             """
@@ -103,22 +113,28 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
             new { branchId },
             cancellationToken);
 
-    public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) => db.StockAdjustments.AnyAsync(a => a.Id == id, cancellationToken);
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) => db.StockAdjustments.AnyAsync(adjustment => adjustment.Id == id, cancellationToken);
 
+    /// <inheritdoc />
     Task<AdjustmentReason?> IAdjustmentReasonRepository.GetAsync(string code, CancellationToken cancellationToken) =>
-        db.AdjustmentReasons.AsNoTracking().SingleOrDefaultAsync(r => r.Code == code, cancellationToken);
+        db.AdjustmentReasons.AsNoTracking().SingleOrDefaultAsync(reason => reason.Code == code, cancellationToken);
 
+    /// <inheritdoc />
     Task<StockDiscrepancy?> IStockDiscrepancyRepository.GetAsync(Guid id, CancellationToken cancellationToken) =>
-        db.StockDiscrepancies.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+        db.StockDiscrepancies.SingleOrDefaultAsync(discrepancy => discrepancy.Id == id, cancellationToken);
 
+    /// <inheritdoc />
     Task<StockAlert?> IStockAlertRepository.GetAsync(Guid id, CancellationToken cancellationToken) =>
-        db.StockAlerts.SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+        db.StockAlerts.SingleOrDefaultAsync(alert => alert.Id == id, cancellationToken);
 
     // Settings
 
+    /// <inheritdoc />
     public async Task<InventorySettings> GetAsync(CancellationToken cancellationToken) =>
-        await db.InventorySettings.AsNoTracking().SingleOrDefaultAsync(s => s.Id == 1, cancellationToken) ?? InventorySettings.Defaults();
+        await db.InventorySettings.AsNoTracking().SingleOrDefaultAsync(settings => settings.Id == 1, cancellationToken) ?? InventorySettings.Defaults();
 
+    /// <inheritdoc />
     public async Task SaveAsync(InventorySettings settings, CancellationToken cancellationToken) =>
         await session.ExecuteAsync(
             """

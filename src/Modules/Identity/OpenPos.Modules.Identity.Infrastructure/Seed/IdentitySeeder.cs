@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using Npgsql;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Migrations;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.Modules.Identity.Infrastructure.Persistence;
 
 namespace OpenPos.Modules.Identity.Infrastructure.Seed;
 
@@ -20,6 +14,10 @@ namespace OpenPos.Modules.Identity.Infrastructure.Seed;
 /// </summary>
 internal static class IdentitySeeder
 {
+    /// <summary>Upserts the catalog, creates the missing system roles and the default security settings in one transaction.</summary>
+    /// <param name="connectionString">The connection string of the database.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>A task that completes when the seed was committed.</returns>
     public static async Task SeedAsync(string connectionString, CancellationToken cancellationToken)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -92,25 +90,4 @@ internal static class IdentitySeeder
 
         await transaction.CommitAsync(cancellationToken);
     }
-}
-
-/// <summary>Applies the EF migrations of the module and then its seed data. Runs after Organization (order 101).</summary>
-internal sealed class IdentityModuleMigrator : IModuleMigrator
-{
-    public const int Order = 101;
-
-    private readonly EfModuleMigrator<IdentityDbContext> _ef = new("Identity", Order, IdentityDbContext.SchemaName);
-
-    public string Module => "Identity";
-
-    int IModuleMigrator.Order => Order;
-
-    public async Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
-    {
-        await _ef.MigrateAsync(connectionString, cancellationToken);
-        await IdentitySeeder.SeedAsync(connectionString, cancellationToken);
-    }
-
-    public Task<bool> IsUpToDateAsync(string connectionString, CancellationToken cancellationToken) =>
-        _ef.IsUpToDateAsync(connectionString, cancellationToken);
 }

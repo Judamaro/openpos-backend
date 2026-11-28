@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -25,7 +19,7 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
     private static async Task<HashSet<string>> PermissionsOf(HttpClient client)
     {
         var body = await ReadAsync(await client.GetAsync("/api/v1/me/permissions"));
-        return body["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ToHashSet();
+        return body["permissions"]!.AsArray().Select(node => node!.GetValue<string>()).ToHashSet();
     }
 
     // ----- permissions of the system roles ------------------------------------------------------------------------------
@@ -37,11 +31,11 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
 
         var list = (await ReadAsync(await admin.GetAsync("/api/v1/permissions")))["data"]!.AsArray();
 
-        list.Count.ShouldBe(PermissionCodes.All.Count);
-        list.Select(p => p!["code"]!.GetValue<string>()).Order().ShouldBe(PermissionCodes.All.Order());
-        list.Where(p => p!["is_sensitive"]!.GetValue<bool>()).Select(p => p!["code"]!.GetValue<string>()).Order().ShouldBe(PermissionCodes.Sensitive.Order());
-        list.Single(p => p!["code"]!.GetValue<string>() == "sales.void")!["module"]!.GetValue<string>().ShouldBe("sales");
-        list.Single(p => p!["code"]!.GetValue<string>() == "pos.catalog.read")!["module"]!.GetValue<string>().ShouldBe("catalog");
+        Assert.Equal(PermissionCodes.All.Count, list.Count);
+        Assert.Equal(PermissionCodes.All.Order(), list.Select(node => node!["code"]!.GetValue<string>()).Order());
+        Assert.Equal(PermissionCodes.Sensitive.Order(), list.Where(node => node!["is_sensitive"]!.GetValue<bool>()).Select(node => node!["code"]!.GetValue<string>()).Order());
+        Assert.Equal("sales", list.Single(node => node!["code"]!.GetValue<string>() == "sales.void")!["module"]!.GetValue<string>());
+        Assert.Equal("catalog", list.Single(node => node!["code"]!.GetValue<string>() == "pos.catalog.read")!["module"]!.GetValue<string>());
     }
 
     [Fact]
@@ -50,36 +44,33 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var admin = await CreateAdminClientAsync();
         var roles = (await ReadAsync(await admin.GetAsync("/api/v1/roles")))["data"]!.AsArray();
 
-        var adminRole = roles.Single(r => r!["code"]!.GetValue<string>() == "admin")!;
-        adminRole["is_system"]!.GetValue<bool>().ShouldBeTrue();
-        adminRole["permissions"]!.AsArray().Count.ShouldBe(PermissionCodes.All.Count);
+        var adminRole = roles.Single(node => node!["code"]!.GetValue<string>() == "admin")!;
+        Assert.True(adminRole["is_system"]!.GetValue<bool>());
+        Assert.Equal(PermissionCodes.All.Count, adminRole["permissions"]!.AsArray().Count);
 
-        var supervisor = roles.Single(r => r!["code"]!.GetValue<string>() == "supervisor")!;
-        supervisor["limits"]!["max_discount_percent"]!.GetValue<decimal>().ShouldBe(30m);
-        supervisor["limits"]!["max_void_amount"].ShouldBeNull(); // unlimited
-        var supervisorPermissions = supervisor["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ToHashSet();
-        supervisorPermissions.ShouldContain("sales.void");
-        supervisorPermissions.ShouldContain("settings.business.read");
-        supervisorPermissions.ShouldContain("users.read");
-        supervisorPermissions.ShouldContain("audit.read");
-        supervisorPermissions.ShouldContain("fiscal.read");
-        supervisorPermissions.ShouldContain("sync.conflicts.resolve");
-        supervisorPermissions.ShouldNotContain("settings.business.update");
-        supervisorPermissions.ShouldNotContain("users.create");
-        supervisorPermissions.ShouldNotContain("roles.manage");
-        supervisorPermissions.ShouldNotContain("customers.delete");
-        supervisorPermissions.ShouldNotContain("reports.margin.read");
-        supervisorPermissions.ShouldNotContain("integrations.api_keys.manage");
-        supervisorPermissions.ShouldNotContain("system.backups.manage");
+        var supervisor = roles.Single(node => node!["code"]!.GetValue<string>() == "supervisor")!;
+        Assert.Equal(30m, supervisor["limits"]!["max_discount_percent"]!.GetValue<decimal>());
+        Assert.Null(supervisor["limits"]!["max_void_amount"]); // unlimited
+        var supervisorPermissions = supervisor["permissions"]!.AsArray().Select(node => node!.GetValue<string>()).ToHashSet();
+        Assert.Contains("sales.void", supervisorPermissions);
+        Assert.Contains("settings.business.read", supervisorPermissions);
+        Assert.Contains("users.read", supervisorPermissions);
+        Assert.Contains("audit.read", supervisorPermissions);
+        Assert.Contains("fiscal.read", supervisorPermissions);
+        Assert.Contains("sync.conflicts.resolve", supervisorPermissions);
+        Assert.DoesNotContain("settings.business.update", supervisorPermissions);
+        Assert.DoesNotContain("users.create", supervisorPermissions);
+        Assert.DoesNotContain("roles.manage", supervisorPermissions);
+        Assert.DoesNotContain("customers.delete", supervisorPermissions);
+        Assert.DoesNotContain("reports.margin.read", supervisorPermissions);
+        Assert.DoesNotContain("integrations.api_keys.manage", supervisorPermissions);
+        Assert.DoesNotContain("system.backups.manage", supervisorPermissions);
 
-        var cashier = roles.Single(r => r!["code"]!.GetValue<string>() == "cajero")!;
-        cashier["limits"]!["max_discount_percent"]!.GetValue<decimal>().ShouldBe(5m);
-        cashier["limits"]!["max_void_amount"]!.GetValue<string>().ShouldBe("0.0000");
-        cashier["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).Order().ShouldBe(
-        [
-            "cash.movement.create", "cash.session.close", "cash.session.open", "cash.session.read_own", "cash.session.use_shared",
-            "catalog.read", "customers.create", "customers.read", "inventory.read", "pos.catalog.read", "sales.create", "sales.discount.apply",
-        ]);
+        var cashier = roles.Single(node => node!["code"]!.GetValue<string>() == "cajero")!;
+        Assert.Equal(5m, cashier["limits"]!["max_discount_percent"]!.GetValue<decimal>());
+        Assert.Equal("0.0000", cashier["limits"]!["max_void_amount"]!.GetValue<string>());
+        Assert.Equal(new[] { "cash.movement.create", "cash.session.close", "cash.session.open", "cash.session.read_own", "cash.session.use_shared",
+            "catalog.read", "customers.create", "customers.read", "inventory.read", "pos.catalog.read", "sales.create", "sales.discount.apply", }, cashier["permissions"]!.AsArray().Select(node => node!.GetValue<string>()).Order());
     }
 
     [Fact]
@@ -89,13 +80,13 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var (supervisor, _) = await CreateSupervisorClientAsync();
 
         var mine = await ReadAsync(await cashier.Client.GetAsync("/api/v1/me/permissions"));
-        mine["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ShouldContain("sales.create");
-        mine["limits"]!["max_discount_percent"]!.GetValue<decimal>().ShouldBe(5m);
-        mine["branch_id"]!.GetValue<Guid>().ShouldBe(cashier.BranchId);
+        Assert.Contains("sales.create", mine["permissions"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Equal(5m, mine["limits"]!["max_discount_percent"]!.GetValue<decimal>());
+        Assert.Equal(cashier.BranchId, mine["branch_id"]!.GetValue<Guid>());
 
         var theirs = await ReadAsync(await supervisor.GetAsync("/api/v1/me/permissions"));
-        theirs["limits"]!["max_discount_percent"]!.GetValue<decimal>().ShouldBe(30m);
-        theirs["limits"]!["max_void_amount"].ShouldBeNull();
+        Assert.Equal(30m, theirs["limits"]!["max_discount_percent"]!.GetValue<decimal>());
+        Assert.Null(theirs["limits"]!["max_void_amount"]);
     }
 
     [Fact]
@@ -106,12 +97,12 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
 
         var denied = await cashier.Client.GetAsync("/api/v1/users");
 
-        denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         var body = await ReadAsync(denied);
-        body["code"]!.GetValue<string>().ShouldBe("FORBIDDEN");
-        body["detail"]!.GetValue<string>().ShouldBe("users.read");
-        (await supervisor.GetAsync("/api/v1/users")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await supervisor.PostAsJsonAsync("/api/v1/users", new { username = "nuevo", full_name = "Nuevo", password = TestPassword }, Json)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal("FORBIDDEN", body["code"]!.GetValue<string>());
+        Assert.Equal("users.read", body["detail"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.GetAsync("/api/v1/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await supervisor.PostAsJsonAsync("/api/v1/users", new { username = "nuevo", full_name = "Nuevo", password = TestPassword }, Json)).StatusCode);
     }
 
     [Fact]
@@ -119,16 +110,16 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
     {
         var cashier = await CreateCashierClientAsync();
 
-        (await cashier.Client.GetAsync("/api/v1/users")).StatusCode.ShouldBe(HttpStatusCode.Forbidden); // users.read is not sensitive
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied'")).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cashier.Client.GetAsync("/api/v1/users")).StatusCode); // users.read is not sensitive
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied'")));
 
         var sensitive = await cashier.Client.PostAsJsonAsync("/api/v1/api-keys", new { name = "k", user_id = cashier.User.Id }, Json);
-        sensitive.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ReadAsync(sensitive))["detail"]!.GetValue<string>().ShouldBe("integrations.api_keys.manage");
+        Assert.Equal(HttpStatusCode.Forbidden, sensitive.StatusCode);
+        Assert.Equal("integrations.api_keys.manage", (await ReadAsync(sensitive))["detail"]!.GetValue<string>());
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied' AND actor_id = @u", ("u", cashier.User.Id))).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'security.permission.denied'"))!.ShouldContain("integrations.api_keys.manage");
-        (await ScalarAsync<Guid>("SELECT terminal_id FROM platform.audit_log WHERE action = 'security.permission.denied'")).ShouldBe(cashier.TerminalId);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied' AND actor_id = @u", ("u", cashier.User.Id))));
+        Assert.Contains("integrations.api_keys.manage", (await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'security.permission.denied'"))!);
+        Assert.Equal(cashier.TerminalId, (await ScalarAsync<Guid>("SELECT terminal_id FROM platform.audit_log WHERE action = 'security.permission.denied'")));
     }
 
     [Fact]
@@ -146,16 +137,16 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         {
             roles = new object[] { new { role_code = "cajero", branch_id = setup.BranchId }, new { role_code = "supervisor", branch_id = otherBranch } },
         }, Json);
-        assign.StatusCode.ShouldBe(HttpStatusCode.OK, await assign.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == assign.StatusCode, await assign.Content.ReadAsStringAsync());
 
         var client = await LoginAsync("multi", user.Password);
         var main = await ReadAsync(await client.GetAsync($"/api/v1/me/permissions?branch_id={setup.BranchId}"));
         var second = await ReadAsync(await client.GetAsync($"/api/v1/me/permissions?branch_id={otherBranch}"));
 
-        main["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ShouldNotContain("sales.void");
-        second["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ShouldContain("sales.void");
-        main["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ShouldNotContain("reports.sales.read");
-        second["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ShouldContain("reports.sales.read");
+        Assert.DoesNotContain("sales.void", main["permissions"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Contains("sales.void", second["permissions"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.DoesNotContain("reports.sales.read", main["permissions"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Contains("reports.sales.read", second["permissions"]!.AsArray().Select(node => node!.GetValue<string>()));
     }
 
     // ----- perm_version / TOKEN_STALE -----------------------------------------------------------------------------------
@@ -169,20 +160,20 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var login = await ReadAsync(await Client.PostAsJsonAsync("/api/v1/auth/login", new { username = "tomas", password = user.Password }, Json));
         using var client = NewClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", login["access_token"]!.GetValue<string>());
-        (await client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me/permissions")).StatusCode);
 
-        (await admin.PutAsJsonAsync($"/api/v1/users/{user.Id}/roles", new { roles = new[] { new { role_code = "supervisor" } } }, Json)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/v1/users/{user.Id}/roles", new { roles = new[] { new { role_code = "supervisor" } } }, Json)).StatusCode);
 
         var stale = await client.GetAsync("/api/v1/me/permissions");
-        stale.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(stale)).ShouldBe("TOKEN_STALE");
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+        Assert.Equal("TOKEN_STALE", (await CodeOf(stale)));
 
         // Refreshing gives a token with the new version and the new permissions.
         var refreshed = await ReadAsync(await Client.PostAsJsonAsync("/api/v1/auth/refresh", new { refresh_token = login["refresh_token"]!.GetValue<string>() }, Json));
-        refreshed["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ShouldContain("sales.void");
+        Assert.Contains("sales.void", refreshed["permissions"]!.AsArray().Select(node => node!.GetValue<string>()));
         client.DefaultRequestHeaders.Authorization = new("Bearer", refreshed["access_token"]!.GetValue<string>());
-        (await client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", user.Id))).ShouldBeGreaterThan(1);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me/permissions")).StatusCode);
+        Assert.True(((await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", user.Id)))) > 1);
     }
 
     [Fact]
@@ -198,18 +189,18 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
             versionsBefore[id] = await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", id));
         }
 
-        var cashierRole = (await ReadAsync(await admin.GetAsync("/api/v1/roles")))["data"]!.AsArray().Single(r => r!["code"]!.GetValue<string>() == "cajero")!;
+        var cashierRole = (await ReadAsync(await admin.GetAsync("/api/v1/roles")))["data"]!.AsArray().Single(node => node!["code"]!.GetValue<string>() == "cajero")!;
         var update = await admin.SendAsync(WithIfMatch(HttpMethod.Patch, $"/api/v1/roles/{cashierRole["id"]!.GetValue<Guid>()}", new { permissions = new[] { "sales.create", "catalog.read" } }, cashierRole["version"]!.GetValue<int>()));
-        update.StatusCode.ShouldBe(HttpStatusCode.OK, await update.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == update.StatusCode, await update.Content.ReadAsStringAsync());
 
-        (await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", a.Id))).ShouldBe(versionsBefore[a.Id] + 1);
-        (await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", b.Id))).ShouldBe(versionsBefore[b.Id] + 1);
-        (await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", other.Id))).ShouldBe(versionsBefore[other.Id]);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'role.updated'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'users.role.updated'")).ShouldBe(1);
+        Assert.Equal(versionsBefore[a.Id] + 1, (await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", a.Id))));
+        Assert.Equal(versionsBefore[b.Id] + 1, (await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", b.Id))));
+        Assert.Equal(versionsBefore[other.Id], (await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", other.Id))));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'role.updated'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'users.role.updated'")));
 
         var cashier = await LoginAsync(a.Username, a.Password);
-        (await PermissionsOf(cashier)).Order().ShouldBe(["catalog.read", "sales.create"]);
+        Assert.Equal(new[] { "catalog.read", "sales.create" }, (await PermissionsOf(cashier)).Order());
     }
 
     // ----- users and roles rules ----------------------------------------------------------------------------------------
@@ -218,15 +209,15 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
     public async Task Usernames_are_unique_ignoring_case()
     {
         var admin = await CreateAdminClientAsync();
-        (await admin.PostAsJsonAsync("/api/v1/users", new { username = "Ana", full_name = "Ana", password = TestPassword }, Json)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/v1/users", new { username = "Ana", full_name = "Ana", password = TestPassword }, Json)).StatusCode);
 
         var duplicate = await admin.PostAsJsonAsync("/api/v1/users", new { username = "ana", full_name = "Otra Ana", password = TestPassword }, Json);
 
-        duplicate.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(duplicate)).ShouldBe("USERNAME_TAKEN");
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal("USERNAME_TAKEN", (await CodeOf(duplicate)));
         var concurrent = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => admin.PostAsJsonAsync("/api/v1/users", new { username = "dup-race", full_name = "Dup", password = TestPassword }, Json)));
-        concurrent.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(1);
-        concurrent.Where(r => r.StatusCode != HttpStatusCode.Created).ShouldAllBe(r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(1, concurrent.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Created));
+        Assert.True((concurrent.Where(httpResponse => httpResponse.StatusCode != HttpStatusCode.Created)).All(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict));
     }
 
     [Fact]
@@ -234,35 +225,35 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
     {
         var admin = await CreateAdminClientAsync();
         var roles = (await ReadAsync(await admin.GetAsync("/api/v1/roles")))["data"]!.AsArray();
-        var adminRole = roles.Single(r => r!["code"]!.GetValue<string>() == "admin")!;
-        var cashierRole = roles.Single(r => r!["code"]!.GetValue<string>() == "cajero")!;
+        var adminRole = roles.Single(node => node!["code"]!.GetValue<string>() == "admin")!;
+        var cashierRole = roles.Single(node => node!["code"]!.GetValue<string>() == "cajero")!;
 
         var edit = await admin.SendAsync(WithIfMatch(HttpMethod.Patch, $"/api/v1/roles/{adminRole["id"]!.GetValue<Guid>()}", new { name = "Super" }, adminRole["version"]!.GetValue<int>()));
-        edit.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(edit)).ShouldBe("SYSTEM_ROLE_IMMUTABLE");
+        Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
+        Assert.Equal("SYSTEM_ROLE_IMMUTABLE", (await CodeOf(edit)));
 
         foreach (var system in new[] { adminRole, cashierRole })
         {
             var delete = await admin.DeleteAsync($"/api/v1/roles/{system["id"]!.GetValue<Guid>()}");
-            delete.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-            (await CodeOf(delete)).ShouldBe("SYSTEM_ROLE_IMMUTABLE");
+            Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+            Assert.Equal("SYSTEM_ROLE_IMMUTABLE", (await CodeOf(delete)));
         }
 
         var clone = await admin.PostAsJsonAsync("/api/v1/roles", new { code = "cajero-senior", name = "Cajero senior", clone_from = "cajero" }, Json);
-        clone.StatusCode.ShouldBe(HttpStatusCode.Created, await clone.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == clone.StatusCode, await clone.Content.ReadAsStringAsync());
         var body = await ReadAsync(clone);
-        body["is_system"]!.GetValue<bool>().ShouldBeFalse();
-        body["permissions"]!.AsArray().Count.ShouldBe(cashierRole["permissions"]!.AsArray().Count);
-        body["limits"]!["max_discount_percent"]!.GetValue<decimal>().ShouldBe(5m);
+        Assert.False(body["is_system"]!.GetValue<bool>());
+        Assert.Equal(cashierRole["permissions"]!.AsArray().Count, body["permissions"]!.AsArray().Count);
+        Assert.Equal(5m, body["limits"]!["max_discount_percent"]!.GetValue<decimal>());
 
         // The clone is editable and deletable.
         var edited = await admin.SendAsync(WithIfMatch(HttpMethod.Patch, $"/api/v1/roles/{body["id"]!.GetValue<Guid>()}", new { limits = new { max_discount_percent = 10, max_void_amount = "50000" } }, body["version"]!.GetValue<int>()));
-        edited.StatusCode.ShouldBe(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());
-        (await ReadAsync(edited))["limits"]!["max_void_amount"]!.GetValue<string>().ShouldBe("50000.0000");
-        (await admin.DeleteAsync($"/api/v1/roles/{body["id"]!.GetValue<Guid>()}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        Assert.True(HttpStatusCode.OK == edited.StatusCode, await edited.Content.ReadAsStringAsync());
+        Assert.Equal("50000.0000", (await ReadAsync(edited))["limits"]!["max_void_amount"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/roles/{body["id"]!.GetValue<Guid>()}")).StatusCode);
 
         var duplicate = await admin.PostAsJsonAsync("/api/v1/roles", new { code = "cajero", name = "x", permissions = Array.Empty<string>() }, Json);
-        duplicate.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
     }
 
     [Fact]
@@ -272,8 +263,8 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
 
         var response = await admin.PostAsJsonAsync("/api/v1/roles", new { code = "weird", name = "Weird", permissions = new[] { "sales.create", "made.up.permission" } }, Json);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).ShouldContain("made.up.permission");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("made.up.permission", (await response.Content.ReadAsStringAsync()));
     }
 
     [Fact]
@@ -286,19 +277,19 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         foreach (var bad in new[] { "123", "1234567", "12a4", "0000", "1111", "1234", "4321", "2580", "123456", "121212" })
         {
             var response = await admin.PostAsJsonAsync($"/api/v1/users/{first.Id}/reset-pin", new { pin = bad }, Json);
-            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, $"PIN {bad}");
-            (await response.Content.ReadAsStringAsync()).ShouldContain("\"field\":\"pin\"");
+            Assert.True(HttpStatusCode.BadRequest == response.StatusCode, $"PIN {bad}");
+            Assert.Contains("\"field\":\"pin\"", (await response.Content.ReadAsStringAsync()));
         }
 
-        (await admin.PostAsJsonAsync($"/api/v1/users/{first.Id}/reset-pin", new { pin = "4827" }, Json)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/users/{first.Id}/reset-pin", new { pin = "4827" }, Json)).StatusCode);
         var taken = await admin.PostAsJsonAsync($"/api/v1/users/{second.Id}/reset-pin", new { pin = "4827" }, Json);
-        taken.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await taken.Content.ReadAsStringAsync()).ShouldContain("pin_not_allowed");
-        (await admin.PostAsJsonAsync($"/api/v1/users/{second.Id}/reset-pin", new { pin = "6139" }, Json)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.BadRequest, taken.StatusCode);
+        Assert.Contains("pin_not_allowed", (await taken.Content.ReadAsStringAsync()));
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/users/{second.Id}/reset-pin", new { pin = "6139" }, Json)).StatusCode);
 
         // The PIN is stored hashed and never returned.
-        (await ScalarAsync<string>("SELECT pin_hash FROM identity.users WHERE id = @id", ("id", first.Id)))!.ShouldStartWith("$argon2id$");
-        (await admin.GetStringAsync($"/api/v1/users/{first.Id}")).ShouldNotContain("argon2");
+        Assert.StartsWith("$argon2id$", (await ScalarAsync<string>("SELECT pin_hash FROM identity.users WHERE id = @id", ("id", first.Id)))!);
+        Assert.DoesNotContain("argon2", (await admin.GetStringAsync($"/api/v1/users/{first.Id}")));
     }
 
     [Fact]
@@ -309,27 +300,27 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
 
         using var update = WithIfMatch(HttpMethod.Patch, $"/api/v1/users/{user.Id}", new { full_name = "Marta Pérez", email = "Marta@Example.com" }, 1);
         var updated = await admin.SendAsync(update);
-        updated.StatusCode.ShouldBe(HttpStatusCode.OK, await updated.Content.ReadAsStringAsync());
-        (await ReadAsync(updated))["email"]!.GetValue<string>().ShouldBe("marta@example.com");
-        (await admin.SendAsync(WithIfMatch(HttpMethod.Patch, $"/api/v1/users/{user.Id}", new { full_name = "x" }, 1))).StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
+        Assert.True(HttpStatusCode.OK == updated.StatusCode, await updated.Content.ReadAsStringAsync());
+        Assert.Equal("marta@example.com", (await ReadAsync(updated))["email"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await admin.SendAsync(WithIfMatch(HttpMethod.Patch, $"/api/v1/users/{user.Id}", new { full_name = "x" }, 1))).StatusCode);
 
-        (await admin.PostAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await admin.PostAsync($"/api/v1/users/{user.Id}/enable", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{user.Id}/enable", null)).StatusCode);
 
         foreach (var type in new[] { "user.created", "user.updated", "user.disabled" })
         {
-            (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = @t", ("t", type))).ShouldBeGreaterThanOrEqualTo(1, type);
+            Assert.True(((await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = @t", ("t", type)))) >= 1, type);
         }
 
         foreach (var action in new[] { "users.user.created", "users.assignment.granted", "users.user.updated", "users.user.disabled", "users.user.enabled" })
         {
-            (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = @a", ("a", action))).ShouldBeGreaterThanOrEqualTo(1, action);
+            Assert.True(((await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = @a", ("a", action)))) >= 1, action);
         }
 
         // The audit trail never contains secrets.
         var audit = (await ScalarAsync<string>("SELECT string_agg(coalesce(before::text, '') || coalesce(after::text, ''), ' ') FROM platform.audit_log"))!;
-        audit.ShouldNotContain("argon2");
-        audit.ShouldNotContain(TestPassword);
+        Assert.DoesNotContain("argon2", audit);
+        Assert.DoesNotContain(TestPassword, audit);
     }
 
     [Fact]
@@ -342,14 +333,14 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         }
 
         var page1 = await ReadAsync(await admin.GetAsync("/api/v1/users?limit=2"));
-        page1["data"]!.AsArray().Count.ShouldBe(2);
+        Assert.Equal(2, page1["data"]!.AsArray().Count);
         var cursor = page1["next_cursor"]!.GetValue<string>();
         var page2 = await ReadAsync(await admin.GetAsync($"/api/v1/users?limit=2&cursor={cursor}"));
-        page2["data"]!.AsArray().Count.ShouldBe(2);
-        page1["data"]!.AsArray().Select(u => u!["id"]!.GetValue<Guid>()).Intersect(page2["data"]!.AsArray().Select(u => u!["id"]!.GetValue<Guid>())).ShouldBeEmpty();
+        Assert.Equal(2, page2["data"]!.AsArray().Count);
+        Assert.Empty(page1["data"]!.AsArray().Select(node => node!["id"]!.GetValue<Guid>()).Intersect(page2["data"]!.AsArray().Select(node => node!["id"]!.GetValue<Guid>())));
 
-        (await ReadAsync(await admin.GetAsync("/api/v1/users?q=bbb")))["data"]!.AsArray().Count.ShouldBe(1);
-        (await ReadAsync(await admin.GetAsync("/api/v1/users?filter[status]=disabled")))["data"]!.AsArray().Count.ShouldBe(0);
+        Assert.Single((await ReadAsync(await admin.GetAsync("/api/v1/users?q=bbb")))["data"]!.AsArray());
+        Assert.Empty((await ReadAsync(await admin.GetAsync("/api/v1/users?filter[status]=disabled")))["data"]!.AsArray());
     }
 
     // ----- LAST_ADMIN ---------------------------------------------------------------------------------------------------
@@ -361,18 +352,18 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var admin = await CreateAdminClientAsync();
 
         var disable = await admin.PostAsync($"/api/v1/users/{setup.AdminUserId}/disable", null);
-        disable.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(disable)).ShouldBe("LAST_ADMIN");
+        Assert.Equal(HttpStatusCode.Conflict, disable.StatusCode);
+        Assert.Equal("LAST_ADMIN", (await CodeOf(disable)));
 
         var demote = await admin.PutAsJsonAsync($"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, Json);
-        demote.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(demote)).ShouldBe("LAST_ADMIN");
+        Assert.Equal(HttpStatusCode.Conflict, demote.StatusCode);
+        Assert.Equal("LAST_ADMIN", (await CodeOf(demote)));
 
         // With a second administrator the first can be demoted; then the second is the last one.
         var second = await CreateUserAsync("admin", "root2");
-        (await admin.PutAsJsonAsync($"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, Json)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, Json)).StatusCode);
         var secondClient = await LoginAsync(second.Username, second.Password);
-        (await CodeOf(await secondClient.PostAsync($"/api/v1/users/{second.Id}/disable", null))).ShouldBe("LAST_ADMIN");
+        Assert.Equal("LAST_ADMIN", (await CodeOf(await secondClient.PostAsync($"/api/v1/users/{second.Id}/disable", null))));
     }
 
     [Fact]
@@ -403,9 +394,9 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
             };
             var responses = await Task.WhenAll(tasks);
 
-            responses.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1, $"round {round}");
-            responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(1, $"round {round}");
-            (await ScalarAsync<long>("SELECT count(DISTINCT user_id) FROM identity.user_roles WHERE role_id = @admin", ("admin", SystemRoles.AdminId))).ShouldBe(1, $"round {round}");
+            Assert.True(1 == (responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.OK)), $"round {round}");
+            Assert.True(1 == (responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict)), $"round {round}");
+            Assert.True(1 == ((await ScalarAsync<long>("SELECT count(DISTINCT user_id) FROM identity.user_roles WHERE role_id = @admin", ("admin", SystemRoles.AdminId)))), $"round {round}");
         }
     }
 
@@ -421,9 +412,9 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
             first.PostAsync($"/api/v1/users/{second.Id}/disable", null),
             other.PostAsync($"/api/v1/users/{setup.AdminUserId}/disable", null));
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
-        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id WHERE ur.role_id = @r AND u.status <> 'DISABLED'", ("r", SystemRoles.AdminId))).ShouldBe(1);
+        Assert.Equal(1, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(1, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id WHERE ur.role_id = @r AND u.status <> 'DISABLED'", ("r", SystemRoles.AdminId))));
     }
 
     // ----- supervisor override ------------------------------------------------------------------------------------------
@@ -431,7 +422,7 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
     private async Task<string> RequestOverrideAsync(HttpClient client, string supervisorUsername, string pin, string permission = "sales.void")
     {
         var response = await client.PostAsJsonAsync("/api/v1/auth/override", new { supervisor_username = supervisorUsername, pin, permission, context = new { sale_id = "S-1" } }, Json);
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         return (await ReadAsync(response))["override_token"]!.GetValue<string>();
     }
 
@@ -452,25 +443,25 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var cashier = await CreateCashierClientAsync();
         var (_, supervisor) = await CreateSupervisorClientAsync();
 
-        (await cashier.Client.SendAsync(Void(null))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cashier.Client.SendAsync(Void(null))).StatusCode);
 
         var token = await RequestOverrideAsync(cashier.Client, supervisor.Username, supervisor.Pin!);
-        (await ScalarAsync<string>("SELECT token_hash FROM identity.override_tokens")).ShouldNotBe(token); // only the hash is stored
+        Assert.NotEqual(token, (await ScalarAsync<string>("SELECT token_hash FROM identity.override_tokens"))); // only the hash is stored
 
-        (await cashier.Client.SendAsync(Void(token))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await cashier.Client.SendAsync(Void(token))).StatusCode);
 
         var audit = (await ScalarAsync<long>(
             "SELECT count(*) FROM platform.audit_log WHERE action = 'security.override.used' AND actor_id = @actor AND authorized_by = @sup",
             ("actor", cashier.User.Id),
             ("sup", supervisor.Id)));
-        audit.ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.override.granted' AND authorized_by = @sup", ("sup", supervisor.Id))).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'override.granted'")).ShouldBe(1);
+        Assert.Equal(1, audit);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.override.granted' AND authorized_by = @sup", ("sup", supervisor.Id))));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'override.granted'")));
 
         // Single use.
         var reuse = await cashier.Client.SendAsync(Void(token));
-        reuse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(reuse)).ShouldBe("OVERRIDE_INVALID");
+        Assert.Equal(HttpStatusCode.Unauthorized, reuse.StatusCode);
+        Assert.Equal("OVERRIDE_INVALID", (await CodeOf(reuse)));
     }
 
     [Fact]
@@ -483,8 +474,8 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         Clock.Advance(TimeSpan.FromSeconds(61));
 
         var response = await cashier.Client.SendAsync(Void(token));
-        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(response)).ShouldBe("OVERRIDE_INVALID");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("OVERRIDE_INVALID", (await CodeOf(response)));
     }
 
     [Fact]
@@ -496,15 +487,15 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var otherClient = await LoginAsync(other.Username, other.Password);
 
         var forPrice = await RequestOverrideAsync(cashier.Client, supervisor.Username, supervisor.Pin!, "sales.price.override");
-        (await CodeOf(await cashier.Client.SendAsync(Void(forPrice)))).ShouldBe("OVERRIDE_INVALID"); // issued for another permission
+        Assert.Equal("OVERRIDE_INVALID", (await CodeOf(await cashier.Client.SendAsync(Void(forPrice))))); // issued for another permission
 
         var forVoid = await RequestOverrideAsync(cashier.Client, supervisor.Username, supervisor.Pin!);
-        (await CodeOf(await otherClient.SendAsync(Void(forVoid)))).ShouldBe("OVERRIDE_INVALID"); // someone else's token
-        (await CodeOf(await cashier.Client.SendAsync(Void("garbage")))).ShouldBe("OVERRIDE_INVALID");
+        Assert.Equal("OVERRIDE_INVALID", (await CodeOf(await otherClient.SendAsync(Void(forVoid))))); // someone else's token
+        Assert.Equal("OVERRIDE_INVALID", (await CodeOf(await cashier.Client.SendAsync(Void("garbage")))));
 
         // A holder of the permission needs no token, and an unused token does not matter.
-        (await supervisorClient.SendAsync(Void(null))).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await cashier.Client.SendAsync(Void(forVoid))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await supervisorClient.SendAsync(Void(null))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await cashier.Client.SendAsync(Void(forVoid))).StatusCode);
     }
 
     [Fact]
@@ -524,15 +515,15 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         })
         {
             var response = await cashier.Client.PostAsJsonAsync("/api/v1/auth/override", new { supervisor_username = user, pin, permission }, Json);
-            response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, $"{user}/{permission}");
-            (await CodeOf(response)).ShouldBe("OVERRIDE_INVALID");
+            Assert.True(HttpStatusCode.Unauthorized == response.StatusCode, $"{user}/{permission}");
+            Assert.Equal("OVERRIDE_INVALID", (await CodeOf(response)));
         }
 
         // Only sensitive permissions can be overridden.
         var notSensitive = await cashier.Client.PostAsJsonAsync("/api/v1/auth/override", new { supervisor_username = supervisor.Username, pin = supervisor.Pin, permission = "users.read" }, Json);
-        notSensitive.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.override_tokens")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.override.rejected'")).ShouldBe(4);
+        Assert.Equal(HttpStatusCode.BadRequest, notSensitive.StatusCode);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM identity.override_tokens")));
+        Assert.Equal(4, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.override.rejected'")));
     }
 
     [Fact]
@@ -547,9 +538,9 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
             last = await cashier.Client.PostAsJsonAsync("/api/v1/auth/override", new { supervisor_username = supervisor.Username, pin = "5827", permission = "sales.void" }, Json);
         }
 
-        last.StatusCode.ShouldBe((HttpStatusCode)429);
-        (await CodeOf(last)).ShouldBe("PIN_LOCKED_ON_TERMINAL");
-        (await cashier.Client.PostAsJsonAsync("/api/v1/auth/override", new { supervisor_username = supervisor.Username, pin = supervisor.Pin, permission = "sales.void" }, Json)).StatusCode.ShouldBe((HttpStatusCode)429);
+        Assert.Equal((HttpStatusCode)429, last.StatusCode);
+        Assert.Equal("PIN_LOCKED_ON_TERMINAL", (await CodeOf(last)));
+        Assert.Equal((HttpStatusCode)429, (await cashier.Client.PostAsJsonAsync("/api/v1/auth/override", new { supervisor_username = supervisor.Username, pin = supervisor.Pin, permission = "sales.void" }, Json)).StatusCode);
     }
 
     // ----- API keys -----------------------------------------------------------------------------------------------------
@@ -557,13 +548,13 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
     private async Task<(Guid UserId, Guid KeyId, string Key)> CreateServiceKeyAsync(HttpClient admin, params string[] permissions)
     {
         var role = $"svc-{Guid.NewGuid().ToString("N")[..8]}";
-        (await admin.PostAsJsonAsync("/api/v1/roles", new { code = role, name = role, permissions }, Json)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/v1/roles", new { code = role, name = role, permissions }, Json)).StatusCode);
         var user = await admin.PostAsJsonAsync("/api/v1/users", new { username = $"bot-{role}", full_name = "Integration bot", is_service_account = true, roles = new[] { new { role_code = role } } }, Json);
-        user.StatusCode.ShouldBe(HttpStatusCode.Created, await user.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == user.StatusCode, await user.Content.ReadAsStringAsync());
         var userId = (await ReadAsync(user))["id"]!.GetValue<Guid>();
 
         var key = await admin.PostAsJsonAsync("/api/v1/api-keys", new { name = "ERP", user_id = userId }, Json);
-        key.StatusCode.ShouldBe(HttpStatusCode.Created, await key.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == key.StatusCode, await key.Content.ReadAsStringAsync());
         var body = await ReadAsync(key);
         return (userId, body["key"]!["id"]!.GetValue<Guid>(), body["secret"]!.GetValue<string>());
     }
@@ -581,22 +572,22 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var admin = await CreateAdminClientAsync();
         var (_, keyId, key) = await CreateServiceKeyAsync(admin, "users.read");
 
-        key.ShouldStartWith($"pos_sk_{keyId:N}_");
+        Assert.StartsWith($"pos_sk_{keyId:N}_", key);
         var client = ApiKeyClient(key);
 
-        (await client.GetAsync("/api/v1/users")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/users")).StatusCode);
         var denied = await client.GetAsync("/api/v1/roles");
-        denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ReadAsync(denied))["detail"]!.GetValue<string>().ShouldBe("roles.read");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("roles.read", (await ReadAsync(denied))["detail"]!.GetValue<string>());
 
         // Stored hashed, shown once, tracked.
-        (await ScalarAsync<string>("SELECT secret_hash FROM identity.api_keys WHERE id = @id", ("id", keyId)))!.ShouldNotContain(key);
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.api_keys WHERE secret_hash = @k", ("k", key))).ShouldBe(0);
-        (await ScalarAsync<DateTime?>("SELECT last_used_at FROM identity.api_keys WHERE id = @id", ("id", keyId))).ShouldNotBeNull();
-        (await admin.GetStringAsync($"/api/v1/api-keys/{keyId}")).ShouldNotContain("secret");
-        (await admin.GetStringAsync("/api/v1/api-keys")).ShouldNotContain(key);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'api_key.created'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'integrations.api_key.created'")).ShouldBe(1);
+        Assert.DoesNotContain(key, (await ScalarAsync<string>("SELECT secret_hash FROM identity.api_keys WHERE id = @id", ("id", keyId)))!);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM identity.api_keys WHERE secret_hash = @k", ("k", key))));
+        Assert.NotNull((await ScalarAsync<DateTime?>("SELECT last_used_at FROM identity.api_keys WHERE id = @id", ("id", keyId))));
+        Assert.DoesNotContain("secret", (await admin.GetStringAsync($"/api/v1/api-keys/{keyId}")));
+        Assert.DoesNotContain(key, (await admin.GetStringAsync("/api/v1/api-keys")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'api_key.created'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'integrations.api_key.created'")));
     }
 
     [Fact]
@@ -606,22 +597,22 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var (_, keyId, key) = await CreateServiceKeyAsync(admin, "users.read");
 
         var garbage = await ApiKeyClient("pos_sk_nonsense").GetAsync("/api/v1/users");
-        garbage.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(garbage)).ShouldBe("API_KEY_INVALID");
+        Assert.Equal(HttpStatusCode.Unauthorized, garbage.StatusCode);
+        Assert.Equal("API_KEY_INVALID", (await CodeOf(garbage)));
         var wrongSecret = await ApiKeyClient($"pos_sk_{keyId:N}_wrong-secret").GetAsync("/api/v1/users");
-        (await CodeOf(wrongSecret)).ShouldBe("API_KEY_INVALID");
+        Assert.Equal("API_KEY_INVALID", (await CodeOf(wrongSecret)));
 
         var revoke = await admin.PostAsync($"/api/v1/api-keys/{keyId}/revoke", null);
-        revoke.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
         var revoked = await ApiKeyClient(key).GetAsync("/api/v1/users");
-        revoked.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(revoked)).ShouldBe("API_KEY_REVOKED");
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'api_key.revoked'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'integrations.api_key.revoked'")).ShouldBe(1);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.Equal("API_KEY_REVOKED", (await CodeOf(revoked)));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'api_key.revoked'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'integrations.api_key.revoked'")));
 
         var (_, _, expiring) = await CreateServiceKeyAsync(admin, "users.read");
         await ExecuteSqlAsync("UPDATE identity.api_keys SET expires_at = now() - interval '1 minute' WHERE revoked_at IS NULL");
-        (await CodeOf(await ApiKeyClient(expiring).GetAsync("/api/v1/users"))).ShouldBe("API_KEY_INVALID");
+        Assert.Equal("API_KEY_INVALID", (await CodeOf(await ApiKeyClient(expiring).GetAsync("/api/v1/users"))));
     }
 
     [Fact]
@@ -631,17 +622,17 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var (userId, keyId, _) = await CreateServiceKeyAsync(admin, "users.read", "roles.read");
 
         using var narrow = WithIfMatch(HttpMethod.Patch, $"/api/v1/api-keys/{keyId}", new { scopes = new[] { "roles.read" } }, 1);
-        (await admin.SendAsync(narrow)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(narrow)).StatusCode);
         var created = await admin.PostAsJsonAsync("/api/v1/api-keys", new { name = "scoped", user_id = userId, scopes = new[] { "roles.read" } }, Json);
         var scopedKey = (await ReadAsync(created))["secret"]!.GetValue<string>();
         var client = ApiKeyClient(scopedKey);
-        (await client.GetAsync("/api/v1/roles")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await client.GetAsync("/api/v1/users")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/roles")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/users")).StatusCode);
 
         var human = await CreateUserAsync("cajero");
-        (await admin.PostAsJsonAsync("/api/v1/api-keys", new { name = "x", user_id = human.Id }, Json)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/api-keys", new { name = "x", user_id = human.Id }, Json)).StatusCode);
         // Service accounts cannot sign in.
-        (await Client.PostAsJsonAsync("/api/v1/auth/login", new { username = "bot-nobody", password = TestPassword }, Json)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client.PostAsJsonAsync("/api/v1/auth/login", new { username = "bot-nobody", password = TestPassword }, Json)).StatusCode);
     }
 
     [Fact]
@@ -649,7 +640,7 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
     {
         var (supervisor, _) = await CreateSupervisorClientAsync();
 
-        (await supervisor.GetAsync("/api/v1/api-keys")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied'")).ShouldBe(1);
+        Assert.Equal(HttpStatusCode.Forbidden, (await supervisor.GetAsync("/api/v1/api-keys")).StatusCode);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied'")));
     }
 }

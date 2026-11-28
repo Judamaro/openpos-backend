@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using System.Text;
-using CsvHelper;
-using CsvHelper.Configuration;
-using OpenPos.Modules.Inventory.Application.Imports;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Inventory.Infrastructure.Services;
 
 /// <summary>Reads the initial-stock CSV (<c>sku,quantity,unit_cost</c>; UTF-8, comma or semicolon). Quantities and costs use a decimal point.</summary>
 internal static class InitialStockCsv
 {
+    /// <summary>Parses the file into rows, or reports why it cannot be read.</summary>
+    /// <param name="bytes">Content of the uploaded file.</param>
+    /// <returns>The rows, or INVALID_ENCODING, MISSING_HEADER, LINE_LIMIT_EXCEEDED or VALIDATION_FAILED.</returns>
     public static Result<IReadOnlyList<InitialStockRow>> Parse(byte[] bytes)
     {
         string text;
@@ -21,7 +17,7 @@ internal static class InitialStockCsv
         }
         catch (ArgumentException)
         {
-            return Error.From(ErrorCodes.InvalidEncoding, detail: "The file must be UTF-8");
+            return StockImportErrors.InvalidEncoding();
         }
 
         text = text.TrimStart('﻿');
@@ -32,7 +28,7 @@ internal static class InitialStockCsv
         {
             Delimiter = delimiter,
             HasHeaderRecord = true,
-            PrepareHeaderForMatch = args => args.Header.Trim().ToLowerInvariant(),
+            PrepareHeaderForMatch = arguments => arguments.Header.Trim().ToLowerInvariant(),
             MissingFieldFound = null,
             BadDataFound = null,
             IgnoreBlankLines = true,
@@ -42,13 +38,13 @@ internal static class InitialStockCsv
         using var csv = new CsvReader(reader, configuration);
         if (!csv.Read() || !csv.ReadHeader() || csv.HeaderRecord is null)
         {
-            return Error.From(ErrorCodes.MissingHeader, detail: "The file has no header row (sku,quantity,unit_cost)");
+            return StockImportErrors.HeaderMissing();
         }
 
-        var header = csv.HeaderRecord.Select(h => h.Trim().ToLowerInvariant()).ToHashSet();
+        var header = csv.HeaderRecord.Select(column => column.Trim().ToLowerInvariant()).ToHashSet();
         if (!header.Contains("sku") || !header.Contains("quantity"))
         {
-            return Error.From(ErrorCodes.MissingHeader, detail: "The header must contain at least sku and quantity (unit_cost is optional)");
+            return StockImportErrors.HeaderIncomplete();
         }
 
         var hasCost = header.Contains("unit_cost");
@@ -60,7 +56,7 @@ internal static class InitialStockCsv
             number++;
             if (rows.Count + errors.Count >= InitialStockLimits.MaxRows)
             {
-                return Error.From(ErrorCodes.LineLimitExceeded, detail: $"at most {InitialStockLimits.MaxRows} rows are accepted");
+                return StockImportErrors.TooManyRows(InitialStockLimits.MaxRows);
             }
 
             var sku = (csv.GetField("sku") ?? string.Empty).Trim();
@@ -95,7 +91,7 @@ internal static class InitialStockCsv
         }
 
         return errors.Count > 0
-            ? Error.From(ErrorCodes.ValidationFailed, detail: $"{errors.Count} row(s) could not be read; nothing was imported", errors: errors)
+            ? StockImportErrors.UnreadableRows(errors)
             : Result<IReadOnlyList<InitialStockRow>>.Success(rows);
     }
 }

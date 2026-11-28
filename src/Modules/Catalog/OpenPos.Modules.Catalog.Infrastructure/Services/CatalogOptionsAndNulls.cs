@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Errors;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.Modules.Inventory.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Services;
 
 /// <summary>One scale prefix as written in configuration (<c>Catalog:ScaleBarcodes:Prefixes</c>).</summary>
 public sealed class ScalePrefixOptions
 {
+    /// <summary>Gets or sets the two-digit prefix that identifies a scale barcode.</summary>
     public string Prefix { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets whether the value field carries a price or a weight.</summary>
     public ScaleValueKind Kind { get; set; } = ScaleValueKind.Price;
 
+    /// <summary>Gets or sets the number of decimals of the value field.</summary>
     public int Decimals { get; set; }
 }
 
@@ -25,23 +21,31 @@ public sealed class ScalePrefixOptions
 /// </summary>
 public sealed class ScaleBarcodeOptions
 {
+    /// <summary>The configuration section the options are bound to.</summary>
     public const string Section = "Catalog:ScaleBarcodes";
 
+    /// <summary>Gets or sets whether scale barcodes are recognized.</summary>
     public bool Enabled { get; set; } = true;
 
+    /// <summary>Gets or sets the number of digits of the item code.</summary>
     public int ItemLength { get; set; } = 5;
 
+    /// <summary>Gets or sets the number of digits of the price or weight.</summary>
     public int ValueLength { get; set; } = 5;
 
+    /// <summary>Gets or sets whether the EAN check digit is verified.</summary>
     public bool ValidateCheckDigit { get; set; } = true;
 
+    /// <summary>Gets or sets the configured prefixes; empty means the default layout.</summary>
     public List<ScalePrefixOptions> Prefixes { get; set; } = [];
 
+    /// <summary>Builds the barcode layout described by these options.</summary>
+    /// <returns>The layout used by the scale barcode parser.</returns>
     public ScaleBarcodeLayout ToLayout() =>
         Prefixes.Count == 0 && ItemLength == 5 && ValueLength == 5
             ? ScaleBarcodeLayout.Default with { ValidateCheckDigit = ValidateCheckDigit }
             : new ScaleBarcodeLayout(
-                Prefixes.Count == 0 ? ScaleBarcodeLayout.Default.Prefixes : [.. Prefixes.Select(p => new ScalePrefix(p.Prefix, p.Kind, p.Decimals))],
+                Prefixes.Count == 0 ? ScaleBarcodeLayout.Default.Prefixes : [.. Prefixes.Select(prefix => new ScalePrefix(prefix.Prefix, prefix.Kind, prefix.Decimals))],
                 Prefixes.Count == 0 ? 2 : Prefixes[0].Prefix.Length,
                 ItemLength,
                 ValueLength,
@@ -51,6 +55,7 @@ public sealed class ScaleBarcodeOptions
 /// <summary>Used until the Inventory module registers the real implementation: reports no stock information.</summary>
 internal sealed class NullStockAvailabilityQuery : IStockAvailabilityQuery
 {
+    /// <inheritdoc />
     public Task<IReadOnlyDictionary<Guid, decimal>> GetAvailableAsync(Guid branchId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(new Dictionary<Guid, decimal>());
 }
@@ -58,6 +63,7 @@ internal sealed class NullStockAvailabilityQuery : IStockAvailabilityQuery
 /// <summary>Maps the unique-index races (two simultaneous creations) to the same errors the handlers return for the sequential case.</summary>
 internal sealed class CatalogUniqueViolationMapper : IExceptionMapper
 {
+    /// <inheritdoc />
     public Error? Map(Exception exception)
     {
         if (exception is not DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg })

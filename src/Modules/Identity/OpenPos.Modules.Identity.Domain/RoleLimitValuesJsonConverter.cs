@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace OpenPos.Modules.Identity.Domain;
 
@@ -12,6 +9,7 @@ namespace OpenPos.Modules.Identity.Domain;
 /// </summary>
 public sealed class RoleLimitValuesJsonConverter : JsonConverter<RoleLimitValues>
 {
+    /// <inheritdoc />
     public override RoleLimitValues Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Null)
@@ -45,6 +43,7 @@ public sealed class RoleLimitValuesJsonConverter : JsonConverter<RoleLimitValues
         return new RoleLimitValues(discount, voidAmount);
     }
 
+    /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, RoleLimitValues value, JsonSerializerOptions options)
     {
         writer.WriteStartObject();

@@ -1,61 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Identity.Contracts;
-using OpenPos.Modules.Organization.Application.Abstractions;
-using OpenPos.Modules.Organization.Contracts.Events;
-using OpenPos.Modules.Organization.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Organization.Application.Terminals;
 
-public sealed record ListBranchesQuery : IQuery<IReadOnlyList<BranchDto>>;
-
-public sealed record GetBranchQuery(Guid Id) : IQuery<BranchDto>;
-
-public sealed record ListRegistersQuery(Guid? BranchId) : IQuery<IReadOnlyList<RegisterDto>>;
-
-public sealed record GetRegisterQuery(Guid Id) : IQuery<RegisterDto>;
-
-public sealed record ListTerminalsQuery(Guid? RegisterId) : IQuery<IReadOnlyList<TerminalDto>>;
-
-public sealed record GetTerminalQuery(Guid Id) : IQuery<TerminalDto>;
-
-internal sealed class OrganizationQueryHandlers(IBranchRepository branches, IRegisterRepository registers, ITerminalRepository terminals) :
-    IQueryHandler<ListBranchesQuery, IReadOnlyList<BranchDto>>,
-    IQueryHandler<GetBranchQuery, BranchDto>,
-    IQueryHandler<ListRegistersQuery, IReadOnlyList<RegisterDto>>,
-    IQueryHandler<GetRegisterQuery, RegisterDto>,
-    IQueryHandler<ListTerminalsQuery, IReadOnlyList<TerminalDto>>,
-    IQueryHandler<GetTerminalQuery, TerminalDto>
-{
-    public async Task<Result<IReadOnlyList<BranchDto>>> Handle(ListBranchesQuery query, CancellationToken cancellationToken) =>
-        Result<IReadOnlyList<BranchDto>>.Success((await branches.ListAsync(cancellationToken)).Select(BranchDto.From).ToList());
-
-    public async Task<Result<BranchDto>> Handle(GetBranchQuery query, CancellationToken cancellationToken) =>
-        await branches.GetAsync(query.Id, cancellationToken) is { } branch ? BranchDto.From(branch) : Error.NotFound("Branch not found");
-
-    public async Task<Result<IReadOnlyList<RegisterDto>>> Handle(ListRegistersQuery query, CancellationToken cancellationToken) =>
-        Result<IReadOnlyList<RegisterDto>>.Success((await registers.ListAsync(query.BranchId, cancellationToken)).Select(RegisterDto.From).ToList());
-
-    public async Task<Result<RegisterDto>> Handle(GetRegisterQuery query, CancellationToken cancellationToken) =>
-        await registers.GetAsync(query.Id, cancellationToken) is { } register ? RegisterDto.From(register) : Error.NotFound("Register not found");
-
-    public async Task<Result<IReadOnlyList<TerminalDto>>> Handle(ListTerminalsQuery query, CancellationToken cancellationToken) =>
-        Result<IReadOnlyList<TerminalDto>>.Success((await terminals.ListAsync(query.RegisterId, cancellationToken)).Select(TerminalDto.From).ToList());
-
-    public async Task<Result<TerminalDto>> Handle(GetTerminalQuery query, CancellationToken cancellationToken) =>
-        await terminals.GetAsync(query.Id, cancellationToken) is { } terminal ? TerminalDto.From(terminal) : Error.NotFound("Terminal not found");
-}
-
-/// <summary>Issues an 8-character pairing code valid for 10 minutes; only its hash is stored.</summary>
-public sealed record CreatePairingCodeCommand(Guid RegisterId) : ICommand<PairingCodeDto>;
-
+/// <summary>Handler of <see cref="CreatePairingCodeCommand"/>.</summary>
+/// <param name="registers">Register repository.</param>
+/// <param name="codes">Pairing code repository.</param>
+/// <param name="unitOfWork">Persists the changes.</param>
+/// <param name="generator">Generates the random code.</param>
+/// <param name="hasher">Hashes the code before it is stored.</param>
+/// <param name="clock">Source of the current instant.</param>
+/// <param name="actor">The current caller.</param>
+/// <param name="audit">Audit log.</param>
 internal sealed class CreatePairingCodeCommandHandler(
     IRegisterRepository registers,
     IPairingCodeRepository codes,
@@ -66,14 +21,16 @@ internal sealed class CreatePairingCodeCommandHandler(
     ICurrentActor actor,
     IAuditLog audit) : ICommandHandler<CreatePairingCodeCommand, PairingCodeDto>
 {
+    /// <summary>Length of the generated pairing code.</summary>
     public const int CodeLength = 8;
 
+    /// <inheritdoc />
     public async Task<Result<PairingCodeDto>> Handle(CreatePairingCodeCommand command, CancellationToken cancellationToken)
     {
         var register = await registers.GetAsync(command.RegisterId, cancellationToken);
         if (register is null || register.Status != RegisterStatus.Active)
         {
-            return Error.NotFound("Register not found");
+            return RegisterErrors.NotFound();
         }
 
         var code = generator.GenerateCode(CodeLength);
@@ -85,24 +42,16 @@ internal sealed class CreatePairingCodeCommandHandler(
     }
 }
 
-/// <summary>Public: exchanges a valid pairing code for a terminal identity (device token, shown once).</summary>
-public sealed record PairTerminalCommand(string Code, string Name, string? Platform) : ICommand<PairedTerminalDto>
-{
-    /// <summary>Codes are compared case-insensitively and ignore spaces and dashes typed by the user.</summary>
-    public static string NormalizeCode(string code) =>
-        new(code.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
-}
-
-public sealed class PairTerminalCommandValidator : AbstractValidator<PairTerminalCommand>
-{
-    public PairTerminalCommandValidator()
-    {
-        RuleFor(c => c.Code).NotEmpty().MaximumLength(32);
-        RuleFor(c => c.Name).NotEmpty().MaximumLength(100);
-        RuleFor(c => c.Platform).MaximumLength(50);
-    }
-}
-
+/// <summary>Handler of <see cref="PairTerminalCommand"/>.</summary>
+/// <param name="codes">Pairing code repository.</param>
+/// <param name="registers">Register repository.</param>
+/// <param name="terminals">Terminal repository.</param>
+/// <param name="unitOfWork">Persists the changes.</param>
+/// <param name="generator">Generates the device token.</param>
+/// <param name="hasher">Hashes codes and tokens.</param>
+/// <param name="clock">Source of the current instant.</param>
+/// <param name="audit">Audit log.</param>
+/// <param name="events">Outbox publisher.</param>
 internal sealed class PairTerminalCommandHandler(
     IPairingCodeRepository codes,
     IRegisterRepository registers,
@@ -114,6 +63,7 @@ internal sealed class PairTerminalCommandHandler(
     IAuditLog audit,
     IEventBus events) : ICommandHandler<PairTerminalCommand, PairedTerminalDto>
 {
+    /// <inheritdoc />
     public async Task<Result<PairedTerminalDto>> Handle(PairTerminalCommand command, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
@@ -121,14 +71,13 @@ internal sealed class PairTerminalCommandHandler(
         var register = registerId is null ? null : await registers.GetAsync(registerId.Value, cancellationToken);
         if (register is null || register.Status != RegisterStatus.Active)
         {
-            return Error.From(ErrorCodes.PairingCodeInvalid, detail: "The pairing code is invalid, expired or already used");
+            return TerminalErrors.PairingCodeInvalid();
         }
 
         var deviceToken = generator.GenerateToken(32);
         var terminal = Terminal.Pair(register.Id, command.Name, command.Platform ?? "unknown", hasher.Hash(deviceToken), now);
         terminals.Add(terminal);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-
         await audit.RecordAsync(
             new AuditEntry(
                 "terminal.paired",
@@ -142,14 +91,18 @@ internal sealed class PairTerminalCommandHandler(
             new TerminalPaired(terminal.Id, register.Id, register.BranchId, terminal.Name, terminal.Platform),
             register.BranchId,
             cancellationToken);
-
         return new PairedTerminalDto(terminal.Id, deviceToken, register.Id, register.BranchId);
     }
 }
 
-/// <summary>Revokes the device token and every auth session of the terminal (CFG-04).</summary>
-public sealed record RevokeTerminalCommand(Guid TerminalId) : ICommand<TerminalDto>;
-
+/// <summary>Handler of <see cref="RevokeTerminalCommand"/>.</summary>
+/// <param name="terminals">Terminal repository.</param>
+/// <param name="registers">Register repository.</param>
+/// <param name="unitOfWork">Persists the changes.</param>
+/// <param name="sessions">Revokes the auth sessions of the terminal.</param>
+/// <param name="clock">Source of the current instant.</param>
+/// <param name="audit">Audit log.</param>
+/// <param name="events">Outbox publisher.</param>
 internal sealed class RevokeTerminalCommandHandler(
     ITerminalRepository terminals,
     IRegisterRepository registers,
@@ -159,12 +112,13 @@ internal sealed class RevokeTerminalCommandHandler(
     IAuditLog audit,
     IEventBus events) : ICommandHandler<RevokeTerminalCommand, TerminalDto>
 {
+    /// <inheritdoc />
     public async Task<Result<TerminalDto>> Handle(RevokeTerminalCommand command, CancellationToken cancellationToken)
     {
         var terminal = await terminals.GetAsync(command.TerminalId, cancellationToken);
         if (terminal is null)
         {
-            return Error.NotFound("Terminal not found");
+            return TerminalErrors.NotFound();
         }
 
         var register = await registers.GetAsync(terminal.RegisterId, cancellationToken);
@@ -185,9 +139,12 @@ internal sealed class RevokeTerminalCommandHandler(
     }
 }
 
-/// <summary>Public (authenticated by its device token): the terminal reports it is alive.</summary>
-public sealed record TerminalHeartbeatCommand(string? DeviceToken, string? AppVersion) : ICommand<HeartbeatDto>;
-
+/// <summary>Handler of <see cref="TerminalHeartbeatCommand"/>.</summary>
+/// <param name="terminals">Terminal repository.</param>
+/// <param name="registers">Register repository.</param>
+/// <param name="unitOfWork">Persists the changes.</param>
+/// <param name="hasher">Hashes the device token.</param>
+/// <param name="clock">Source of the current instant.</param>
 internal sealed class TerminalHeartbeatCommandHandler(
     ITerminalRepository terminals,
     IRegisterRepository registers,
@@ -195,17 +152,18 @@ internal sealed class TerminalHeartbeatCommandHandler(
     ITokenHasher hasher,
     IClock clock) : ICommandHandler<TerminalHeartbeatCommand, HeartbeatDto>
 {
+    /// <inheritdoc />
     public async Task<Result<HeartbeatDto>> Handle(TerminalHeartbeatCommand command, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(command.DeviceToken))
         {
-            return Error.From(ErrorCodes.Unauthenticated, detail: "X-Device-Token is required");
+            return TerminalErrors.DeviceTokenRequired();
         }
 
         var terminal = await terminals.FindByTokenHashAsync(hasher.Hash(command.DeviceToken), cancellationToken);
         if (terminal is null)
         {
-            return Error.From(ErrorCodes.Unauthenticated, detail: "Unknown device token");
+            return TerminalErrors.UnknownDeviceToken();
         }
 
         var now = clock.UtcNow;

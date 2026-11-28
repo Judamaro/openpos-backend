@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text;
-using System.Text.RegularExpressions;
-using OpenPos.Modules.Organization.Application.Abstractions;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using SkiaSharp;
 
 namespace OpenPos.Modules.Organization.Infrastructure.Services;
 
@@ -16,8 +10,10 @@ namespace OpenPos.Modules.Organization.Infrastructure.Services;
 /// </summary>
 internal sealed partial class SkiaLogoProcessor : ILogoProcessor
 {
+    /// <summary>Width in pixels of the monochrome logo.</summary>
     public const int MonochromeWidth = 384;
 
+    /// <inheritdoc />
     public Result<ProcessedLogo> Process(ReadOnlyMemory<byte> content)
     {
         var bytes = content.Span;
@@ -63,17 +59,17 @@ internal sealed partial class SkiaLogoProcessor : ILogoProcessor
 
             var gray = new byte[MonochromeWidth * height];
             var pixels = scaled.Pixels;
-            for (var i = 0; i < pixels.Length; i++)
+            for (var index = 0; index < pixels.Length; index++)
             {
-                var p = pixels[i];
-                gray[i] = (byte)((p.Red * 299 + p.Green * 587 + p.Blue * 114) / 1000);
+                var pixel = pixels[index];
+                gray[index] = (byte)((pixel.Red * 299 + pixel.Green * 587 + pixel.Blue * 114) / 1000);
             }
 
             var threshold = OtsuThreshold(gray);
             var output = new SKColor[gray.Length];
-            for (var i = 0; i < gray.Length; i++)
+            for (var index = 0; index < gray.Length; index++)
             {
-                output[i] = gray[i] > threshold ? SKColors.White : SKColors.Black;
+                output[index] = gray[index] > threshold ? SKColors.White : SKColors.Black;
             }
 
             using var mono = new SKBitmap(new SKImageInfo(MonochromeWidth, height, SKColorType.Rgba8888, SKAlphaType.Opaque));
@@ -89,6 +85,8 @@ internal sealed partial class SkiaLogoProcessor : ILogoProcessor
     }
 
     /// <summary>Otsu's method: the threshold that maximizes the variance between the dark and the light class.</summary>
+    /// <param name="gray">Gray levels (0 to 255) of every pixel.</param>
+    /// <returns>The gray level that separates dark from light pixels.</returns>
     internal static int OtsuThreshold(ReadOnlySpan<byte> gray)
     {
         Span<int> histogram = stackalloc int[256];
@@ -99,9 +97,9 @@ internal sealed partial class SkiaLogoProcessor : ILogoProcessor
 
         double total = gray.Length;
         double sumAll = 0;
-        for (var i = 0; i < 256; i++)
+        for (var level = 0; level < 256; level++)
         {
-            sumAll += i * (double)histogram[i];
+            sumAll += level * (double)histogram[level];
         }
 
         double sumBackground = 0;
@@ -163,7 +161,7 @@ internal sealed partial class SkiaLogoProcessor : ILogoProcessor
             && !EventHandlerAttribute().IsMatch(text);
     }
 
-    private static Result<ProcessedLogo> Invalid(string detail) => Error.From(ErrorCodes.LogoInvalidType, detail: detail);
+    private static Result<ProcessedLogo> Invalid(string detail) => BusinessSettingsErrors.LogoInvalidType(detail);
 
     [GeneratedRegex(@"\son[a-z]+\s*=", RegexOptions.IgnoreCase)]
     private static partial Regex EventHandlerAttribute();

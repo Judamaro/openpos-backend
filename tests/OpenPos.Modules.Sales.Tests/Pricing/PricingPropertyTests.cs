@@ -27,12 +27,12 @@ public sealed class PricingPropertyTests
             var at = $"iteration {i}";
 
             Assert.Equal(result.Subtotal + result.TaxTotal, result.Total);
-            Assert.Equal(result.Total, result.Lines.Sum(l => l.Total));
-            Assert.Equal(result.Subtotal, result.Lines.Sum(l => l.Net));
-            Assert.Equal(result.TaxTotal, result.Lines.Sum(l => l.TaxAmount));
-            Assert.Equal(result.TaxTotal, result.Breakdown.Sum(b => b.TaxAmount));
-            Assert.Equal(result.Lines.Sum(l => l.LineDiscount + l.DocumentDiscountShare), result.DiscountTotal);
-            Assert.Equal(result.Lines.Sum(l => l.DocumentDiscountShare), result.DocumentDiscountAmount);
+            Assert.Equal(result.Total, result.Lines.Sum(line => line.Total));
+            Assert.Equal(result.Subtotal, result.Lines.Sum(line => line.Net));
+            Assert.Equal(result.TaxTotal, result.Lines.Sum(line => line.TaxAmount));
+            Assert.Equal(result.TaxTotal, result.Breakdown.Sum(breakdownEntry => breakdownEntry.TaxAmount));
+            Assert.Equal(result.Lines.Sum(line => line.LineDiscount + line.DocumentDiscountShare), result.DiscountTotal);
+            Assert.Equal(result.Lines.Sum(line => line.DocumentDiscountShare), result.DocumentDiscountAmount);
 
             foreach (var line in result.Lines)
             {
@@ -40,7 +40,7 @@ public sealed class PricingPropertyTests
                 Assert.All(all, amount => Assert.True(amount >= 0m));
                 Assert.Equal(line.Gross - line.LineDiscount - line.DocumentDiscountShare, line.AmountAfterDiscounts);
                 Assert.Equal(line.Net + line.TaxAmount, line.Total);
-                Assert.Equal(line.TaxAmount, line.Taxes.Sum(t => t.Amount));
+                Assert.Equal(line.TaxAmount, line.Taxes.Sum(tax => tax.Amount));
                 Assert.True(Rounded(line.Total, request.MinorUnits));
                 Assert.True(Rounded(line.Net, request.MinorUnits));
                 Assert.True(Rounded(line.TaxAmount, request.MinorUnits));
@@ -59,7 +59,7 @@ public sealed class PricingPropertyTests
             var result = PricingEngine.Calculate(request);
             for (var l = 0; l < result.Lines.Count; l++)
             {
-                var fixedTaxes = request.Lines[l].Taxes.Where(t => t.Type == TaxRateType.FixedPerUnit).Sum(t => Rounding.Round(t.Rate * request.Lines[l].Quantity, request.MinorUnits, request.RoundingMode));
+                var fixedTaxes = request.Lines[l].Taxes.Where(tax => tax.Type == TaxRateType.FixedPerUnit).Sum(tax => Rounding.Round(tax.Rate * request.Lines[l].Quantity, request.MinorUnits, request.RoundingMode));
                 if (result.Lines[l].AmountAfterDiscounts >= fixedTaxes)
                 {
                     Assert.Equal(result.Lines[l].AmountAfterDiscounts, result.Lines[l].Total);
@@ -93,7 +93,7 @@ public sealed class PricingPropertyTests
         {
             var request = RandomRequest(random, allowTinyFixedTaxes: false) with { DocumentDiscount = new DiscountInput(DiscountKind.Percent, random.Next(1, 100)) };
             var result = PricingEngine.Calculate(request);
-            var eligible = result.Lines.Where((_, l) => request.Lines[l].Discountable).Sum(l => l.Gross - l.LineDiscount);
+            var eligible = result.Lines.Where((_, index) => request.Lines[index].Discountable).Sum(line => line.Gross - line.LineDiscount);
             var expected = Rounding.Round(eligible * ((DiscountInput)request.DocumentDiscount!).Value / 100m, request.MinorUnits, request.RoundingMode);
             Assert.Equal(expected, result.DocumentDiscountAmount);
 
@@ -119,7 +119,7 @@ public sealed class PricingPropertyTests
             var first = PricingEngine.Calculate(request);
             var second = PricingEngine.Calculate(request);
             Assert.Equal(first.Total, second.Total);
-            Assert.Equal(first.Lines.Select(l => (l.Net, l.TaxAmount, l.DocumentDiscountShare)), second.Lines.Select(l => (l.Net, l.TaxAmount, l.DocumentDiscountShare)));
+            Assert.Equal(first.Lines.Select(line => (line.Net, line.TaxAmount, line.DocumentDiscountShare)), second.Lines.Select(line => (line.Net, line.TaxAmount, line.DocumentDiscountShare)));
         }
     }
 

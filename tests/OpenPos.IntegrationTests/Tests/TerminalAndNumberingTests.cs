@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Organization.Contracts;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -23,18 +16,18 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
         var admin = await CreateAdminClientAsync();
 
         var branches = await ReadAsync(await admin.GetAsync("/api/v1/branches"));
-        branches["data"]!.AsArray().Count.ShouldBe(1);
-        branches["data"]![0]!["is_main"]!.GetValue<bool>().ShouldBeTrue();
+        Assert.Single(branches["data"]!.AsArray());
+        Assert.True(branches["data"]![0]!["is_main"]!.GetValue<bool>());
 
         var register = await ReadAsync(await admin.GetAsync($"/api/v1/registers/{setup.RegisterId}"));
-        register["name"]!.GetValue<string>().ShouldBe("Caja 1");
-        register["ticket_prefix"]!.GetValue<string>().ShouldBe("A-");
-        register["next_ticket_number"]!.GetValue<long>().ShouldBe(1);
+        Assert.Equal("Caja 1", register["name"]!.GetValue<string>());
+        Assert.Equal("A-", register["ticket_prefix"]!.GetValue<string>());
+        Assert.Equal(1, register["next_ticket_number"]!.GetValue<long>());
 
         var terminals = await ReadAsync(await admin.GetAsync($"/api/v1/terminals?register_id={setup.RegisterId}"));
-        terminals["data"]!.AsArray().Count.ShouldBe(1);
-        terminals["data"]![0]!.AsObject().ContainsKey("device_token_hash").ShouldBeFalse();
-        terminals["data"]![0]!.AsObject().ContainsKey("device_token").ShouldBeFalse();
+        Assert.Single(terminals["data"]!.AsArray());
+        Assert.False(terminals["data"]![0]!.AsObject().ContainsKey("device_token_hash"));
+        Assert.False(terminals["data"]![0]!.AsObject().ContainsKey("device_token"));
     }
 
     [Fact]
@@ -45,32 +38,32 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
 
         var created = await ReadAsync(await admin.PostAsync($"/api/v1/registers/{setup.RegisterId}/pairing-codes", null));
         var code = created["code"]!.GetValue<string>();
-        code.Length.ShouldBe(8);
+        Assert.Equal(8, code.Length);
         var expires = created["expires_at"]!.GetValue<DateTimeOffset>();
-        (expires - DateTimeOffset.UtcNow).ShouldBeInRange(TimeSpan.FromMinutes(9), TimeSpan.FromMinutes(10.1));
+        Assert.InRange((expires - DateTimeOffset.UtcNow), TimeSpan.FromMinutes(9), TimeSpan.FromMinutes(10.1));
 
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.terminal_pairing_codes WHERE code_hash = @c", ("c", code))).ShouldBe(0); // plain code is not stored
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.terminal_pairing_codes")).ShouldBe(1);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM organization.terminal_pairing_codes WHERE code_hash = @c", ("c", code)))); // plain code is not stored
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM organization.terminal_pairing_codes")));
 
         var pair = await Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code = code.ToLowerInvariant(), name = "Tablet 2", platform = "android" }, Json);
-        pair.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, pair.StatusCode);
         var body = await ReadAsync(pair);
         var deviceToken = body["device_token"]!.GetValue<string>();
-        deviceToken.Length.ShouldBeGreaterThanOrEqualTo(43); // 256 bits, base64url
+        Assert.True(deviceToken.Length >= 43); // 256 bits, base64url
         var terminalId = body["terminal_id"]!.GetValue<Guid>();
 
         // Only a hash is stored.
-        (await ScalarAsync<string>("SELECT device_token_hash FROM organization.terminals WHERE id = @id", ("id", terminalId))).ShouldNotBe(deviceToken);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.terminals WHERE device_token_hash = @t", ("t", deviceToken))).ShouldBe(0);
+        Assert.NotEqual(deviceToken, (await ScalarAsync<string>("SELECT device_token_hash FROM organization.terminals WHERE id = @id", ("id", terminalId))));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM organization.terminals WHERE device_token_hash = @t", ("t", deviceToken))));
 
         // Second use of the same code: PAIRING_CODE_INVALID.
         var again = await Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code, name = "Otra", platform = "ios" }, Json);
-        again.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(again)).ShouldBe("PAIRING_CODE_INVALID");
+        Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+        Assert.Equal("PAIRING_CODE_INVALID", (await CodeOf(again)));
 
         // Event and audit entry.
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'terminal.paired'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'terminal.paired'")).ShouldBeGreaterThanOrEqualTo(1);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'terminal.paired'")));
+        Assert.True(((await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'terminal.paired'"))) >= 1);
     }
 
     [Fact]
@@ -80,14 +73,14 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
         var admin = await CreateAdminClientAsync();
 
         var unknown = await Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code = "ZZZZ2222", name = "x" }, Json);
-        unknown.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(unknown)).ShouldBe("PAIRING_CODE_INVALID");
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Equal("PAIRING_CODE_INVALID", (await CodeOf(unknown)));
 
         var code = (await ReadAsync(await admin.PostAsync($"/api/v1/registers/{setup.RegisterId}/pairing-codes", null)))["code"]!.GetValue<string>();
         await ExecuteSqlAsync("UPDATE organization.terminal_pairing_codes SET expires_at = now() - interval '1 minute'");
         var expired = await Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code, name = "x" }, Json);
-        expired.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(expired)).ShouldBe("PAIRING_CODE_INVALID");
+        Assert.Equal(HttpStatusCode.BadRequest, expired.StatusCode);
+        Assert.Equal("PAIRING_CODE_INVALID", (await CodeOf(expired)));
     }
 
     [Fact]
@@ -97,10 +90,10 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
         var admin = await CreateAdminClientAsync();
         var code = (await ReadAsync(await admin.PostAsync($"/api/v1/registers/{setup.RegisterId}/pairing-codes", null)))["code"]!.GetValue<string>();
 
-        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(i => Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code, name = $"T{i}" }, Json)));
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(index => Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code, name = $"T{index}" }, Json)));
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.terminals")).ShouldBe(2); // the default one + the winner
+        Assert.Equal(1, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM organization.terminals"))); // the default one + the winner
     }
 
     [Fact]
@@ -111,8 +104,8 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
 
         var response = await cashier.Client.PostAsync($"/api/v1/registers/{setup.RegisterId}/pairing-codes", null);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe("settings.branches.manage");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("settings.branches.manage", (await ReadAsync(response))["detail"]!.GetValue<string>());
     }
 
     [Fact]
@@ -124,14 +117,14 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
         request.Headers.Add("X-Device-Token", setup.DeviceToken);
         var ok = await Client.SendAsync(request);
 
-        ok.StatusCode.ShouldBe(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
-        (await ReadAsync(ok))["terminal_id"]!.GetValue<Guid>().ShouldBe(setup.TerminalId);
-        (await ScalarAsync<string>("SELECT app_version FROM organization.terminals WHERE id = @id", ("id", setup.TerminalId))).ShouldBe("1.2.3");
+        Assert.True(HttpStatusCode.OK == ok.StatusCode, await ok.Content.ReadAsStringAsync());
+        Assert.Equal(setup.TerminalId, (await ReadAsync(ok))["terminal_id"]!.GetValue<Guid>());
+        Assert.Equal("1.2.3", (await ScalarAsync<string>("SELECT app_version FROM organization.terminals WHERE id = @id", ("id", setup.TerminalId))));
 
-        (await Client.PostAsync("/api/v1/terminals/current/heartbeat", null)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client.PostAsync("/api/v1/terminals/current/heartbeat", null)).StatusCode);
         using var wrong = new HttpRequestMessage(HttpMethod.Post, "/api/v1/terminals/current/heartbeat");
         wrong.Headers.Add("X-Device-Token", "not-a-token");
-        (await Client.SendAsync(wrong)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client.SendAsync(wrong)).StatusCode);
     }
 
     [Fact]
@@ -148,36 +141,36 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
             request.Headers.Add("X-Device-Token", cashier.DeviceToken);
             return request;
         };
-        (await Client.SendAsync(heartbeat())).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await cashier.Client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await Client.GetAsync("/api/v1/terminals/current/cashiers")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.OK, (await Client.SendAsync(heartbeat())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await cashier.Client.GetAsync("/api/v1/me/permissions")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client.GetAsync("/api/v1/terminals/current/cashiers")).StatusCode);
 
         var revoke = await admin.PostAsync($"/api/v1/terminals/{cashier.TerminalId}/revoke", null);
-        revoke.StatusCode.ShouldBe(HttpStatusCode.OK, await revoke.Content.ReadAsStringAsync());
-        (await ReadAsync(revoke))["status"]!.GetValue<string>().ShouldBe("REVOKED");
+        Assert.True(HttpStatusCode.OK == revoke.StatusCode, await revoke.Content.ReadAsStringAsync());
+        Assert.Equal("REVOKED", (await ReadAsync(revoke))["status"]!.GetValue<string>());
 
         // After: the next request with that device token is 401, PIN login is refused, and the terminal's session is dead.
-        (await Client.SendAsync(heartbeat())).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client.SendAsync(heartbeat())).StatusCode);
         using var cashiers = new HttpRequestMessage(HttpMethod.Get, "/api/v1/terminals/current/cashiers");
         cashiers.Headers.Add("X-Device-Token", cashier.DeviceToken);
-        (await Client.SendAsync(cashiers)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client.SendAsync(cashiers)).StatusCode);
 
         using var pin = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/pin-login") { Content = JsonContent.Create(new { username = cashier.User.Username, pin = cashier.User.Pin }, options: Json) };
         pin.Headers.Add("X-Device-Token", cashier.DeviceToken);
         var pinResponse = await Client.SendAsync(pin);
-        pinResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(pinResponse)).ShouldBe("PIN_NOT_ALLOWED_ON_DEVICE");
+        Assert.Equal(HttpStatusCode.Unauthorized, pinResponse.StatusCode);
+        Assert.Equal("PIN_NOT_ALLOWED_ON_DEVICE", (await CodeOf(pinResponse)));
 
-        (await cashier.Client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.auth_sessions WHERE terminal_id = @t AND revoked_at IS NULL", ("t", cashier.TerminalId))).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await cashier.Client.GetAsync("/api/v1/me/permissions")).StatusCode);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM identity.auth_sessions WHERE terminal_id = @t AND revoked_at IS NULL", ("t", cashier.TerminalId))));
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'terminal.revoked'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'terminal.revoked'")).ShouldBe(1);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'terminal.revoked'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'terminal.revoked'")));
 
         // Other terminals are not affected.
         using var other = new HttpRequestMessage(HttpMethod.Post, "/api/v1/terminals/current/heartbeat");
         other.Headers.Add("X-Device-Token", setup.DeviceToken);
-        (await Client.SendAsync(other)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await Client.SendAsync(other)).StatusCode);
     }
 
     // ----- ticket numbering ---------------------------------------------------------------------------------------------
@@ -196,11 +189,11 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
             return number;
         }))));
 
-        numbers.Select(n => n.Number).Order().ShouldBe(Enumerable.Range(1, 50).Select(i => (long)i));
-        numbers.Select(n => n.Formatted).Distinct().Count().ShouldBe(50);
-        numbers.Min(n => n.Formatted).ShouldBe("A-00000001");
-        numbers.Max(n => n.Formatted).ShouldBe("A-00000050");
-        (await ScalarAsync<long>("SELECT next_ticket_number FROM organization.registers WHERE id = @id", ("id", setup.RegisterId))).ShouldBe(51);
+        Assert.Equal(Enumerable.Range(1, 50).Select(index => (long)index), numbers.Select(number => number.Number).Order());
+        Assert.Equal(50, numbers.Select(number => number.Formatted).Distinct().Count());
+        Assert.Equal("A-00000001", numbers.Min(number => number.Formatted));
+        Assert.Equal("A-00000050", numbers.Max(number => number.Formatted));
+        Assert.Equal(51, (await ScalarAsync<long>("SELECT next_ticket_number FROM organization.registers WHERE id = @id", ("id", setup.RegisterId))));
     }
 
     [Fact]
@@ -211,7 +204,7 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
         await WithScopeAsync(async sp =>
         {
             await using var tx = await sp.GetRequiredService<IUnitOfWork>().BeginAsync();
-            (await sp.GetRequiredService<ITicketNumberAllocator>().AllocateAsync(setup.RegisterId)).Number.ShouldBe(1);
+            Assert.Equal(1, (await sp.GetRequiredService<ITicketNumberAllocator>().AllocateAsync(setup.RegisterId)).Number);
             await tx.RollbackAsync();
         });
 
@@ -222,7 +215,7 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
             await tx.CommitAsync();
             return number;
         });
-        next.Number.ShouldBe(1);
+        Assert.Equal(1, next.Number);
     }
 
     [Fact]
@@ -232,7 +225,7 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
 
         await WithScopeAsync(async sp =>
         {
-            await Should.ThrowAsync<InvalidOperationException>(() => sp.GetRequiredService<ITicketNumberAllocator>().AllocateAsync(setup.RegisterId));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => sp.GetRequiredService<ITicketNumberAllocator>().AllocateAsync(setup.RegisterId));
         });
     }
 
@@ -245,17 +238,17 @@ public sealed class TerminalAndNumberingTests(OpenPosFixture fixture) : ApiTestB
         {
             var terminals = sp.GetRequiredService<ITerminalDirectory>();
             var info = await terminals.ResolveByDeviceTokenAsync(setup.DeviceToken);
-            info.ShouldNotBeNull();
-            info.TerminalId.ShouldBe(setup.TerminalId);
-            info.RegisterId.ShouldBe(setup.RegisterId);
-            info.BranchId.ShouldBe(setup.BranchId);
-            info.IsActive.ShouldBeTrue();
-            (await terminals.ResolveByDeviceTokenAsync("nope")).ShouldBeNull();
+            Assert.NotNull(info);
+            Assert.Equal(setup.TerminalId, info.TerminalId);
+            Assert.Equal(setup.RegisterId, info.RegisterId);
+            Assert.Equal(setup.BranchId, info.BranchId);
+            Assert.True(info.IsActive);
+            Assert.Null((await terminals.ResolveByDeviceTokenAsync("nope")));
 
             var branches = sp.GetRequiredService<IBranchDirectory>();
-            (await branches.GetMainAsync())!.Id.ShouldBe(setup.BranchId);
-            (await branches.GetRegisterAsync(setup.RegisterId))!.TicketPrefix.ShouldBe("A-");
-            (await sp.GetRequiredService<ICurrencyCatalog>().FindAsync("COP"))!.MinorUnits.ShouldBe(0);
+            Assert.Equal(setup.BranchId, (await branches.GetMainAsync())!.Id);
+            Assert.Equal("A-", (await branches.GetRegisterAsync(setup.RegisterId))!.TicketPrefix);
+            Assert.Equal(0, (await sp.GetRequiredService<ICurrencyCatalog>().FindAsync("COP"))!.MinorUnits);
         });
     }
 }

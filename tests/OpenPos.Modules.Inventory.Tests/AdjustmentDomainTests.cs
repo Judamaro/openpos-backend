@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Modules.Inventory.Domain;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.Modules.Inventory.Tests;
 
@@ -22,82 +20,82 @@ public sealed class AdjustmentDomainTests
     [InlineData("nueve cha", false)]
     [InlineData("diez chars", true)]
     [InlineData("  diez chars  ", true)]
-    public void Otro_needs_a_note_of_at_least_ten_characters(string? note, bool accepted) =>
-        Other.CheckNote(note).IsSuccess.ShouldBe(accepted);
+    public void CheckNote_WithOtherReason_RequiresAtLeastTenCharacters(string? note, bool accepted) =>
+        Assert.Equal(accepted, Other.CheckNote(note).IsSuccess);
 
     [Fact]
-    public void Other_reasons_do_not_need_a_note()
+    public void CheckNote_WithReasonThatNeedsNoNote_ReturnsSuccessOrReasonRequired()
     {
-        Damage.CheckNote(null).IsSuccess.ShouldBeTrue();
-        Other.CheckNote("short").Error.Code.ShouldBe(ErrorCodes.ReasonRequired);
+        Assert.True(Damage.CheckNote(null).IsSuccess);
+        Assert.Equal(ErrorCodes.ReasonRequired, Other.CheckNote("short").Error.Code);
     }
 
     [Fact]
-    public void An_out_reason_rejects_positive_deltas_and_an_in_reason_negative_ones()
+    public void AllowsDelta_WithReasonDirection_RejectsTheOppositeSign()
     {
-        Damage.AllowsDelta(-1).ShouldBeTrue();
-        Damage.AllowsDelta(1).ShouldBeFalse();
-        Entry.AllowsDelta(1).ShouldBeTrue();
-        Entry.AllowsDelta(-1).ShouldBeFalse();
-        Other.AllowsDelta(1).ShouldBeTrue();
-        Other.AllowsDelta(-1).ShouldBeTrue();
+        Assert.True(Damage.AllowsDelta(-1));
+        Assert.False(Damage.AllowsDelta(1));
+        Assert.True(Entry.AllowsDelta(1));
+        Assert.False(Entry.AllowsDelta(-1));
+        Assert.True(Other.AllowsDelta(1));
+        Assert.True(Other.AllowsDelta(-1));
     }
 
     [Fact]
-    public void An_adjustment_needs_lines_a_valid_reason_note_and_valid_quantities()
+    public void Create_WithInvalidLinesNoteOrQuantities_ReturnsFailure()
     {
-        StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, []).IsFailure.ShouldBeTrue();
-        StockAdjustment.Create(null, Guid.NewGuid(), 1, Other, "corta", [Line(1)]).Error.Code.ShouldBe(ErrorCodes.ReasonRequired);
-        StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(0)]).IsFailure.ShouldBeTrue();
-        StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(1)]).IsFailure.ShouldBeTrue(); // direction
-        StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(-1.0001m)]).IsFailure.ShouldBeTrue();
-        StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(-2)]).IsSuccess.ShouldBeTrue();
+        Assert.True(StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, []).IsFailure);
+        Assert.Equal(ErrorCodes.ReasonRequired, StockAdjustment.Create(null, Guid.NewGuid(), 1, Other, "corta", [Line(1)]).Error.Code);
+        Assert.True(StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(0)]).IsFailure);
+        Assert.True(StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(1)]).IsFailure); // direction
+        Assert.True(StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(-1.0001m)]).IsFailure);
+        Assert.True(StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(-2)]).IsSuccess);
     }
 
     [Fact]
-    public void Posting_records_the_costs_and_value_and_is_possible_once()
+    public void Post_WithDraft_RecordsCostsAndValueAndIsPossibleOnce()
     {
         var adjustment = StockAdjustment.Create(null, Guid.NewGuid(), 7, Damage, null, [Line(-2)]).Value;
         var line = adjustment.Lines[0];
 
-        adjustment.Post(Guid.NewGuid(), Now, new Dictionary<Guid, decimal> { [line.Id] = 150m }, 300m).IsSuccess.ShouldBeTrue();
+        Assert.True(adjustment.Post(Guid.NewGuid(), Now, new Dictionary<Guid, decimal> { [line.Id] = 150m }, 300m).IsSuccess);
 
-        adjustment.Status.ShouldBe(AdjustmentStatus.Posted);
-        adjustment.TotalValue.ShouldBe(300m);
-        line.UnitCost.ShouldBe(150m);
-        adjustment.Post(null, Now, new Dictionary<Guid, decimal>(), 0m).Error.Code.ShouldBe(ErrorCodes.InvalidState);
+        Assert.Equal(AdjustmentStatus.Posted, adjustment.Status);
+        Assert.Equal(300m, adjustment.TotalValue);
+        Assert.Equal(150m, line.UnitCost);
+        Assert.Equal(ErrorCodes.InvalidState, adjustment.Post(null, Now, new Dictionary<Guid, decimal>(), 0m).Error.Code);
     }
 
     [Fact]
-    public void A_reversal_mirrors_the_lines_with_opposite_deltas_at_the_original_cost()
+    public void CreateReversal_WithPostedAdjustment_MirrorsLinesWithOppositeDeltas()
     {
         var original = StockAdjustment.Create(null, Guid.NewGuid(), 7, Damage, null, [Line(-2)]).Value;
         original.Post(null, Now, new Dictionary<Guid, decimal> { [original.Lines[0].Id] = 150m }, 300m);
 
         var reversal = StockAdjustment.CreateReversal(original, null, 8, "me equivoqué").Value;
 
-        reversal.ReversesId.ShouldBe(original.Id);
-        reversal.Lines[0].QuantityDelta.ShouldBe(2m);
-        reversal.Lines[0].UnitCost.ShouldBe(150m);
-        reversal.Lines[0].VariantId.ShouldBe(original.Lines[0].VariantId);
-        reversal.Note!.ShouldContain("AJ-000007");
-        original.MarkReversed().IsSuccess.ShouldBeTrue();
-        original.Status.ShouldBe(AdjustmentStatus.Reversed);
+        Assert.Equal(original.Id, reversal.ReversesId);
+        Assert.Equal(2m, reversal.Lines[0].QuantityDelta);
+        Assert.Equal(150m, reversal.Lines[0].UnitCost);
+        Assert.Equal(original.Lines[0].VariantId, reversal.Lines[0].VariantId);
+        Assert.Contains("AJ-000007", reversal.Note!);
+        Assert.True(original.MarkReversed().IsSuccess);
+        Assert.Equal(AdjustmentStatus.Reversed, original.Status);
     }
 
     [Fact]
-    public void Only_a_posted_ordinary_adjustment_can_be_reversed()
+    public void CreateReversal_WithDraftReversalOrReversed_ReturnsInvalidState()
     {
         var draft = StockAdjustment.Create(null, Guid.NewGuid(), 1, Damage, null, [Line(-1)]).Value;
-        StockAdjustment.CreateReversal(draft, null, 2, null).Error.Code.ShouldBe(ErrorCodes.InvalidState);
+        Assert.Equal(ErrorCodes.InvalidState, StockAdjustment.CreateReversal(draft, null, 2, null).Error.Code);
 
         draft.Post(null, Now, new Dictionary<Guid, decimal>(), 0m);
         var reversal = StockAdjustment.CreateReversal(draft, null, 2, null).Value;
         reversal.Post(null, Now, new Dictionary<Guid, decimal>(), 0m);
-        StockAdjustment.CreateReversal(reversal, null, 3, null).Error.Code.ShouldBe(ErrorCodes.InvalidState); // a reversal cannot be reversed
+        Assert.Equal(ErrorCodes.InvalidState, StockAdjustment.CreateReversal(reversal, null, 3, null).Error.Code); // a reversal cannot be reversed
 
         draft.MarkReversed();
-        StockAdjustment.CreateReversal(draft, null, 4, null).Error.Code.ShouldBe(ErrorCodes.InvalidState); // already reversed
+        Assert.Equal(ErrorCodes.InvalidState, StockAdjustment.CreateReversal(draft, null, 4, null).Error.Code); // already reversed
     }
 
     [Theory]
@@ -105,39 +103,39 @@ public sealed class AdjustmentDomainTests
     [InlineData(500_000.0001, 500_000, true)]
     [InlineData(100, 500_000, false)]
     [InlineData(1, 0, true)]
-    public void Approval_is_required_strictly_above_the_threshold(double value, double threshold, bool required) =>
-        InventorySettings.RequiresApproval((decimal)value, (decimal)threshold).ShouldBe(required);
+    public void RequiresApproval_WithValueAndThreshold_IsTrueOnlyStrictlyAbove(double value, double threshold, bool required) =>
+        Assert.Equal(required, InventorySettings.RequiresApproval((decimal)value, (decimal)threshold));
 
     [Fact]
-    public void Settings_default_to_500000_and_reject_negative_thresholds()
+    public void SetApprovalThreshold_WithNegativeValue_ReturnsFailureAndKeepsDefault()
     {
         var settings = InventorySettings.Defaults();
 
-        settings.AdjustmentApprovalThreshold.ShouldBe(500_000m);
-        settings.SetApprovalThreshold(-1, null, Now).IsFailure.ShouldBeTrue();
-        settings.SetApprovalThreshold(1_000_000, null, Now).IsSuccess.ShouldBeTrue();
-        settings.AdjustmentApprovalThreshold.ShouldBe(1_000_000m);
+        Assert.Equal(500_000m, settings.AdjustmentApprovalThreshold);
+        Assert.True(settings.SetApprovalThreshold(-1, null, Now).IsFailure);
+        Assert.True(settings.SetApprovalThreshold(1_000_000, null, Now).IsSuccess);
+        Assert.Equal(1_000_000m, settings.AdjustmentApprovalThreshold);
     }
 
     [Fact]
-    public void An_alert_is_dismissed_only_while_active_and_cleared_idempotently()
+    public void Dismiss_WithNonActiveAlert_ReturnsInvalidState()
     {
         var alert = StockAlert.Trigger(Guid.NewGuid(), Guid.NewGuid(), 5m, 4m, Now);
-        alert.Status.ShouldBe(AlertStatus.Active);
+        Assert.Equal(AlertStatus.Active, alert.Status);
 
-        alert.Dismiss(Guid.NewGuid(), Now).IsSuccess.ShouldBeTrue();
-        alert.Dismiss(null, Now).Error.Code.ShouldBe(ErrorCodes.InvalidState);
+        Assert.True(alert.Dismiss(Guid.NewGuid(), Now).IsSuccess);
+        Assert.Equal(ErrorCodes.InvalidState, alert.Dismiss(null, Now).Error.Code);
         alert.Clear(Now);
-        alert.Status.ShouldBe(AlertStatus.Dismissed); // a dismissed alert is not re-cleared
+        Assert.Equal(AlertStatus.Dismissed, alert.Status); // a dismissed alert is not re-cleared
     }
 
     [Fact]
-    public void A_discrepancy_is_resolved_once()
+    public void Resolve_WhenCalledTwice_ReturnsInvalidStateTheSecondTime()
     {
         var discrepancy = StockDiscrepancy.Open(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 2m);
 
-        discrepancy.Resolve(Guid.NewGuid(), " contado ", Now).IsSuccess.ShouldBeTrue();
-        discrepancy.ResolutionNote.ShouldBe("contado");
-        discrepancy.Resolve(null, null, Now).Error.Code.ShouldBe(ErrorCodes.InvalidState);
+        Assert.True(discrepancy.Resolve(Guid.NewGuid(), " contado ", Now).IsSuccess);
+        Assert.Equal("contado", discrepancy.ResolutionNote);
+        Assert.Equal(ErrorCodes.InvalidState, discrepancy.Resolve(null, null, Now).Error.Code);
     }
 }

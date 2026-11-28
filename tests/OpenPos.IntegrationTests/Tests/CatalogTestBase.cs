@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Catalog.Application.Abstractions;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -21,7 +14,7 @@ public abstract class CatalogTestBase(OpenPosFixture fixture) : ApiTestBase(fixt
     protected async Task<JsonNode> CreatedAsync(HttpClient client, string url, object body)
     {
         var response = await client.PostAsJsonAsync(url, body, Json);
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
         return await ReadAsync(response);
     }
 
@@ -89,7 +82,7 @@ public abstract class CatalogTestBase(OpenPosFixture fixture) : ApiTestBase(fixt
     protected async Task<JsonNode> UploadCsvAsync(HttpClient admin, string csv, string mode = "UPSERT", string? delimiter = null, bool skipInvalid = false, bool createCategories = false, byte[]? bytes = null)
     {
         var response = await UploadRawAsync(admin, bytes ?? Encoding.UTF8.GetBytes(csv), mode, delimiter, skipInvalid, createCategories);
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Accepted == response.StatusCode, await response.Content.ReadAsStringAsync());
         return await ReadAsync(response);
     }
 

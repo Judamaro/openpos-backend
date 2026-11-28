@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Diagnostics;
-using Microsoft.Extensions.Logging;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Infrastructure.Messaging;
 
 /// <summary>Logs request name, duration and outcome. Request contents are never logged (PAN safety).</summary>
+/// <typeparam name="TRequest">Request type handled by the pipeline.</typeparam>
+/// <typeparam name="TResponse">Payload type of the request's result.</typeparam>
+/// <param name="logger">Logger of the decorator.</param>
 internal sealed class LoggingDecorator<TRequest, TResponse>(ILogger<LoggingDecorator<TRequest, TResponse>> logger)
     : IPipelineDecorator<TRequest, TResponse>
     where TRequest : IBaseRequest
 {
+    /// <inheritdoc />
     public async Task<Result<TResponse>> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
         var name = typeof(TRequest).Name;
@@ -30,9 +30,9 @@ internal sealed class LoggingDecorator<TRequest, TResponse>(ILogger<LoggingDecor
 
             return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogError(ex, "Request {Request} threw after {ElapsedMs} ms", name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            logger.LogError(exception, "Request {Request} threw after {ElapsedMs} ms", name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             throw;
         }
     }

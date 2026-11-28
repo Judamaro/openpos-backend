@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="OpenPos.Modules.Cash.Tests" />
+    <InternalsVisibleTo Include="OpenPos.Modules.Cash.Infrastructure" />
   </ItemGroup>
 </Project>

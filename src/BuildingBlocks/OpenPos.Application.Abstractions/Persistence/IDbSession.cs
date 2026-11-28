@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Data;
-using System.Data.Common;
 
 namespace OpenPos.Application.Abstractions.Persistence;
 
@@ -23,14 +21,26 @@ public interface ITransactionScope : IAsyncDisposable
     /// <summary>False when the scope joined an already active transaction (commit and rollback are then owned by the outer scope).</summary>
     bool IsOwner { get; }
 
+    /// <summary>Commits the transaction when this scope owns it.</summary>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>A task that completes when the commit finished.</returns>
     Task CommitAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Rolls the transaction back when this scope owns it.</summary>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>A task that completes when the rollback finished.</returns>
     Task RollbackAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>Begins database transactions for command handling.</summary>
 public interface IUnitOfWork
 {
+    /// <summary>Gets a value indicating whether a transaction is currently active.</summary>
     bool IsActive { get; }
 
+    /// <summary>Begins a transaction, or joins the active one.</summary>
+    /// <param name="isolationLevel">Isolation level of a new transaction.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>The transaction scope.</returns>
     Task<ITransactionScope> BeginAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted, CancellationToken cancellationToken = default);
 }

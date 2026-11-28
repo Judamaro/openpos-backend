@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Modules.Catalog.Domain;
 
 namespace OpenPos.Modules.Catalog.Tests;
 
@@ -26,10 +25,10 @@ public sealed class ScaleBarcodeParserTests
         var code = WithCheckDigit("201234501250");
         var reading = _parser.TryParse(code);
 
-        reading.ShouldNotBeNull();
-        reading.ItemKey.ShouldBe("2012345");
-        reading.EmbeddedPrice.ShouldBe(1250m);
-        reading.EmbeddedQuantity.ShouldBeNull();
+        Assert.NotNull(reading);
+        Assert.Equal("2012345", reading.ItemKey);
+        Assert.Equal(1250m, reading.EmbeddedPrice);
+        Assert.Null(reading.EmbeddedQuantity);
     }
 
     [Fact]
@@ -37,9 +36,9 @@ public sealed class ScaleBarcodeParserTests
     {
         var reading = _parser.TryParse(WithCheckDigit("261234501250"));
 
-        reading.ShouldNotBeNull();
-        reading.EmbeddedQuantity.ShouldBe(1.250m);
-        reading.EmbeddedPrice.ShouldBeNull();
+        Assert.NotNull(reading);
+        Assert.Equal(1.250m, reading.EmbeddedQuantity);
+        Assert.Null(reading.EmbeddedPrice);
     }
 
     [Theory]
@@ -48,7 +47,7 @@ public sealed class ScaleBarcodeParserTests
     [InlineData("20123450125")]
     [InlineData("abcdefghijklm")]
     [InlineData("")]
-    public void Codes_that_are_not_scale_barcodes_are_rejected(string code) => _parser.TryParse(code).ShouldBeNull();
+    public void Codes_that_are_not_scale_barcodes_are_rejected(string code) => Assert.Null(_parser.TryParse(code));
 
     [Fact]
     public void A_wrong_check_digit_is_rejected_unless_validation_is_off()
@@ -56,8 +55,8 @@ public sealed class ScaleBarcodeParserTests
         var good = WithCheckDigit("201234501250");
         var bad = good[..12] + ((good[12] - '0' + 1) % 10);
 
-        _parser.TryParse(bad).ShouldBeNull();
-        new ScaleBarcodeParser(ScaleBarcodeLayout.Default with { ValidateCheckDigit = false }).TryParse(bad).ShouldNotBeNull();
+        Assert.Null(_parser.TryParse(bad));
+        Assert.NotNull(new ScaleBarcodeParser(ScaleBarcodeLayout.Default with { ValidateCheckDigit = false }).TryParse(bad));
     }
 
     [Fact]
@@ -66,8 +65,8 @@ public sealed class ScaleBarcodeParserTests
         var layout = new ScaleBarcodeLayout([new ScalePrefix("29", ScaleValueKind.Price, 2)]);
         var reading = new ScaleBarcodeParser(layout).TryParse(WithCheckDigit("290000100999"));
 
-        reading.ShouldNotBeNull();
-        reading.EmbeddedPrice.ShouldBe(9.99m);
-        new ScaleBarcodeParser(layout).TryParse(WithCheckDigit("201234501250")).ShouldBeNull();
+        Assert.NotNull(reading);
+        Assert.Equal(9.99m, reading.EmbeddedPrice);
+        Assert.Null(new ScaleBarcodeParser(layout).TryParse(WithCheckDigit("201234501250")));
     }
 }

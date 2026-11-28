@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text;
-using System.Text.Json;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -12,7 +6,7 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
 {
     private static async Task<JsonElement> ReadProblemAsync(HttpResponseMessage response)
     {
-        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
     }
 
@@ -22,12 +16,12 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
         var response = await Client.GetAsync("/api/v1/products");
 
         var problem = await ReadProblemAsync(response);
-        problem.GetProperty("type").GetString().ShouldBe("https://openpos.dev/errors/setup-required");
-        problem.GetProperty("title").GetString().ShouldBe("Se requiere la configuración inicial");
-        problem.GetProperty("status").GetInt32().ShouldBe(423);
-        problem.GetProperty("code").GetString().ShouldBe("SETUP_REQUIRED");
-        problem.GetProperty("instance").GetString().ShouldBe("/api/v1/products");
-        problem.GetProperty("request_id").GetString().ShouldBe(response.Headers.GetValues("X-Request-Id").Single());
+        Assert.Equal("https://openpos.dev/errors/setup-required", problem.GetProperty("type").GetString());
+        Assert.Equal("Se requiere la configuración inicial", problem.GetProperty("title").GetString());
+        Assert.Equal(423, problem.GetProperty("status").GetInt32());
+        Assert.Equal("SETUP_REQUIRED", problem.GetProperty("code").GetString());
+        Assert.Equal("/api/v1/products", problem.GetProperty("instance").GetString());
+        Assert.Equal(response.Headers.GetValues("X-Request-Id").Single(), problem.GetProperty("request_id").GetString());
     }
 
     [Theory]
@@ -47,8 +41,8 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
 
         var response = await Client.SendAsync(request);
 
-        (await ReadProblemAsync(response)).GetProperty("title").GetString().ShouldBe(expectedTitle);
-        response.Content.Headers.ContentLanguage.ShouldContain(language);
+        Assert.Equal(expectedTitle, (await ReadProblemAsync(response)).GetProperty("title").GetString());
+        Assert.Contains(language, response.Content.Headers.ContentLanguage);
     }
 
     [Fact]
@@ -56,13 +50,13 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/health/live");
         request.Headers.Add("X-Request-Id", "client-req-123");
-        (await Client.SendAsync(request)).Headers.GetValues("X-Request-Id").Single().ShouldBe("client-req-123");
+        Assert.Equal("client-req-123", (await Client.SendAsync(request)).Headers.GetValues("X-Request-Id").Single());
 
         using var evil = new HttpRequestMessage(HttpMethod.Get, "/health/live");
         evil.Headers.Add("X-Request-Id", "bad id with spaces");
         var generated = (await Client.SendAsync(evil)).Headers.GetValues("X-Request-Id").Single();
-        generated.ShouldNotBe("bad id with spaces");
-        generated.Length.ShouldBeGreaterThan(10);
+        Assert.NotEqual("bad id with spaces", generated);
+        Assert.True(generated.Length > 10);
     }
 
     [Fact]
@@ -72,10 +66,10 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
 
         var response = await Client.GetAsync("/api/v1/_probe/boom");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         var problem = await ReadProblemAsync(response);
-        problem.GetProperty("code").GetString().ShouldBe("INTERNAL_ERROR");
-        problem.ToString().ShouldNotContain("sensitive internal detail");
+        Assert.Equal("INTERNAL_ERROR", problem.GetProperty("code").GetString());
+        Assert.DoesNotContain("sensitive internal detail", problem.ToString());
     }
 
     [Fact]
@@ -85,8 +79,8 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
 
         var response = await Client.GetAsync("/api/v1/_probe/domain-error");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await ReadProblemAsync(response)).GetProperty("code").GetString().ShouldBe("LAST_ADMIN");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("LAST_ADMIN", (await ReadProblemAsync(response)).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -96,8 +90,8 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
 
         var response = await Client.PostAsync("/api/v1/_probe/bad-json", new StringContent("{ not json", Encoding.UTF8, "application/json"));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadProblemAsync(response)).GetProperty("code").GetString().ShouldBe(ErrorCodes.ValidationFailed);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(ErrorCodes.ValidationFailed, (await ReadProblemAsync(response)).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -108,18 +102,18 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
         var id = Guid.CreateVersion7();
 
         var missing = await client.PatchAsync($"/api/v1/_probe/items/{id}", null);
-        missing.StatusCode.ShouldBe((HttpStatusCode)428);
-        (await ReadProblemAsync(missing)).GetProperty("code").GetString().ShouldBe("PRECONDITION_REQUIRED");
+        Assert.Equal((HttpStatusCode)428, missing.StatusCode);
+        Assert.Equal("PRECONDITION_REQUIRED", (await ReadProblemAsync(missing)).GetProperty("code").GetString());
 
         using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/_probe/items/{id}");
         request.Headers.TryAddWithoutValidation("If-Match", "\"3\"");
         var ok = await client.SendAsync(request);
-        ok.StatusCode.ShouldBe(HttpStatusCode.OK);
-        ok.Headers.ETag!.Tag.ShouldBe("\"4\"");
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("\"4\"", ok.Headers.ETag!.Tag);
 
         using var bad = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/_probe/items/{id}");
         bad.Headers.TryAddWithoutValidation("If-Match", "abc");
-        (await client.SendAsync(bad)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(bad)).StatusCode);
     }
 
     [Fact]
@@ -132,10 +126,10 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
 
         var body = JsonDocument.Parse(await (await client.SendAsync(request)).Content.ReadAsStringAsync()).RootElement;
 
-        body.GetProperty("price").GetString().ShouldBe("12500.0000");
-        body.GetProperty("quantity").GetString().ShouldBe("1.500");
-        body.GetProperty("color").GetString().ShouldBe("DARK_RED");
-        body.GetProperty("version").GetInt32().ShouldBe(2);
+        Assert.Equal("12500.0000", body.GetProperty("price").GetString());
+        Assert.Equal("1.500", body.GetProperty("quantity").GetString());
+        Assert.Equal("DARK_RED", body.GetProperty("color").GetString());
+        Assert.Equal(2, body.GetProperty("version").GetInt32());
     }
 
     [Fact]
@@ -146,11 +140,11 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
         var id = Guid.CreateVersion7();
 
         var ok = await client.PostAsJsonAsync("/api/v1/_probe/item-input", new { id, version = 1, price = "10.5", quantity = "2", color = "RED" });
-        ok.StatusCode.ShouldBe(HttpStatusCode.OK);
-        JsonDocument.Parse(await ok.Content.ReadAsStringAsync()).RootElement.GetProperty("price").GetString().ShouldBe("10.5000");
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("10.5000", JsonDocument.Parse(await ok.Content.ReadAsStringAsync()).RootElement.GetProperty("price").GetString());
 
         var tooMany = await client.PostAsJsonAsync("/api/v1/_probe/item-input", new { id, version = 1, price = "10.12345", quantity = "2", color = "RED" });
-        tooMany.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
     }
 
     [Fact]
@@ -161,12 +155,12 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
 
         var response = await client.PostAsJsonAsync("/api/v1/_probe/validated", new { name = "", quantity = 0 });
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await ReadProblemAsync(response);
-        problem.GetProperty("code").GetString().ShouldBe("VALIDATION_FAILED");
-        var fields = problem.GetProperty("errors").EnumerateArray().Select(e => e.GetProperty("field").GetString()).ToList();
-        fields.ShouldBe(["name", "quantity"], ignoreOrder: true);
-        Counter.Count.ShouldBe(0);
+        Assert.Equal("VALIDATION_FAILED", problem.GetProperty("code").GetString());
+        var fields = problem.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("field").GetString()).ToList();
+        Assert.Equivalent(new[] { "name", "quantity" }, fields);
+        Assert.Equal(0, Counter.Count);
     }
 
     [Fact]
@@ -177,13 +171,13 @@ public sealed class ProblemDetailsAndWebTests(OpenPosFixture fixture) : ApiTestB
 
         var response = await client.PostAsJsonAsync("/api/v1/_probe/note", new { note = "ref 4111 1111 1111 1111" });
 
-        response.StatusCode.ShouldBe((HttpStatusCode)422);
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync();
-        JsonDocument.Parse(raw).RootElement.GetProperty("code").GetString().ShouldBe("SENSITIVE_DATA_REJECTED");
-        raw.ShouldNotContain("4111");
-        Counter.Count.ShouldBe(0);
+        Assert.Equal("SENSITIVE_DATA_REJECTED", JsonDocument.Parse(raw).RootElement.GetProperty("code").GetString());
+        Assert.DoesNotContain("4111", raw);
+        Assert.Equal(0, Counter.Count);
 
-        (await client.PostAsJsonAsync("/api/v1/_probe/note", new { note = "ref 482913" })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        Counter.Count.ShouldBe(1);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/v1/_probe/note", new { note = "ref 482913" })).StatusCode);
+        Assert.Equal(1, Counter.Count);
     }
 }

@@ -310,7 +310,7 @@ public sealed class SaleTests
         Assert.False(SaleStatusRules.CanTransition(SaleStatus.Discarded, SaleStatus.Completed));
         Assert.False(SaleStatusRules.CanTransition(SaleStatus.Voided, SaleStatus.Completed));
         Assert.True(SaleStatusRules.IsEditable(SaleStatus.Draft));
-        Assert.Equal([SaleStatus.Draft], Enum.GetValues<SaleStatus>().Where(SaleStatusRules.IsEditable));
+        Assert.Equal(new[] { SaleStatus.Draft }, Enum.GetValues<SaleStatus>().Where(SaleStatusRules.IsEditable));
         Assert.True(SaleStatusRules.BlocksSessionClosing(SaleStatus.Draft));
         Assert.False(SaleStatusRules.BlocksSessionClosing(SaleStatus.Completed));
     }

@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Design;
-using OpenPos.Infrastructure.Persistence;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Persistence;
 

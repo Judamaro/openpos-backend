@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Cash.Contracts;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -16,21 +12,21 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
 
         var list = (await GetOkAsync(cashier.Client, "/api/v1/payment-methods?active=true"))["data"]!.AsArray();
 
-        list.Select(m => m!["code"]!.GetValue<string>()).ShouldBe(["cash", "card", "transfer"]);
+        Assert.Equal(new[] { "cash", "card", "transfer" }, list.Select(node => node!["code"]!.GetValue<string>()));
         var cash = list[0]!;
-        cash["name"]!.GetValue<string>().ShouldBe("Efectivo");
-        cash["kind"]!.GetValue<string>().ShouldBe("CASH");
-        cash["opens_drawer"]!.GetValue<bool>().ShouldBeTrue();
-        cash["requires_reference"]!.GetValue<bool>().ShouldBeFalse();
-        cash["id"]!.GetValue<Guid>().ShouldBe(PaymentMethodIds.Cash);
+        Assert.Equal("Efectivo", cash["name"]!.GetValue<string>());
+        Assert.Equal("CASH", cash["kind"]!.GetValue<string>());
+        Assert.True(cash["opens_drawer"]!.GetValue<bool>());
+        Assert.False(cash["requires_reference"]!.GetValue<bool>());
+        Assert.Equal(PaymentMethodIds.Cash, cash["id"]!.GetValue<Guid>());
         var card = list[1]!;
-        card["name"]!.GetValue<string>().ShouldBe("Tarjeta datáfono");
-        card["kind"]!.GetValue<string>().ShouldBe("CARD");
-        card["requires_reference"]!.GetValue<bool>().ShouldBeTrue();
-        card["plugin_provider"].ShouldBeNull();
-        card["branch_ids"].ShouldBeNull();
-        list[2]!["kind"]!.GetValue<string>().ShouldBe("TRANSFER");
-        list[2]!["requires_reference"]!.GetValue<bool>().ShouldBeTrue();
+        Assert.Equal("Tarjeta datáfono", card["name"]!.GetValue<string>());
+        Assert.Equal("CARD", card["kind"]!.GetValue<string>());
+        Assert.True(card["requires_reference"]!.GetValue<bool>());
+        Assert.Null(card["plugin_provider"]);
+        Assert.Null(card["branch_ids"]);
+        Assert.Equal("TRANSFER", list[2]!["kind"]!.GetValue<string>());
+        Assert.True(list[2]!["requires_reference"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -38,9 +34,9 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
     {
         await CompleteSetupAsync();
 
-        (await GetAsync(Client, "/api/v1/payment-methods?active=true")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(Client, "/api/v1/payment-methods?active=true")).StatusCode);
         var nobody = CreateAuthenticatedClient("sales.create");
-        (await GetAsync(nobody, "/api/v1/payment-methods?active=true")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(nobody, "/api/v1/payment-methods?active=true")).StatusCode);
     }
 
     [Fact]
@@ -50,27 +46,27 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
 
         var created = await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "Wallet", name = "Billetera digital", kind = "OTHER", requires_reference = true, sort_order = 10, plugin_provider = "acme-pay" });
 
-        created["code"]!.GetValue<string>().ShouldBe("wallet");
-        created["status"]!.GetValue<string>().ShouldBe("ACTIVE");
-        created["plugin_provider"]!.GetValue<string>().ShouldBe("acme-pay");
+        Assert.Equal("wallet", created["code"]!.GetValue<string>());
+        Assert.Equal("ACTIVE", created["status"]!.GetValue<string>());
+        Assert.Equal("acme-pay", created["plugin_provider"]!.GetValue<string>());
         var id = IdOf(created);
 
         var patched = await PatchAsync(admin, $"/api/v1/payment-methods/{id}", new { name = "Billetera", sort_order = 5 }, "\"1\"");
-        patched.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
         var body = await ReadAsync(patched);
-        body["name"]!.GetValue<string>().ShouldBe("Billetera");
-        body["version"]!.GetValue<int>().ShouldBe(2);
+        Assert.Equal("Billetera", body["name"]!.GetValue<string>());
+        Assert.Equal(2, body["version"]!.GetValue<int>());
 
-        (await PatchAsync(admin, $"/api/v1/payment-methods/{id}", new { status = "INACTIVE" }, "\"1\"")).StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
-        (await PatchAsync(admin, $"/api/v1/payment-methods/{id}", new { status = "INACTIVE" }, "\"2\"")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await PatchAsync(admin, $"/api/v1/payment-methods/{id}", new { status = "INACTIVE" }, "\"1\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(admin, $"/api/v1/payment-methods/{id}", new { status = "INACTIVE" }, "\"2\"")).StatusCode);
 
         var cashier = await CreateCashierClientAsync();
         var active = (await GetOkAsync(cashier.Client, "/api/v1/payment-methods?active=true"))["data"]!.AsArray();
-        active.Select(m => m!["code"]!.GetValue<string>()).ShouldNotContain("wallet");
-        (await GetOkAsync(admin, "/api/v1/payment-methods"))["data"]!.AsArray().Count.ShouldBe(4);
-        (await GetOkAsync(admin, "/api/v1/payment-methods?active=false"))["data"]!.AsArray().Count.ShouldBe(1);
-        (await AuditCountAsync("cash.payment_method.created")).ShouldBe(1);
-        (await AuditCountAsync("cash.payment_method.updated")).ShouldBe(2);
+        Assert.DoesNotContain("wallet", active.Select(node => node!["code"]!.GetValue<string>()));
+        Assert.Equal(4, (await GetOkAsync(admin, "/api/v1/payment-methods"))["data"]!.AsArray().Count);
+        Assert.Single((await GetOkAsync(admin, "/api/v1/payment-methods?active=false"))["data"]!.AsArray());
+        Assert.Equal(1, (await AuditCountAsync("cash.payment_method.created")));
+        Assert.Equal(2, (await AuditCountAsync("cash.payment_method.updated")));
     }
 
     [Fact]
@@ -79,11 +75,11 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
         var admin = await CreateAdminClientAsync();
         var id = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Bono", kind = "VOUCHER" }));
 
-        (await SendAsync(admin, HttpMethod.Patch, $"/api/v1/payment-methods/{id}", new { name = "x" })).StatusCode.ShouldBe((HttpStatusCode)428);
-        (await FailureAsync(await PostAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Otro", kind = "OTHER" }))).ShouldBe((HttpStatusCode.Conflict, "CODE_TAKEN"));
-        (await FailureAsync(await PostAsync(admin, "/api/v1/payment-methods", new { code = "CASH", name = "Otro", kind = "OTHER" }))).Code.ShouldBe("CODE_TAKEN");
-        (await PostAsync(admin, "/api/v1/payment-methods", new { code = "no good", name = "Otro", kind = "OTHER" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await PostAsync(admin, "/api/v1/payment-methods", new { code = "ok-code", name = "", kind = "OTHER" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal((HttpStatusCode)428, (await SendAsync(admin, HttpMethod.Patch, $"/api/v1/payment-methods/{id}", new { name = "x" })).StatusCode);
+        Assert.Equal((HttpStatusCode.Conflict, "CODE_TAKEN"), (await FailureAsync(await PostAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Otro", kind = "OTHER" }))));
+        Assert.Equal("CODE_TAKEN", (await FailureAsync(await PostAsync(admin, "/api/v1/payment-methods", new { code = "CASH", name = "Otro", kind = "OTHER" }))).Code);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(admin, "/api/v1/payment-methods", new { code = "no good", name = "Otro", kind = "OTHER" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(admin, "/api/v1/payment-methods", new { code = "ok-code", name = "", kind = "OTHER" })).StatusCode);
     }
 
     [Fact]
@@ -94,12 +90,12 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
         var other = Guid.CreateVersion7();
         var id = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "local", name = "Local", kind = "OTHER", branch_ids = new[] { other } }));
 
-        (await GetOkAsync(admin, $"/api/v1/payment-methods?active=true&branch_id={setup.BranchId}"))["data"]!.AsArray().Select(m => m!["code"]!.GetValue<string>()).ShouldNotContain("local");
-        (await GetOkAsync(admin, $"/api/v1/payment-methods?active=true&branch_id={other}"))["data"]!.AsArray().Select(m => m!["code"]!.GetValue<string>()).ShouldContain("local");
+        Assert.DoesNotContain("local", (await GetOkAsync(admin, $"/api/v1/payment-methods?active=true&branch_id={setup.BranchId}"))["data"]!.AsArray().Select(node => node!["code"]!.GetValue<string>()));
+        Assert.Contains("local", (await GetOkAsync(admin, $"/api/v1/payment-methods?active=true&branch_id={other}"))["data"]!.AsArray().Select(node => node!["code"]!.GetValue<string>()));
 
         var cleared = await PatchAsync(admin, $"/api/v1/payment-methods/{id}", new { branch_ids = (Guid[]?)null }, "\"1\"");
-        (await ReadAsync(cleared))["branch_ids"].ShouldBeNull();
-        (await GetOkAsync(admin, $"/api/v1/payment-methods?active=true&branch_id={setup.BranchId}"))["data"]!.AsArray().Select(m => m!["code"]!.GetValue<string>()).ShouldContain("local");
+        Assert.Null((await ReadAsync(cleared))["branch_ids"]);
+        Assert.Contains("local", (await GetOkAsync(admin, $"/api/v1/payment-methods?active=true&branch_id={setup.BranchId}"))["data"]!.AsArray().Select(node => node!["code"]!.GetValue<string>()));
     }
 
     [Fact]
@@ -109,10 +105,10 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
         var admin = await CreateAdminClientAsync();
         var id = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Bono", kind = "VOUCHER" }));
 
-        (await PostAsync(cashier.Client, "/api/v1/payment-methods", new { code = "x1", name = "X", kind = "OTHER" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await PatchAsync(cashier.Client, $"/api/v1/payment-methods/{id}", new { name = "x" }, "\"1\"")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await cashier.Client.DeleteAsync($"/api/v1/payment-methods/{id}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await GetAsync(cashier.Client, $"/api/v1/payment-methods/{id}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(cashier.Client, "/api/v1/payment-methods", new { code = "x1", name = "X", kind = "OTHER" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PatchAsync(cashier.Client, $"/api/v1/payment-methods/{id}", new { name = "x" }, "\"1\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cashier.Client.DeleteAsync($"/api/v1/payment-methods/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(cashier.Client, $"/api/v1/payment-methods/{id}")).StatusCode);
     }
 
     [Fact]
@@ -124,10 +120,10 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
         var session = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
         await SellByCardAsync(session, 5000m);
 
-        (await admin.DeleteAsync($"/api/v1/payment-methods/{unused}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        (await GetAsync(admin, $"/api/v1/payment-methods/{unused}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await FailureAsync(await admin.DeleteAsync($"/api/v1/payment-methods/{PaymentMethodIds.Card}"))).ShouldBe((HttpStatusCode.Conflict, "INVALID_STATE"));
-        (await admin.DeleteAsync($"/api/v1/payment-methods/{Guid.CreateVersion7()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/payment-methods/{unused}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(admin, $"/api/v1/payment-methods/{unused}")).StatusCode);
+        Assert.Equal((HttpStatusCode.Conflict, "INVALID_STATE"), (await FailureAsync(await admin.DeleteAsync($"/api/v1/payment-methods/{PaymentMethodIds.Card}"))));
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.DeleteAsync($"/api/v1/payment-methods/{Guid.CreateVersion7()}")).StatusCode);
     }
 
     [Fact]
@@ -135,12 +131,12 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
     {
         var admin = await CreateAdminClientAsync();
 
-        (await FailureAsync(await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Cash}", new { status = "INACTIVE" }, "\"1\""))).Code.ShouldBe("INVALID_STATE");
-        (await FailureAsync(await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Cash}", new { kind = "OTHER" }, "\"1\""))).Code.ShouldBe("INVALID_STATE");
-        (await FailureAsync(await admin.DeleteAsync($"/api/v1/payment-methods/{PaymentMethodIds.Cash}"))).Code.ShouldBe("INVALID_STATE");
+        Assert.Equal("INVALID_STATE", (await FailureAsync(await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Cash}", new { status = "INACTIVE" }, "\"1\""))).Code);
+        Assert.Equal("INVALID_STATE", (await FailureAsync(await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Cash}", new { kind = "OTHER" }, "\"1\""))).Code);
+        Assert.Equal("INVALID_STATE", (await FailureAsync(await admin.DeleteAsync($"/api/v1/payment-methods/{PaymentMethodIds.Cash}"))).Code);
 
         await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "cash-eur", name = "Efectivo EUR", kind = "CASH" });
-        (await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Cash}", new { status = "INACTIVE" }, "\"1\"")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Cash}", new { status = "INACTIVE" }, "\"1\"")).StatusCode);
     }
 
     [Fact]
@@ -148,7 +144,7 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
     {
         var admin = await CreateAdminClientAsync();
         await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "retired", name = "Retirado", kind = "OTHER", status = "INACTIVE" });
-        var retired = (await GetOkAsync(admin, "/api/v1/payment-methods"))["data"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "retired")!;
+        var retired = (await GetOkAsync(admin, "/api/v1/payment-methods"))["data"]!.AsArray().Single(node => node!["code"]!.GetValue<string>() == "retired")!;
         await PatchAsync(admin, $"/api/v1/payment-methods/{IdOf(retired)}", new { status = "INACTIVE" }, "\"1\"");
         var setup = await CompleteSetupAsync();
 
@@ -162,13 +158,13 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
                 await methods.GetByCodesAsync(["retired"]));
         });
 
-        catalog.Item1.Single().Kind.ShouldBe(PaymentMethodKind.Cash);
-        catalog.Item1.Single().OpensDrawer.ShouldBeTrue();
-        catalog.Item2.Select(m => m.Code).ShouldBe(["card", "transfer"], ignoreOrder: true);
-        catalog.Item2.Single(m => m.Code == "card").RequiresReference.ShouldBeTrue();
-        catalog.Item3.Select(m => m.Code).ShouldBe(["cash", "card", "transfer"]);
-        catalog.Item4.Single().IsActive.ShouldBeFalse();
-        catalog.Item4.Single().IsAvailableIn(setup.BranchId).ShouldBeFalse();
+        Assert.Equal(PaymentMethodKind.Cash, catalog.Item1.Single().Kind);
+        Assert.True(catalog.Item1.Single().OpensDrawer);
+        Assert.Equivalent(new[] { "card", "transfer" }, catalog.Item2.Select(paymentMethod => paymentMethod.Code));
+        Assert.True(catalog.Item2.Single(paymentMethod => paymentMethod.Code == "card").RequiresReference);
+        Assert.Equal(new[] { "cash", "card", "transfer" }, catalog.Item3.Select(paymentMethod => paymentMethod.Code));
+        Assert.False(catalog.Item4.Single().IsActive);
+        Assert.False(catalog.Item4.Single().IsAvailableIn(setup.BranchId));
     }
 
     // ----- register settings --------------------------------------------------------------------------------------------------
@@ -181,22 +177,22 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
         var url = $"/api/v1/registers/{setup.RegisterId}/cash-settings";
 
         var defaults = await GetOkAsync(admin, url);
-        defaults["allow_shared_session"]!.GetValue<bool>().ShouldBeFalse();
-        defaults["blind_close"]!.GetValue<bool>().ShouldBeTrue();
-        Dec(defaults["opening_difference_threshold"]).ShouldBe(0m);
-        Dec(defaults["closing_tolerance"]).ShouldBe(2000m);
-        Dec(defaults["withdrawal_approval_threshold"]).ShouldBe(500000m);
+        Assert.False(defaults["allow_shared_session"]!.GetValue<bool>());
+        Assert.True(defaults["blind_close"]!.GetValue<bool>());
+        Assert.Equal(0m, Dec(defaults["opening_difference_threshold"]));
+        Assert.Equal(2000m, Dec(defaults["closing_tolerance"]));
+        Assert.Equal(500000m, Dec(defaults["withdrawal_approval_threshold"]));
 
         var saved = await OkAsync(await PutAsync(admin, url, new { allow_shared_session = true, blind_close = false, opening_difference_threshold = "1000.0000", closing_tolerance = "5000.0000", withdrawal_approval_threshold = 250000 }, null));
-        saved["allow_shared_session"]!.GetValue<bool>().ShouldBeTrue();
-        saved["blind_close"]!.GetValue<bool>().ShouldBeFalse();
-        Dec(saved["closing_tolerance"]).ShouldBe(5000m);
-        Dec(saved["withdrawal_approval_threshold"]).ShouldBe(250000m);
+        Assert.True(saved["allow_shared_session"]!.GetValue<bool>());
+        Assert.False(saved["blind_close"]!.GetValue<bool>());
+        Assert.Equal(5000m, Dec(saved["closing_tolerance"]));
+        Assert.Equal(250000m, Dec(saved["withdrawal_approval_threshold"]));
 
         var disabled = await OkAsync(await PutAsync(admin, url, new { withdrawal_approval_threshold = (decimal?)null }, null));
-        disabled["withdrawal_approval_threshold"].ShouldBeNull();
-        disabled["allow_shared_session"]!.GetValue<bool>().ShouldBeFalse("a PUT replaces every field: absent ones take their default");
-        (await AuditCountAsync("cash.register_settings.updated")).ShouldBe(2);
+        Assert.Null(disabled["withdrawal_approval_threshold"]);
+        Assert.False(disabled["allow_shared_session"]!.GetValue<bool>(), "a PUT replaces every field: absent ones take their default");
+        Assert.Equal(2, (await AuditCountAsync("cash.register_settings.updated")));
     }
 
     [Fact]
@@ -207,10 +203,10 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
         var cashier = await CreateCashierClientAsync();
         var url = $"/api/v1/registers/{setup.RegisterId}/cash-settings";
 
-        (await PutAsync(admin, url, new { closing_tolerance = "-1.0000" }, null)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await PutAsync(admin, $"/api/v1/registers/{Guid.CreateVersion7()}/cash-settings", new { }, null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await GetAsync(admin, $"/api/v1/registers/{Guid.CreateVersion7()}/cash-settings")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await PutAsync(cashier.Client, url, new { blind_close = false }, null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await GetAsync(cashier.Client, url)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(admin, url, new { closing_tolerance = "-1.0000" }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await PutAsync(admin, $"/api/v1/registers/{Guid.CreateVersion7()}/cash-settings", new { }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(admin, $"/api/v1/registers/{Guid.CreateVersion7()}/cash-settings")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PutAsync(cashier.Client, url, new { blind_close = false }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(cashier.Client, url)).StatusCode);
     }
 }

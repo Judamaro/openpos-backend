@@ -1,17 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Security.Claims;
-using System.Text.Encodings.Web;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Identity.Infrastructure.Services;
 
@@ -20,6 +7,12 @@ namespace OpenPos.Modules.Identity.Infrastructure.Services;
 /// is the key's service account; its permissions come from that user's roles like any other actor (optionally narrowed by the key's scopes).
 /// A bad key leaves API_KEY_INVALID / API_KEY_REVOKED for the authorization middleware to render as 401.
 /// </summary>
+/// <param name="options">The options monitor of the scheme.</param>
+/// <param name="logger">The logger factory.</param>
+/// <param name="encoder">The URL encoder.</param>
+/// <param name="session">The database session.</param>
+/// <param name="hasher">Verifies the secret of the key.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class ApiKeyAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
@@ -30,6 +23,7 @@ internal sealed class ApiKeyAuthenticationHandler(
 {
     private static readonly TimeSpan LastUsedGranularity = TimeSpan.FromMinutes(1);
 
+    /// <inheritdoc />
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var header = Request.Headers.Authorization.ToString();
@@ -41,7 +35,7 @@ internal sealed class ApiKeyAuthenticationHandler(
         var parsed = ApiKey.TryParse(header["Bearer ".Length..].Trim());
         if (parsed is null)
         {
-            return Fail(ErrorCodes.ApiKeyInvalid);
+            return Fail(ApiKeyErrors.Invalid());
         }
 
         var row = await session.QuerySingleOrDefaultAsync<KeyRow>(
@@ -55,18 +49,18 @@ internal sealed class ApiKeyAuthenticationHandler(
 
         if (row is null || !hasher.Verify(parsed.Value.Secret, row.SecretHash))
         {
-            return Fail(ErrorCodes.ApiKeyInvalid);
+            return Fail(ApiKeyErrors.Invalid());
         }
 
         var now = clock.UtcNow;
         if (row.RevokedAt is not null)
         {
-            return Fail(ErrorCodes.ApiKeyRevoked);
+            return Fail(ApiKeyErrors.Revoked());
         }
 
         if ((row.ExpiresAt is { } expires && new DateTimeOffset(DateTime.SpecifyKind(expires, DateTimeKind.Utc)) <= now) || row.UserStatus == "DISABLED")
         {
-            return Fail(ErrorCodes.ApiKeyInvalid);
+            return Fail(ApiKeyErrors.Invalid());
         }
 
         if (row.LastUsedAt is not { } last || now - new DateTimeOffset(DateTime.SpecifyKind(last, DateTimeKind.Utc)) > LastUsedGranularity)
@@ -89,10 +83,10 @@ internal sealed class ApiKeyAuthenticationHandler(
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
     }
 
-    private AuthenticateResult Fail(string code)
+    private AuthenticateResult Fail(Error error)
     {
-        Context.Items[AuthFailure.ItemKey] = Error.From(code);
-        return AuthenticateResult.Fail(code);
+        Context.Items[AuthFailure.ItemKey] = error;
+        return AuthenticateResult.Fail(error.Code);
     }
 
     private sealed class KeyRow

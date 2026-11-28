@@ -1,16 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Application.Services;
-using OpenPos.Modules.Cash.Contracts.Events;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Cash.Application.Movements;
 
@@ -34,15 +22,19 @@ public sealed record RecordCashMovementCommand(
 [Audited(PermissionCodes.CashMovementApprove)]
 public sealed record ReverseCashMovementCommand(Guid MovementId, string? Note, string? IdempotencyKey) : ICommand<CashMovementDto>, IIdempotentCommand;
 
+/// <summary>GET /cash-sessions/{id}/movements: the movements of a session.</summary>
+/// <param name="SessionId">Cash session identifier.</param>
 public sealed record ListCashMovementsQuery(Guid SessionId) : IQuery<IReadOnlyList<CashMovementDto>>;
 
-public sealed class RecordCashMovementCommandValidator : AbstractValidator<RecordCashMovementCommand>
+/// <summary>Input rules of <see cref="RecordCashMovementCommand"/>.</summary>
+internal sealed class RecordCashMovementCommandValidator : AbstractValidator<RecordCashMovementCommand>
 {
+    /// <summary>Initializes the validation rules.</summary>
     public RecordCashMovementCommandValidator()
     {
-        RuleFor(x => x.Amount).GreaterThan(0m);
-        RuleFor(x => x.Note).MaximumLength(500);
-        RuleFor(x => x.ReferenceType).MaximumLength(40);
+        RuleFor(command => command.Amount).GreaterThan(0m);
+        RuleFor(command => command.Note).MaximumLength(500);
+        RuleFor(command => command.ReferenceType).MaximumLength(40);
     }
 }
 
@@ -237,6 +229,6 @@ internal sealed class MovementHandlers(
             cancellationToken);
 
         var dtos = await queries.ListMovementsAsync(session.Id, cancellationToken);
-        return dtos.First(d => d.Id == movement.Id);
+        return dtos.First(dto => dto.Id == movement.Id);
     }
 }

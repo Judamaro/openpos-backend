@@ -1,41 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Customers.Domain;
-
-public enum CustomerType
-{
-    Person,
-    Company,
-}
-
-public enum CustomerStatus
-{
-    Active,
-    Anonymized,
-}
-
-/// <summary>
-/// The fields of a PATCH. Values are already normalized by the caller (phone in E.164, e-mail in lower case, validated document);
-/// <c>null</c> or an unset <see cref="Patchable{T}"/> leaves the field alone, and a set empty value clears it.
-/// </summary>
-public sealed record CustomerPatch(
-    string? FullName = null,
-    CustomerType? Type = null,
-    Patchable<string?> DocumentType = default,
-    Patchable<string?> DocumentNumber = default,
-    Patchable<string?> PhoneE164 = default,
-    Patchable<string?> Email = default,
-    Patchable<string?> Address = default,
-    Patchable<string?> City = default,
-    Patchable<string?> TaxRegime = default,
-    bool? MarketingOptIn = null,
-    Patchable<string?> PrivacyPolicyVersion = default,
-    Patchable<string?> Notes = default,
-    Patchable<string?> FiscalDataJson = default);
 
 /// <summary>
 /// A customer (CLI-01). Personal data is the minimum needed (Ley 1581 de 2012): only the name is mandatory. The system customer
@@ -43,18 +8,24 @@ public sealed record CustomerPatch(
 /// </summary>
 public sealed class Customer : AggregateRoot<Guid>
 {
+    /// <summary>The name an anonymized customer shows.</summary>
     public const string AnonymizedName = "Cliente anonimizado";
 
+    /// <summary>Required by Entity Framework Core.</summary>
     private Customer()
     {
     }
 
+    /// <summary>Gets whether the customer is a person or a company.</summary>
     public CustomerType Type { get; private set; }
 
+    /// <summary>Gets the full name, the only mandatory personal datum.</summary>
     public string FullName { get; private set; } = string.Empty;
 
+    /// <summary>Gets the identity document type (e.g. CC, NIT), or <c>null</c> when there is no document.</summary>
     public string? DocumentType { get; private set; }
 
+    /// <summary>Gets the normalized identity document number, or <c>null</c> when there is no document.</summary>
     public string? DocumentNumber { get; private set; }
 
     /// <summary>Phone in E.164 (<c>+573001234567</c>).</summary>
@@ -63,25 +34,34 @@ public sealed class Customer : AggregateRoot<Guid>
     /// <summary>Always lower case.</summary>
     public string? Email { get; private set; }
 
+    /// <summary>Gets the postal address.</summary>
     public string? Address { get; private set; }
 
+    /// <summary>Gets the city.</summary>
     public string? City { get; private set; }
 
+    /// <summary>Gets the tax regime the customer belongs to.</summary>
     public string? TaxRegime { get; private set; }
 
+    /// <summary>Gets whether the customer consented to marketing communications.</summary>
     public bool MarketingOptIn { get; private set; }
 
+    /// <summary>Gets the version of the privacy policy the customer accepted.</summary>
     public string? PrivacyPolicyVersion { get; private set; }
 
     /// <summary>When the consent (marketing opt-in or acceptance of the privacy policy) was given.</summary>
     public DateTimeOffset? ConsentAt { get; private set; }
 
+    /// <summary>Gets the free-form notes about the customer.</summary>
     public string? Notes { get; private set; }
 
+    /// <summary>Gets whether this is the system customer "Consumidor final", which cannot be changed.</summary>
     public bool IsSystem { get; private set; }
 
+    /// <summary>Gets the lifecycle status.</summary>
     public CustomerStatus Status { get; private set; }
 
+    /// <summary>Gets when the personal data was erased, or <c>null</c> for an active customer.</summary>
     public DateTimeOffset? AnonymizedAt { get; private set; }
 
     /// <summary>Free-form fiscal data (a JSON object) for fiscal plugins, e.g. the responsibilities of an electronic invoice.</summary>
@@ -90,12 +70,33 @@ public sealed class Customer : AggregateRoot<Guid>
     /// <summary>Lower-case, accent-free text the search runs over.</summary>
     public string SearchText { get; private set; } = string.Empty;
 
+    /// <summary>Gets whether the personal data was erased.</summary>
     public bool IsAnonymized => Status == CustomerStatus.Anonymized;
 
     /// <summary>The system customer as the Customers migration seeds it. Only tests need it in memory.</summary>
+    /// <param name="id">The id of the customer.</param>
+    /// <param name="name">The display name.</param>
+    /// <returns>The system customer.</returns>
     internal static Customer CreateSystemCustomer(Guid id, string name) =>
         new() { Id = id, Type = CustomerType.Person, FullName = name, IsSystem = true, Status = CustomerStatus.Active, SearchText = CustomerSearchText.Build(name, null, null, null) };
 
+    /// <summary>Creates a customer; only the name is mandatory (CLI-01 RN-1).</summary>
+    /// <param name="id">The requested id, or <c>null</c> to generate one.</param>
+    /// <param name="now">The current instant (consent moment).</param>
+    /// <param name="type">Whether the customer is a person or a company.</param>
+    /// <param name="fullName">The full name.</param>
+    /// <param name="documentType">The identity document type.</param>
+    /// <param name="documentNumber">The normalized identity document number.</param>
+    /// <param name="phoneE164">The phone in E.164 format.</param>
+    /// <param name="email">The e-mail address in lower case.</param>
+    /// <param name="address">The postal address.</param>
+    /// <param name="city">The city.</param>
+    /// <param name="taxRegime">The tax regime.</param>
+    /// <param name="marketingOptIn">Whether the customer consented to marketing.</param>
+    /// <param name="privacyPolicyVersion">The accepted privacy policy version.</param>
+    /// <param name="notes">Free-form notes.</param>
+    /// <param name="fiscalDataJson">Free-form fiscal data (a JSON object).</param>
+    /// <returns>The customer, or a validation error.</returns>
     public static Result<Customer> Create(
         Guid? id,
         DateTimeOffset now,
@@ -131,35 +132,40 @@ public sealed class Customer : AggregateRoot<Guid>
 
         if (string.IsNullOrWhiteSpace(fullName))
         {
-            return Error.Validation("full_name", "is required", "required");
+            return CustomerErrors.FullNameRequired();
         }
 
-        var applied = customer.Apply(patch, now);
+        Result<IReadOnlyList<string>> applied = customer.Apply(patch, now);
         return applied.IsFailure ? applied.Error : customer;
     }
 
     /// <summary>Applies the patch and returns the names of the fields that changed.</summary>
+    /// <param name="patch">The fields to change.</param>
+    /// <param name="now">The current instant (consent moment).</param>
+    /// <returns>The wire names of the changed fields, or an error.</returns>
     public Result<IReadOnlyList<string>> Update(CustomerPatch patch, DateTimeOffset now)
     {
         if (IsSystem)
         {
-            return Error.From(ErrorCodes.SystemCustomerImmutable, detail: "The system customer cannot be changed");
+            return CustomerErrors.SystemCustomerImmutable();
         }
 
         if (IsAnonymized)
         {
-            return Error.From(ErrorCodes.InvalidState, detail: "An anonymized customer cannot be changed");
+            return CustomerErrors.AnonymizedCustomerImmutable();
         }
 
         return Apply(patch, now);
     }
 
     /// <summary>Erases the personal data (CLI-01 RN-6). The id stays so that the sales keep their link.</summary>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or SYSTEM_CUSTOMER_IMMUTABLE for the system customer.</returns>
     public Result Anonymize(DateTimeOffset now)
     {
         if (IsSystem)
         {
-            return Error.From(ErrorCodes.SystemCustomerImmutable, detail: "The system customer cannot be anonymized");
+            return CustomerErrors.SystemCustomerNotAnonymizable();
         }
 
         FullName = AnonymizedName;
@@ -184,14 +190,14 @@ public sealed class Customer : AggregateRoot<Guid>
 
     private Result<IReadOnlyList<string>> Apply(CustomerPatch patch, DateTimeOffset now)
     {
-        var changed = new List<string>();
+        List<string> changed = [];
 
         if (patch.FullName is not null)
         {
             var name = patch.FullName.Trim();
             if (name.Length is 0 or > 200)
             {
-                return Error.Validation("full_name", "is required (200 characters at most)", "required");
+                return CustomerErrors.FullNameInvalid();
             }
 
             if (name != FullName)
@@ -211,12 +217,12 @@ public sealed class Customer : AggregateRoot<Guid>
         var documentNumber = Pick(patch.DocumentNumber, DocumentNumber);
         if ((documentType is null) != (documentNumber is null))
         {
-            return Error.Validation("document_number", "document_type and document_number go together", "invalid");
+            return CustomerErrors.DocumentPairIncomplete();
         }
 
         if (documentType is { Length: > 10 } || documentNumber is { Length: > 30 })
         {
-            return Error.Validation("document_number", "is too long", "too_long");
+            return CustomerErrors.DocumentTooLong();
         }
 
         var address = Pick(patch.Address, Address);
@@ -228,7 +234,7 @@ public sealed class Customer : AggregateRoot<Guid>
         {
             if (value is not null && value.Length > max)
             {
-                return Error.Validation(field, $"must not exceed {max} characters", "too_long");
+                return CustomerErrors.FieldTooLong(field, max);
             }
         }
 
@@ -254,7 +260,7 @@ public sealed class Customer : AggregateRoot<Guid>
         ApplyConsent(patch, now, changed);
         if (MarketingOptIn && string.IsNullOrEmpty(PrivacyPolicyVersion))
         {
-            return Error.Validation("privacy_policy_version", "is required to record the consent", "required");
+            return CustomerErrors.PrivacyPolicyVersionRequired();
         }
 
         SearchText = CustomerSearchText.Build(FullName, DocumentNumber, PhoneE164, Email);

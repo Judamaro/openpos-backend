@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.OpenApi;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.OpenApi;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Web.OpenApi;
 
+/// <summary>OpenAPI document configuration of the API (API-01).</summary>
 public static class OpenApiSetup
 {
+    /// <summary>Name of the OpenAPI document.</summary>
     public const string DocumentName = "v1";
+
+    /// <summary>Route that serves the OpenAPI document.</summary>
     public const string DocumentPath = "/api/v1/openapi.json";
 
     /// <summary>OpenAPI 3.1 document with <c>x-permission</c>, idempotency/If-Match headers and the Problem Details default response (API-01).</summary>
+    /// <param name="services">The service collection to register into.</param>
+    /// <returns>The same <paramref name="services"/> for chaining.</returns>
     public static IServiceCollection AddOpenPosOpenApi(this IServiceCollection services) =>
         services.AddOpenApi(DocumentName, options =>
         {

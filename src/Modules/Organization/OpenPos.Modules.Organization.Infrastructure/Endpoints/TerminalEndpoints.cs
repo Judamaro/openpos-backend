@@ -1,21 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Organization.Application.Terminals;
-using OpenPos.SharedKernel;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Organization.Infrastructure.Endpoints;
 
-public sealed record PairTerminalRequest(string Code, string Name, string? Platform);
-
-public sealed record HeartbeatRequest(string? AppVersion);
-
+/// <summary>Minimal API routes of branches, registers and terminals.</summary>
 internal static class TerminalEndpoints
 {
+    /// <summary>Header that carries the device token of a terminal.</summary>
     public const string DeviceTokenHeader = "X-Device-Token";
 
+    /// <summary>Maps the branch, register and terminal routes.</summary>
+    /// <param name="endpoints">The route builder.</param>
     public static void MapTerminalEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/branches", async (IDispatcher dispatcher, CancellationToken ct) =>

@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Catalog.Application.Pos;
-using OpenPos.SharedKernel;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Endpoints;
 

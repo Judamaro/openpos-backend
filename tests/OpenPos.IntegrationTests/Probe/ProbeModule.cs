@@ -1,20 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
-using OpenPos.Web.Http;
-using OpenPos.SharedKernel.Json;
-using OpenPos.Web.Json;
-using OpenPos.Web.Modules;
-using OpenPos.Web.Security;
 
 namespace OpenPos.IntegrationTests.Probe;
 

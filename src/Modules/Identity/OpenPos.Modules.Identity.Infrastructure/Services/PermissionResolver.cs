@@ -1,36 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Security.Claims;
-using System.Text.Json;
-using Microsoft.Extensions.Caching.Memory;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Identity.Infrastructure.Services;
-
-/// <summary>Process-wide cache of effective permissions keyed by (user, branch, perm_version): a bump of the version is the invalidation.</summary>
-internal sealed class PermissionCache : IDisposable
-{
-    private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 10_000 });
-
-    public bool TryGet(string key, out EffectivePermissions? value) => _cache.TryGetValue(key, out value);
-
-    public void Set(string key, EffectivePermissions value) =>
-        _cache.Set(key, value, new MemoryCacheEntryOptions { Size = 1, SlidingExpiration = TimeSpan.FromMinutes(15) });
-
-    public void Dispose() => _cache.Dispose();
-}
 
 /// <summary>
 /// Effective permissions of a user in a branch, loaded from the database (never from the token): the union of the permissions of the
 /// roles assigned for that branch or for all branches. Role limits combine as the maximum; any role without a limit makes it unlimited.
 /// It is also the web layer's actor resolver: checks token freshness (<c>perm_version</c>), revoked sessions and disabled users.
 /// </summary>
+/// <param name="session">The database session.</param>
+/// <param name="cache">The cache of resolved permissions.</param>
 internal sealed class PermissionResolver(IDbSession session, PermissionCache cache) : IPermissionResolver, IActorAuthorizationResolver
 {
+    /// <inheritdoc />
     public async Task<EffectivePermissions> ResolveAsync(Guid userId, Guid? branchId, int permVersion, CancellationToken cancellationToken)
     {
         var key = $"{userId:N}:{branchId?.ToString("N") ?? "-"}:{permVersion}";
@@ -62,6 +43,7 @@ internal sealed class PermissionResolver(IDbSession session, PermissionCache cac
         return resolved;
     }
 
+    /// <inheritdoc />
     public async Task<ActorResolution> ResolveAsync(ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(principal.FindFirstValue(OpenPosClaims.Subject), out var userId))
@@ -118,8 +100,8 @@ internal sealed class PermissionResolver(IDbSession session, PermissionCache cac
         }
 
         return new RoleLimits(
-            limits.Any(l => l.MaxDiscountPercent is null) ? null : limits.Max(l => l.MaxDiscountPercent),
-            limits.Any(l => l.MaxVoidAmount is null) ? null : limits.Max(l => l.MaxVoidAmount));
+            limits.Any(limit => limit.MaxDiscountPercent is null) ? null : limits.Max(limit => limit.MaxDiscountPercent),
+            limits.Any(limit => limit.MaxVoidAmount is null) ? null : limits.Max(limit => limit.MaxVoidAmount));
     }
 
     private sealed class UserRow
@@ -136,12 +118,4 @@ internal sealed class PermissionResolver(IDbSession session, PermissionCache cac
 
         public bool SessionRevoked { get; set; }
     }
-}
-
-/// <summary>Claims added by the API key authentication handler.</summary>
-internal static class ApiKeyClaims
-{
-    public const string ApiKeyId = "api_key_id";
-
-    public const string Scopes = "api_key_scopes";
 }

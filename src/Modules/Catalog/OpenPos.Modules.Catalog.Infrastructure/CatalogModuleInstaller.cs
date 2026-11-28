@@ -1,28 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using OpenPos.Application.Abstractions.Errors;
-using OpenPos.Infrastructure;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Application.Pos;
-using OpenPos.Modules.Catalog.Application.Taxes;
-using OpenPos.Modules.Catalog.Contracts;
-using OpenPos.Modules.Catalog.Infrastructure.Endpoints;
-using OpenPos.Modules.Catalog.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Infrastructure.Persistence.Repositories;
-using OpenPos.Modules.Catalog.Infrastructure.Queries;
-using OpenPos.Modules.Catalog.Infrastructure.Services;
-using OpenPos.Modules.Inventory.Contracts;
-using OpenPos.Web.Modules;
 
 namespace OpenPos.Modules.Catalog.Infrastructure;
 
 /// <summary>Installer of the Catalog module (schema <c>catalog</c>): taxes, categories, products and variants, CSV import/export and POS search.</summary>
 public sealed class CatalogModuleInstaller : IModuleInstaller
 {
+    /// <inheritdoc />
     public string Name => "Catalog";
 
+    /// <inheritdoc />
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddModuleDbContext<CatalogDbContext>(CatalogDbContext.SchemaName);
@@ -62,9 +48,11 @@ public sealed class CatalogModuleInstaller : IModuleInstaller
         services.AddSingleton<IExceptionMapper, CatalogUniqueViolationMapper>();
     }
 
+    /// <inheritdoc />
     public void RegisterMigrators(IServiceCollection services) =>
         services.AddModuleMigrator<CatalogDbContext>("Catalog", 110, CatalogDbContext.SchemaName);
 
+    /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         endpoints.MapTaxEndpoints();

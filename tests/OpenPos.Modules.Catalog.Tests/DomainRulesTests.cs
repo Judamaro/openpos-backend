@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Catalog.Tests;
 
@@ -13,16 +10,16 @@ public sealed class SkuAndPrefixTests
     [InlineData("Ñandú", "NAN")]
     [InlineData("123", "CAT")]
     [InlineData("", "CAT")]
-    public void Prefix_comes_from_the_first_letters_of_the_name(string name, string expected) => CodePrefix.FromName(name).ShouldBe(expected);
+    public void Prefix_comes_from_the_first_letters_of_the_name(string name, string expected) => Assert.Equal(expected, CodePrefix.FromName(name));
 
     [Fact]
-    public void Explicit_prefixes_are_normalized() => CodePrefix.Normalize(" be-b1 ").ShouldBe("BEB1");
+    public void Explicit_prefixes_are_normalized() => Assert.Equal("BEB1", CodePrefix.Normalize(" be-b1 "));
 
     [Theory]
     [InlineData("BEB", 42, "BEB-0042")]
     [InlineData("BEB", 12345, "BEB-12345")]
     [InlineData("", 1, "GEN-0001")]
-    public void Generated_skus_use_four_digit_sequences(string prefix, long n, string expected) => SkuFormat.Format(prefix, n).ShouldBe(expected);
+    public void Generated_skus_use_four_digit_sequences(string prefix, long n, string expected) => Assert.Equal(expected, SkuFormat.Format(prefix, n));
 }
 
 public sealed class TaxPeriodTests
@@ -35,27 +32,27 @@ public sealed class TaxPeriodTests
         var until = new TaxPeriod(null, D("2026-12-31"));
         var from = new TaxPeriod(D("2027-01-01"), null);
 
-        until.Overlaps(from).ShouldBeFalse();
-        from.Overlaps(until).ShouldBeFalse();
+        Assert.False(until.Overlaps(from));
+        Assert.False(from.Overlaps(until));
     }
 
     [Fact]
-    public void Sharing_a_day_overlaps() => new TaxPeriod(null, D("2027-01-01")).Overlaps(new TaxPeriod(D("2027-01-01"), null)).ShouldBeTrue();
+    public void Sharing_a_day_overlaps() => Assert.True(new TaxPeriod(null, D("2027-01-01")).Overlaps(new TaxPeriod(D("2027-01-01"), null)));
 
     [Fact]
-    public void Two_open_periods_overlap() => new TaxPeriod(null, null).Overlaps(new TaxPeriod(D("2030-01-01"), null)).ShouldBeTrue();
+    public void Two_open_periods_overlap() => Assert.True(new TaxPeriod(null, null).Overlaps(new TaxPeriod(D("2030-01-01"), null)));
 
     [Fact]
     public void Contains_is_inclusive_on_both_ends()
     {
         var period = new TaxPeriod(D("2026-01-01"), D("2026-12-31"));
-        period.Contains(D("2026-01-01")).ShouldBeTrue();
-        period.Contains(D("2026-12-31")).ShouldBeTrue();
-        period.Contains(D("2027-01-01")).ShouldBeFalse();
+        Assert.True(period.Contains(D("2026-01-01")));
+        Assert.True(period.Contains(D("2026-12-31")));
+        Assert.False(period.Contains(D("2027-01-01")));
     }
 
     [Fact]
-    public void An_inverted_period_is_rejected() => TaxPeriod.Create(D("2027-01-01"), D("2026-01-01")).IsFailure.ShouldBeTrue();
+    public void An_inverted_period_is_rejected() => Assert.True(TaxPeriod.Create(D("2027-01-01"), D("2026-01-01")).IsFailure);
 
     [Fact]
     public void Overlap_is_checked_within_the_lineage_only()
@@ -65,9 +62,9 @@ public sealed class TaxPeriodTests
         var iva20Early = TaxRate.Create("IVA", TaxRateType.Percent, 20, false, "01", D("2026-06-01"), null).Value;
         var inc = TaxRate.Create("INC", TaxRateType.Percent, 8, false, "04", null, null).Value;
 
-        TaxRate.EnsureNoOverlap(iva20, [iva19, inc]).IsSuccess.ShouldBeTrue();
-        TaxRate.EnsureNoOverlap(iva20Early, [iva19]).Error.Code.ShouldBe(ErrorCodes.RatePeriodOverlap);
-        TaxRate.EnsureNoOverlap(inc, [iva19]).IsSuccess.ShouldBeTrue();
+        Assert.True(TaxRate.EnsureNoOverlap(iva20, [iva19, inc]).IsSuccess);
+        Assert.Equal(ErrorCodes.RatePeriodOverlap, TaxRate.EnsureNoOverlap(iva20Early, [iva19]).Error.Code);
+        Assert.True(TaxRate.EnsureNoOverlap(inc, [iva19]).IsSuccess);
     }
 
     [Fact]
@@ -77,8 +74,8 @@ public sealed class TaxPeriodTests
         old.Update(new TaxRatePatch(Status: TaxStatus.Inactive));
         var next = TaxRate.Create("IVA", TaxRateType.Percent, 20, false, "01", null, null).Value;
 
-        TaxRate.EnsureNoOverlap(next, [old]).IsSuccess.ShouldBeTrue();
-        old.IsValidOn(D("2026-01-01")).ShouldBeFalse();
+        Assert.True(TaxRate.EnsureNoOverlap(next, [old]).IsSuccess);
+        Assert.False(old.IsValidOn(D("2026-01-01")));
     }
 
     [Theory]
@@ -88,7 +85,7 @@ public sealed class TaxPeriodTests
     [InlineData(0, true)]
     [InlineData(19.5, true)]
     public void Percent_rates_are_validated(double rate, bool ok) =>
-        TaxRate.Create("X", TaxRateType.Percent, (decimal)rate, false, null, null, null).IsSuccess.ShouldBe(ok);
+        Assert.Equal(ok, TaxRate.Create("X", TaxRateType.Percent, (decimal)rate, false, null, null, null).IsSuccess);
 }
 
 public sealed class TaxResolutionTests
@@ -108,38 +105,38 @@ public sealed class TaxResolutionTests
     public void Product_profile_wins()
     {
         var product = Guid.NewGuid();
-        TaxProfileResolution.Resolve(product, Leaf, Tree(Guid.NewGuid(), null, Guid.NewGuid()), Guid.NewGuid()).ShouldBe((product, TaxSource.Product));
+        Assert.Equal((product, TaxSource.Product), TaxProfileResolution.Resolve(product, Leaf, Tree(Guid.NewGuid(), null, Guid.NewGuid()), Guid.NewGuid()));
     }
 
     [Fact]
     public void Own_category_comes_before_ancestors()
     {
         var own = Guid.NewGuid();
-        TaxProfileResolution.Resolve(null, Leaf, Tree(Guid.NewGuid(), Guid.NewGuid(), own), null).ShouldBe((own, TaxSource.Category));
+        Assert.Equal((own, TaxSource.Category), TaxProfileResolution.Resolve(null, Leaf, Tree(Guid.NewGuid(), Guid.NewGuid(), own), null));
     }
 
     [Fact]
     public void The_nearest_ancestor_is_reported_as_parent_category()
     {
         var parent = Guid.NewGuid();
-        TaxProfileResolution.Resolve(null, Leaf, Tree(Guid.NewGuid(), parent, null), null).ShouldBe((parent, TaxSource.ParentCategory));
+        Assert.Equal((parent, TaxSource.ParentCategory), TaxProfileResolution.Resolve(null, Leaf, Tree(Guid.NewGuid(), parent, null), null));
     }
 
     [Fact]
     public void The_default_is_the_last_resort()
     {
         var fallback = Guid.NewGuid();
-        TaxProfileResolution.Resolve(null, Leaf, Tree(null, null, null), fallback).ShouldBe((fallback, TaxSource.Default));
-        TaxProfileResolution.Resolve(null, null, Tree(null, null, null), fallback).ShouldBe((fallback, TaxSource.Default));
-        TaxProfileResolution.Resolve(null, null, Tree(null, null, null), null).ShouldBeNull();
+        Assert.Equal((fallback, TaxSource.Default), TaxProfileResolution.Resolve(null, Leaf, Tree(null, null, null), fallback));
+        Assert.Equal((fallback, TaxSource.Default), TaxProfileResolution.Resolve(null, null, Tree(null, null, null), fallback));
+        Assert.Null(TaxProfileResolution.Resolve(null, null, Tree(null, null, null), null));
     }
 
     [Fact]
     public void The_business_calendar_uses_the_local_date()
     {
         // 2027-01-01 00:05 in Bogota (UTC-5) is 05:05 UTC; 2026-12-31 23:55 local is still the old year.
-        BusinessCalendar.LocalDate(new DateTimeOffset(2027, 1, 1, 5, 5, 0, TimeSpan.Zero), "America/Bogota").ShouldBe(new DateOnly(2027, 1, 1));
-        BusinessCalendar.LocalDate(new DateTimeOffset(2027, 1, 1, 4, 55, 0, TimeSpan.Zero), "America/Bogota").ShouldBe(new DateOnly(2026, 12, 31));
+        Assert.Equal(new DateOnly(2027, 1, 1), BusinessCalendar.LocalDate(new DateTimeOffset(2027, 1, 1, 5, 5, 0, TimeSpan.Zero), "America/Bogota"));
+        Assert.Equal(new DateOnly(2026, 12, 31), BusinessCalendar.LocalDate(new DateTimeOffset(2027, 1, 1, 4, 55, 0, TimeSpan.Zero), "America/Bogota"));
     }
 }
 
@@ -165,10 +162,10 @@ public sealed class CategoryTreeTests
     public void Four_levels_are_allowed_and_the_fifth_is_not()
     {
         var (three, threeIds) = Chain(3);
-        three.CheckAttach(null, threeIds[2]).IsSuccess.ShouldBeTrue();
+        Assert.True(three.CheckAttach(null, threeIds[2]).IsSuccess);
 
         var (four, fourIds) = Chain(4);
-        four.CheckAttach(null, fourIds[3]).Error.Code.ShouldBe(ErrorCodes.CategoryDepthExceeded);
+        Assert.Equal(ErrorCodes.CategoryDepthExceeded, four.CheckAttach(null, fourIds[3]).Error.Code);
     }
 
     [Fact]
@@ -183,25 +180,25 @@ public sealed class CategoryTreeTests
         var tree = new CategoryTree([root, b, c, other, other2, other3]);
 
         // B has height 2: under Z (depth 3) it would reach level 5.
-        tree.CheckAttach(b.Id, other3.Id).Error.Code.ShouldBe(ErrorCodes.CategoryDepthExceeded);
-        tree.CheckAttach(b.Id, other2.Id).IsSuccess.ShouldBeTrue();
+        Assert.Equal(ErrorCodes.CategoryDepthExceeded, tree.CheckAttach(b.Id, other3.Id).Error.Code);
+        Assert.True(tree.CheckAttach(b.Id, other2.Id).IsSuccess);
     }
 
     [Fact]
     public void A_category_cannot_move_under_its_descendants()
     {
         var (tree, ids) = Chain(3);
-        tree.CheckAttach(ids[0], ids[2]).IsFailure.ShouldBeTrue();
-        tree.CheckAttach(ids[0], ids[0]).IsFailure.ShouldBeTrue();
+        Assert.True(tree.CheckAttach(ids[0], ids[2]).IsFailure);
+        Assert.True(tree.CheckAttach(ids[0], ids[0]).IsFailure);
     }
 
     [Fact]
     public void Paths_and_resolution_use_names_case_insensitively()
     {
         var (tree, ids) = Chain(3);
-        tree.PathOf(ids[2]).ShouldBe("N1 > N2 > N3");
-        tree.Resolve(["n1", "N2"]).ShouldBe((ids[1], 2));
-        tree.Resolve(["N1", "nope", "x"]).ShouldBe((ids[0], 1));
+        Assert.Equal("N1 > N2 > N3", tree.PathOf(ids[2]));
+        Assert.Equal((ids[1], 2), tree.Resolve(["n1", "N2"]));
+        Assert.Equal((ids[0], 1), tree.Resolve(["N1", "nope", "x"]));
     }
 }
 
@@ -213,9 +210,9 @@ public sealed class ProductRulesTests
     [Fact]
     public void Weight_products_need_a_weight_unit()
     {
-        Product.Create(new ProductDraft(null, null, "Queso", null, null, null, true, SellBy.Weight, "unit", false, false, false, null)).IsFailure.ShouldBeTrue();
-        NewProduct(sellBy: SellBy.Weight).Uom.ShouldBe("kg");
-        NewProduct(sellBy: SellBy.Weight, uom: "l").Uom.ShouldBe("L");
+        Assert.True(Product.Create(new ProductDraft(null, null, "Queso", null, null, null, true, SellBy.Weight, "unit", false, false, false, null)).IsFailure);
+        Assert.Equal("kg", NewProduct(sellBy: SellBy.Weight).Uom);
+        Assert.Equal("L", NewProduct(sellBy: SellBy.Weight, uom: "l").Uom);
     }
 
     [Fact]
@@ -224,19 +221,19 @@ public sealed class ProductRulesTests
         var product = NewProduct();
         product.Archive();
         product.Archive();
-        product.DomainEvents.OfType<ProductArchivedDomainEvent>().Count().ShouldBe(1);
-        product.Status.ShouldBe(ItemStatus.Archived);
+        Assert.Single(product.DomainEvents.OfType<ProductArchivedDomainEvent>());
+        Assert.Equal(ItemStatus.Archived, product.Status);
 
         product.Restore();
-        product.Status.ShouldBe(ItemStatus.Active);
+        Assert.Equal(ItemStatus.Active, product.Status);
     }
 
     [Fact]
     public void Zero_price_needs_allow_zero_price()
     {
-        ProductVariant.CreateDefault(Guid.NewGuid(), "A-1", 0m, 0m, false, null).Error.Code.ShouldBe(ErrorCodes.ZeroPriceNotAllowed);
-        ProductVariant.CreateDefault(Guid.NewGuid(), "A-1", 0m, 0m, true, null).IsSuccess.ShouldBeTrue();
-        ProductVariant.CreateDefault(Guid.NewGuid(), "A-1", -1m, 0m, true, null).IsFailure.ShouldBeTrue();
+        Assert.Equal(ErrorCodes.ZeroPriceNotAllowed, ProductVariant.CreateDefault(Guid.NewGuid(), "A-1", 0m, 0m, false, null).Error.Code);
+        Assert.True(ProductVariant.CreateDefault(Guid.NewGuid(), "A-1", 0m, 0m, true, null).IsSuccess);
+        Assert.True(ProductVariant.CreateDefault(Guid.NewGuid(), "A-1", -1m, 0m, true, null).IsFailure);
     }
 
     [Fact]
@@ -247,26 +244,26 @@ public sealed class ProductRulesTests
 
         var entry = variant.ChangePrice(3800m, null, false, "inflation", user, DateTimeOffset.UnixEpoch).Value;
 
-        entry.ShouldNotBeNull();
-        (entry.OldPrice, entry.NewPrice, entry.OldCost, entry.NewCost, entry.ChangedBy, entry.Reason).ShouldBe((3500m, 3800m, 2100m, 2100m, user, "inflation"));
-        variant.Price.ShouldBe(3800m);
-        variant.DomainEvents.OfType<VariantPriceChangedDomainEvent>().Single().NewPrice.ShouldBe(3800m);
+        Assert.NotNull(entry);
+        Assert.Equal((3500m, 3800m, 2100m, 2100m, user, "inflation"), (entry.OldPrice, entry.NewPrice, entry.OldCost, entry.NewCost, entry.ChangedBy, entry.Reason));
+        Assert.Equal(3800m, variant.Price);
+        Assert.Equal(3800m, variant.DomainEvents.OfType<VariantPriceChangedDomainEvent>().Single().NewPrice);
     }
 
     [Fact]
     public void An_unchanged_price_writes_nothing()
     {
         var variant = ProductVariant.CreateDefault(Guid.NewGuid(), "A-1", 10m, 5m, false, null).Value;
-        variant.ChangePrice(10m, 5m, false, null, null, DateTimeOffset.UnixEpoch).Value.ShouldBeNull();
-        variant.DomainEvents.ShouldBeEmpty();
+        Assert.Null(variant.ChangePrice(10m, 5m, false, null, null, DateTimeOffset.UnixEpoch).Value);
+        Assert.Empty(variant.DomainEvents);
     }
 
     [Fact]
     public void Cost_changes_are_history_too()
     {
         var variant = ProductVariant.CreateDefault(Guid.NewGuid(), "A-1", 10m, 5m, false, null).Value;
-        variant.ChangePrice(10m, 6m, false, null, null, DateTimeOffset.UnixEpoch).Value.ShouldNotBeNull();
-        variant.Cost.ShouldBe(6m);
+        Assert.NotNull(variant.ChangePrice(10m, 6m, false, null, null, DateTimeOffset.UnixEpoch).Value);
+        Assert.Equal(6m, variant.Cost);
     }
 
     [Fact]
@@ -276,29 +273,29 @@ public sealed class ProductRulesTests
         var ean = Barcode.Create("7702004003508").Value;
         var internalCode = Barcode.Create("2012345", BarcodeSymbology.Internal).Value;
 
-        variant.SetBarcodes([ean, internalCode]).IsSuccess.ShouldBeTrue();
-        var keep = variant.Barcodes.Single(b => b.Code == ean.Value).Id;
-        variant.SetBarcodes([ean]).IsSuccess.ShouldBeTrue();
+        Assert.True(variant.SetBarcodes([ean, internalCode]).IsSuccess);
+        var keep = variant.Barcodes.Single(barcode => barcode.Code == ean.Value).Id;
+        Assert.True(variant.SetBarcodes([ean]).IsSuccess);
 
-        variant.Barcodes.Single().Id.ShouldBe(keep);
-        variant.SetBarcodes([ean, ean]).IsFailure.ShouldBeTrue();
+        Assert.Equal(keep, variant.Barcodes.Single().Id);
+        Assert.True(variant.SetBarcodes([ean, ean]).IsFailure);
     }
 
     [Fact]
     public void Barcode_checksums_are_validated_by_the_shared_kernel()
     {
-        Barcode.Create("7702004003509").Error.Code.ShouldBe(ErrorCodes.BarcodeChecksumInvalid);
+        Assert.Equal(ErrorCodes.BarcodeChecksumInvalid, Barcode.Create("7702004003509").Error.Code);
     }
 
     [Fact]
     public void An_import_job_can_be_applied_once_and_only_from_validated()
     {
         var job = ImportJob.Upload(ImportMode.Upsert, new ImportOptions(',', false, false), Guid.NewGuid());
-        job.RequestApply().Error.Code.ShouldBe(ErrorCodes.JobNotValidated);
+        Assert.Equal(ErrorCodes.JobNotValidated, job.RequestApply().Error.Code);
 
         job.BeginValidation(DateTimeOffset.UnixEpoch);
         job.CompleteValidation(new ImportCounts(10, 10, 0, 0, 5, 5, 0), null);
-        job.RequestApply().IsSuccess.ShouldBeTrue();
-        job.RequestApply().Error.Code.ShouldBe(ErrorCodes.JobAlreadyApplied);
+        Assert.True(job.RequestApply().IsSuccess);
+        Assert.Equal(ErrorCodes.JobAlreadyApplied, job.RequestApply().Error.Code);
     }
 }

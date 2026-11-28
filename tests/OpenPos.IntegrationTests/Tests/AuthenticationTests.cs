@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.IdentityModel.Tokens.Jwt;
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -44,7 +37,7 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
     private async Task<(string Access, string Refresh)> LoginTokensAsync(string username, string password)
     {
         var response = await LoginRawAsync(username, password);
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var body = await ReadAsync(response);
         return (body["access_token"]!.GetValue<string>(), body["refresh_token"]!.GetValue<string>());
     }
@@ -58,25 +51,25 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         var response = await LoginRawAsync(setup.AdminUsername, setup.AdminPassword);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await ReadAsync(response);
-        body["expires_in"]!.GetValue<int>().ShouldBe(900);
-        body["token_type"]!.GetValue<string>().ShouldBe("Bearer");
-        body["user"]!["username"]!.GetValue<string>().ShouldBe("admin");
-        body["user"]!.AsObject().ContainsKey("password_hash").ShouldBeFalse();
-        body["permissions"]!.AsArray().Count.ShouldBe(OpenPos.SharedKernel.PermissionCodes.All.Count);
-        body["branch_id"]!.GetValue<Guid>().ShouldBe(setup.BranchId); // web sessions work in the main branch
+        Assert.Equal(900, body["expires_in"]!.GetValue<int>());
+        Assert.Equal("Bearer", body["token_type"]!.GetValue<string>());
+        Assert.Equal("admin", body["user"]!["username"]!.GetValue<string>());
+        Assert.False(body["user"]!.AsObject().ContainsKey("password_hash"));
+        Assert.Equal(OpenPos.SharedKernel.PermissionCodes.All.Count, body["permissions"]!.AsArray().Count);
+        Assert.Equal(setup.BranchId, body["branch_id"]!.GetValue<Guid>()); // web sessions work in the main branch
 
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(body["access_token"]!.GetValue<string>());
-        jwt.Claims.Select(c => c.Type).ShouldContain("sub");
-        jwt.Claims.Select(c => c.Type).ShouldContain("branch_id");
-        jwt.Claims.Select(c => c.Type).ShouldContain("session_id");
-        jwt.Claims.Select(c => c.Type).ShouldContain("perm_version");
-        jwt.Claims.Select(c => c.Type).ShouldNotContain("perm");
-        (jwt.ValidTo - jwt.ValidFrom).ShouldBe(TimeSpan.FromMinutes(15));
+        Assert.Contains("sub", jwt.Claims.Select(claim => claim.Type));
+        Assert.Contains("branch_id", jwt.Claims.Select(claim => claim.Type));
+        Assert.Contains("session_id", jwt.Claims.Select(claim => claim.Type));
+        Assert.Contains("perm_version", jwt.Claims.Select(claim => claim.Type));
+        Assert.DoesNotContain("perm", jwt.Claims.Select(claim => claim.Type));
+        Assert.Equal(TimeSpan.FromMinutes(15), (jwt.ValidTo - jwt.ValidFrom));
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.login_succeeded'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'auth.login.succeeded'")).ShouldBe(1);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.login_succeeded'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'auth.login.succeeded'")));
     }
 
     [Fact]
@@ -87,18 +80,18 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         var wrongPassword = await LoginRawAsync(setup.AdminUsername, "definitely-not-the-password");
         var unknownUser = await LoginRawAsync("nobody-here", "definitely-not-the-password");
 
-        wrongPassword.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        unknownUser.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, unknownUser.StatusCode);
         var a = await ReadAsync(wrongPassword);
         var b = await ReadAsync(unknownUser);
-        a["code"]!.GetValue<string>().ShouldBe("INVALID_CREDENTIALS");
-        b["code"]!.GetValue<string>().ShouldBe("INVALID_CREDENTIALS");
-        a["title"]!.GetValue<string>().ShouldBe(b["title"]!.GetValue<string>());
-        a["detail"]?.GetValue<string>().ShouldBe(b["detail"]?.GetValue<string>());
+        Assert.Equal("INVALID_CREDENTIALS", a["code"]!.GetValue<string>());
+        Assert.Equal("INVALID_CREDENTIALS", b["code"]!.GetValue<string>());
+        Assert.Equal(b["title"]!.GetValue<string>(), a["title"]!.GetValue<string>());
+        Assert.Equal(b["detail"]?.GetValue<string>(), a["detail"]?.GetValue<string>());
 
         // Both failures are audited and published.
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'auth.login.failed'")).ShouldBe(2);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.login_failed'")).ShouldBe(2);
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'auth.login.failed'")));
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.login_failed'")));
     }
 
     [Fact]
@@ -107,23 +100,23 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         var setup = await CompleteSetupAsync();
         var admin = await CreateAdminClientAsync();
         var user = await CreateUserAsync("supervisor", "Maria.Lopez");
-        user.Username.ShouldBe("Maria.Lopez");
+        Assert.Equal("Maria.Lopez", user.Username);
 
-        (await LoginRawAsync("MARIA.LOPEZ", user.Password)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ScalarAsync<string>("SELECT username FROM identity.users WHERE id = @id", ("id", user.Id))).ShouldBe("maria.lopez");
+        Assert.Equal(HttpStatusCode.OK, (await LoginRawAsync("MARIA.LOPEZ", user.Password)).StatusCode);
+        Assert.Equal("maria.lopez", (await ScalarAsync<string>("SELECT username FROM identity.users WHERE id = @id", ("id", user.Id))));
 
         var (access, _) = await LoginTokensAsync("maria.lopez", user.Password);
-        (await admin.PostAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{user.Id}/disable", null)).StatusCode);
 
         var response = await LoginRawAsync("maria.lopez", user.Password);
-        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(response)).ShouldBe("INVALID_CREDENTIALS");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("INVALID_CREDENTIALS", (await CodeOf(response)));
 
         // Tokens issued before are dead too.
         using var old = NewClient();
         old.DefaultRequestHeaders.Authorization = new("Bearer", access);
-        (await old.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        setup.ShouldNotBeNull();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await old.GetAsync("/api/v1/me/permissions")).StatusCode);
+        Assert.NotNull(setup);
     }
 
     [Fact]
@@ -133,11 +126,11 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         var weak = new PasswordHasherFactory(Services).CreateWeak().Hash(setup.AdminPassword);
         await ExecuteSqlAsync("UPDATE identity.users SET password_hash = @h WHERE id = @id", ("h", weak), ("id", setup.AdminUserId));
 
-        (await LoginRawAsync(setup.AdminUsername, setup.AdminPassword)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await LoginRawAsync(setup.AdminUsername, setup.AdminPassword)).StatusCode);
 
         var stored = (await ScalarAsync<string>("SELECT password_hash FROM identity.users WHERE id = @id", ("id", setup.AdminUserId)))!;
-        stored.ShouldStartWith("$argon2id$v=19$m=19456,t=2,p=1$");
-        Services.GetRequiredService<IPasswordHasher>().Verify(setup.AdminPassword, stored).ShouldBeTrue();
+        Assert.StartsWith("$argon2id$v=19$m=19456,t=2,p=1$", stored);
+        Assert.True(Services.GetRequiredService<IPasswordHasher>().Verify(setup.AdminPassword, stored));
     }
 
     // ----- refresh ------------------------------------------------------------------------------------------------------
@@ -149,27 +142,27 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         var (_, refresh1) = await LoginTokensAsync(setup.AdminUsername, setup.AdminPassword);
 
         var first = await RefreshAsync(refresh1);
-        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         var second = await ReadAsync(first);
         var refresh2 = second["refresh_token"]!.GetValue<string>();
-        refresh2.ShouldNotBe(refresh1);
+        Assert.NotEqual(refresh1, refresh2);
 
         // The new access token works.
         using var client = NewClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", second["access_token"]!.GetValue<string>());
-        (await client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me/permissions")).StatusCode);
 
         // Replaying the first token is theft: REFRESH_REUSED, family revoked, event published.
         var reuse = await RefreshAsync(refresh1);
-        reuse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(reuse)).ShouldBe("REFRESH_REUSED");
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.token_reuse_detected'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'auth.token.reuse_detected'")).ShouldBe(1);
+        Assert.Equal(HttpStatusCode.Unauthorized, reuse.StatusCode);
+        Assert.Equal("REFRESH_REUSED", (await CodeOf(reuse)));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.token_reuse_detected'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'auth.token.reuse_detected'")));
 
         // The legitimate holder of the newest token is thrown out as well, and so is its access token.
-        (await RefreshAsync(refresh2)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.auth_sessions WHERE revoked_at IS NULL")).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync(refresh2)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me/permissions")).StatusCode);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM identity.auth_sessions WHERE revoked_at IS NULL")));
     }
 
     [Fact]
@@ -180,8 +173,8 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RefreshAsync(refresh)));
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBeLessThanOrEqualTo(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.auth_sessions WHERE used_at IS NULL AND revoked_at IS NULL")).ShouldBeLessThanOrEqualTo(1);
+        Assert.True((responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.OK)) <= 1);
+        Assert.True(((await ScalarAsync<long>("SELECT count(*) FROM identity.auth_sessions WHERE used_at IS NULL AND revoked_at IS NULL"))) <= 1);
     }
 
     [Fact]
@@ -193,12 +186,12 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         var web = await ScalarAsync<double>("SELECT extract(epoch FROM (expires_at - created_at))::float8 FROM identity.auth_sessions WHERE terminal_id IS NULL AND user_id = @u ORDER BY created_at DESC LIMIT 1", ("u", setup.AdminUserId));
         var terminal = await ScalarAsync<double>("SELECT extract(epoch FROM (expires_at - created_at))::float8 FROM identity.auth_sessions WHERE terminal_id = @t", ("t", cashier.TerminalId));
-        web.ShouldBe(TimeSpan.FromDays(7).TotalSeconds, 1);
-        terminal.ShouldBe(TimeSpan.FromHours(12).TotalSeconds, 1);
+        Assert.Equal(TimeSpan.FromDays(7).TotalSeconds, web, 1);
+        Assert.Equal(TimeSpan.FromHours(12).TotalSeconds, terminal, 1);
 
         // An expired refresh token is refused.
         Clock.Advance(TimeSpan.FromDays(7) + TimeSpan.FromMinutes(1));
-        (await RefreshAsync(webRefresh)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync(webRefresh)).StatusCode);
     }
 
     [Fact]
@@ -209,11 +202,11 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         using var client = NewClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", access);
 
-        (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
 
-        (await client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await RefreshAsync(refresh)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await admin.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.OK); // another session of the same user is unaffected
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me/permissions")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync(refresh)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/v1/me/permissions")).StatusCode); // another session of the same user is unaffected
     }
 
     // ----- PIN login ----------------------------------------------------------------------------------------------------
@@ -226,9 +219,9 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         var response = await PinLoginRawAsync(null, user.Username, user.Pin!);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await CodeOf(response)).ShouldBe("PIN_NOT_ALLOWED_ON_DEVICE");
-        (await CodeOf(await PinLoginRawAsync("a-token-nobody-issued", user.Username, user.Pin!))).ShouldBe("PIN_NOT_ALLOWED_ON_DEVICE");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("PIN_NOT_ALLOWED_ON_DEVICE", (await CodeOf(response)));
+        Assert.Equal("PIN_NOT_ALLOWED_ON_DEVICE", (await CodeOf(await PinLoginRawAsync("a-token-nobody-issued", user.Username, user.Pin!))));
     }
 
     [Fact]
@@ -239,23 +232,23 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         var response = await PinLoginRawAsync(setup.DeviceToken, user.Username, user.Pin!);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var body = await ReadAsync(response);
-        body["terminal_id"]!.GetValue<Guid>().ShouldBe(setup.TerminalId);
-        body["register_id"]!.GetValue<Guid>().ShouldBe(setup.RegisterId);
-        body["branch_id"]!.GetValue<Guid>().ShouldBe(setup.BranchId);
+        Assert.Equal(setup.TerminalId, body["terminal_id"]!.GetValue<Guid>());
+        Assert.Equal(setup.RegisterId, body["register_id"]!.GetValue<Guid>());
+        Assert.Equal(setup.BranchId, body["branch_id"]!.GetValue<Guid>());
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(body["access_token"]!.GetValue<string>());
-        jwt.Claims.Single(c => c.Type == "terminal_id").Value.ShouldBe(setup.TerminalId.ToString());
-        jwt.Claims.Single(c => c.Type == "register_id").Value.ShouldBe(setup.RegisterId.ToString());
-        body["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ShouldContain("sales.create");
-        body["permissions"]!.AsArray().Select(p => p!.GetValue<string>()).ShouldNotContain("sales.void");
+        Assert.Equal(setup.TerminalId.ToString(), jwt.Claims.Single(claim => claim.Type == "terminal_id").Value);
+        Assert.Equal(setup.RegisterId.ToString(), jwt.Claims.Single(claim => claim.Type == "register_id").Value);
+        Assert.Contains("sales.create", body["permissions"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.DoesNotContain("sales.void", body["permissions"]!.AsArray().Select(node => node!.GetValue<string>()));
 
         // A wrong PIN is the generic error.
-        (await CodeOf(await PinLoginRawAsync(setup.DeviceToken, user.Username, "5827"))).ShouldBe("INVALID_CREDENTIALS");
+        Assert.Equal("INVALID_CREDENTIALS", (await CodeOf(await PinLoginRawAsync(setup.DeviceToken, user.Username, "5827"))));
         // Users without a PIN, and unknown users, cannot use PIN login.
         var noPin = await CreateUserAsync("cajero", withPin: false);
-        (await CodeOf(await PinLoginRawAsync(setup.DeviceToken, noPin.Username, "4827"))).ShouldBe("INVALID_CREDENTIALS");
-        (await CodeOf(await PinLoginRawAsync(setup.DeviceToken, "ghost", "4827"))).ShouldBe("INVALID_CREDENTIALS");
+        Assert.Equal("INVALID_CREDENTIALS", (await CodeOf(await PinLoginRawAsync(setup.DeviceToken, noPin.Username, "4827"))));
+        Assert.Equal("INVALID_CREDENTIALS", (await CodeOf(await PinLoginRawAsync(setup.DeviceToken, "ghost", "4827"))));
     }
 
     [Fact]
@@ -266,24 +259,24 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         for (var i = 0; i < 4; i++)
         {
-            (await CodeOf(await PinLoginRawAsync(setup.DeviceToken, user.Username, "5827"))).ShouldBe("INVALID_CREDENTIALS");
+            Assert.Equal("INVALID_CREDENTIALS", (await CodeOf(await PinLoginRawAsync(setup.DeviceToken, user.Username, "5827"))));
         }
 
         var fifth = await PinLoginRawAsync(setup.DeviceToken, user.Username, "5827");
-        fifth.StatusCode.ShouldBe((HttpStatusCode)429);
-        (await CodeOf(fifth)).ShouldBe("PIN_LOCKED_ON_TERMINAL");
-        int.Parse(fifth.Headers.GetValues("Retry-After").Single()).ShouldBeInRange(290, 300);
+        Assert.Equal((HttpStatusCode)429, fifth.StatusCode);
+        Assert.Equal("PIN_LOCKED_ON_TERMINAL", (await CodeOf(fifth)));
+        Assert.InRange(int.Parse(fifth.Headers.GetValues("Retry-After").Single()), 290, 300);
 
         // Locked: even the right PIN is refused, with Retry-After.
         var locked = await PinLoginRawAsync(setup.DeviceToken, user.Username, user.Pin!);
-        locked.StatusCode.ShouldBe((HttpStatusCode)429);
-        locked.Headers.Contains("Retry-After").ShouldBeTrue();
+        Assert.Equal((HttpStatusCode)429, locked.StatusCode);
+        Assert.True(locked.Headers.Contains("Retry-After"));
 
         // Password login still works (the terminal "demands the password").
-        (await LoginRawAsync(user.Username, user.Password, setup.DeviceToken)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await LoginRawAsync(user.Username, user.Password, setup.DeviceToken)).StatusCode);
 
         Clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(5));
-        (await PinLoginRawAsync(setup.DeviceToken, user.Username, user.Pin!)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PinLoginRawAsync(setup.DeviceToken, user.Username, user.Pin!)).StatusCode);
     }
 
     [Fact]
@@ -297,15 +290,15 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         request.Headers.Add("X-Device-Token", setup.DeviceToken);
         var response = await Client.SendAsync(request);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync();
-        raw.ShouldNotContain("hash");
-        raw.ShouldNotContain("argon2");
+        Assert.DoesNotContain("hash", raw);
+        Assert.DoesNotContain("argon2", raw);
         var cashiers = JsonNode.Parse(raw)!["data"]!.AsArray();
-        cashiers.Select(c => c!["username"]!.GetValue<string>()).ShouldContain("ana");
-        cashiers.Select(c => c!["username"]!.GetValue<string>()).ShouldNotContain("sin-pin");
-        cashiers[0]!.AsObject().Select(p => p.Key).Order().ShouldBe(["avatar_url", "full_name", "id", "username"]);
-        withPin.ShouldNotBeNull();
+        Assert.Contains("ana", cashiers.Select(node => node!["username"]!.GetValue<string>()));
+        Assert.DoesNotContain("sin-pin", cashiers.Select(node => node!["username"]!.GetValue<string>()));
+        Assert.Equal(new[] { "avatar_url", "full_name", "id", "username" }, cashiers[0]!.AsObject().Select(property => property.Key).Order());
+        Assert.NotNull(withPin);
     }
 
     // ----- lockout ------------------------------------------------------------------------------------------------------
@@ -318,39 +311,39 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         for (var i = 0; i < 4; i++)
         {
-            (await CodeOf(await LoginRawAsync("carlos", "wrong-password-1"))).ShouldBe("INVALID_CREDENTIALS");
+            Assert.Equal("INVALID_CREDENTIALS", (await CodeOf(await LoginRawAsync("carlos", "wrong-password-1"))));
         }
 
         var fifth = await LoginRawAsync("carlos", "wrong-password-1");
-        fifth.StatusCode.ShouldBe((HttpStatusCode)423);
+        Assert.Equal((HttpStatusCode)423, fifth.StatusCode);
         var body = await ReadAsync(fifth);
-        body["code"]!.GetValue<string>().ShouldBe("ACCOUNT_LOCKED");
+        Assert.Equal("ACCOUNT_LOCKED", body["code"]!.GetValue<string>());
         var lockedUntil = body["locked_until"]!.GetValue<DateTimeOffset>();
-        (lockedUntil - DateTimeOffset.UtcNow).ShouldBeInRange(TimeSpan.FromMinutes(14), TimeSpan.FromMinutes(15.1));
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.account_locked'")).ShouldBe(1);
+        Assert.InRange((lockedUntil - DateTimeOffset.UtcNow), TimeSpan.FromMinutes(14), TimeSpan.FromMinutes(15.1));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.account_locked'")));
 
         // While locked even the right password is refused.
         var stillLocked = await LoginRawAsync("carlos", user.Password);
-        stillLocked.StatusCode.ShouldBe((HttpStatusCode)423);
-        stillLocked.Headers.Contains("Retry-After").ShouldBeTrue();
+        Assert.Equal((HttpStatusCode)423, stillLocked.StatusCode);
+        Assert.True(stillLocked.Headers.Contains("Retry-After"));
 
         // After 16 minutes the lock is over, but another round of failures doubles it to 30 minutes.
         Clock.Advance(TimeSpan.FromMinutes(16));
         for (var i = 0; i < 4; i++)
         {
-            (await CodeOf(await LoginRawAsync("carlos", "wrong-password-1"))).ShouldBe("INVALID_CREDENTIALS");
+            Assert.Equal("INVALID_CREDENTIALS", (await CodeOf(await LoginRawAsync("carlos", "wrong-password-1"))));
         }
 
         var second = await LoginRawAsync("carlos", "wrong-password-1");
-        second.StatusCode.ShouldBe((HttpStatusCode)423);
+        Assert.Equal((HttpStatusCode)423, second.StatusCode);
         var secondUntil = (await ReadAsync(second))["locked_until"]!.GetValue<DateTimeOffset>();
-        (secondUntil - Clock.UtcNow).ShouldBeInRange(TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(30.1));
+        Assert.InRange((secondUntil - Clock.UtcNow), TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(30.1));
 
         Clock.Advance(TimeSpan.FromMinutes(20));
-        (await LoginRawAsync("carlos", user.Password)).StatusCode.ShouldBe((HttpStatusCode)423);
+        Assert.Equal((HttpStatusCode)423, (await LoginRawAsync("carlos", user.Password)).StatusCode);
         Clock.Advance(TimeSpan.FromMinutes(11));
-        (await LoginRawAsync("carlos", user.Password)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        setup.ShouldNotBeNull();
+        Assert.Equal(HttpStatusCode.OK, (await LoginRawAsync("carlos", user.Password)).StatusCode);
+        Assert.NotNull(setup);
     }
 
     [Fact]
@@ -364,15 +357,15 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
             await LoginRawAsync("elena", "wrong-password-1");
         }
 
-        (await LoginRawAsync("elena", user.Password)).StatusCode.ShouldBe((HttpStatusCode)423);
+        Assert.Equal((HttpStatusCode)423, (await LoginRawAsync("elena", user.Password)).StatusCode);
 
         var unlock = await admin.PostAsync($"/api/v1/users/{user.Id}/unlock", null);
 
-        unlock.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await LoginRawAsync("elena", user.Password)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, unlock.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginRawAsync("elena", user.Password)).StatusCode);
 
         // The unlock also resets the failure count: one more failure does not lock again.
-        (await CodeOf(await LoginRawAsync("elena", "wrong-password-1"))).ShouldBe("INVALID_CREDENTIALS");
+        Assert.Equal("INVALID_CREDENTIALS", (await CodeOf(await LoginRawAsync("elena", "wrong-password-1"))));
     }
 
     [Fact]
@@ -382,16 +375,16 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         for (var i = 0; i < 20; i++)
         {
-            (await LoginRawAsync($"ghost{i}", "wrong-password-1")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await LoginRawAsync($"ghost{i}", "wrong-password-1")).StatusCode);
         }
 
         var blocked = await LoginRawAsync(setup.AdminUsername, setup.AdminPassword);
-        blocked.StatusCode.ShouldBe((HttpStatusCode)429);
-        (await CodeOf(blocked)).ShouldBe("RATE_LIMITED");
-        blocked.Headers.Contains("Retry-After").ShouldBeTrue();
+        Assert.Equal((HttpStatusCode)429, blocked.StatusCode);
+        Assert.Equal("RATE_LIMITED", (await CodeOf(blocked)));
+        Assert.True(blocked.Headers.Contains("Retry-After"));
 
         Clock.Advance(TimeSpan.FromMinutes(16));
-        (await LoginRawAsync(setup.AdminUsername, setup.AdminPassword)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await LoginRawAsync(setup.AdminUsername, setup.AdminPassword)).StatusCode);
     }
 
     // ----- password policy ----------------------------------------------------------------------------------------------
@@ -409,9 +402,9 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         var response = await admin.PostAsJsonAsync("/api/v1/users", new { username = "julian", full_name = "Julian", password, roles = new[] { new { role_code = "cajero" } } }, Json);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await response.Content.ReadAsStringAsync());
-        (await CodeOf(response)).ShouldBe(expectedCode);
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.users WHERE username = 'julian'")).ShouldBe(0);
+        Assert.True(HttpStatusCode.UnprocessableEntity == response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal(expectedCode, (await CodeOf(response)));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM identity.users WHERE username = 'julian'")));
     }
 
     [Fact]
@@ -421,8 +414,8 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         var response = await admin.PostAsJsonAsync("/api/v1/users", new { username = "pedro", full_name = "Pedro", password = "contraseña-más-larga-ñandú-2049", roles = new[] { new { role_code = "cajero" } } }, Json);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        (await LoginRawAsync("pedro", "contraseña-más-larga-ñandú-2049")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.True(HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, (await LoginRawAsync("pedro", "contraseña-más-larga-ñandú-2049")).StatusCode);
     }
 
     [Fact]
@@ -436,20 +429,20 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         using var other = NewClient();
         other.DefaultRequestHeaders.Authorization = new("Bearer", otherAccess);
 
-        (await client.PostAsJsonAsync("/api/v1/me/password", new { current = "wrong-current-password", @new = "Another-Quartz-Phrase-77" }, Json)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/v1/me/password", new { current = "wrong-current-password", @new = "Another-Quartz-Phrase-77" }, Json)).StatusCode);
         var weak = await client.PostAsJsonAsync("/api/v1/me/password", new { current = setup.AdminPassword, @new = "12345678901" }, Json);
-        weak.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(weak)).ShouldBe("PASSWORD_COMPROMISED");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, weak.StatusCode);
+        Assert.Equal("PASSWORD_COMPROMISED", (await CodeOf(weak)));
 
         var ok = await client.PostAsJsonAsync("/api/v1/me/password", new { current = setup.AdminPassword, @new = "Another-Quartz-Phrase-77" }, Json);
-        ok.StatusCode.ShouldBe(HttpStatusCode.NoContent, await ok.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.NoContent == ok.StatusCode, await ok.Content.ReadAsStringAsync());
 
-        (await LoginRawAsync(setup.AdminUsername, setup.AdminPassword)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await LoginRawAsync(setup.AdminUsername, "Another-Quartz-Phrase-77")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.OK); // the session that changed it stays
-        (await other.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.password_changed'")).ShouldBe(1);
-        refresh.ShouldNotBeNull();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginRawAsync(setup.AdminUsername, setup.AdminPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginRawAsync(setup.AdminUsername, "Another-Quartz-Phrase-77")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me/permissions")).StatusCode); // the session that changed it stays
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/v1/me/permissions")).StatusCode);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'auth.password_changed'")));
+        Assert.NotNull(refresh);
     }
 
     [Fact]
@@ -460,20 +453,20 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         var user = await CreateUserAsync("supervisor", "lucia");
 
         var reset = await admin.PostAsJsonAsync($"/api/v1/users/{user.Id}/reset-password", new { }, Json);
-        reset.StatusCode.ShouldBe(HttpStatusCode.OK, await reset.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == reset.StatusCode, await reset.Content.ReadAsStringAsync());
         var temporary = (await ReadAsync(reset))["temporary_password"]!.GetValue<string>();
-        temporary.Length.ShouldBeGreaterThanOrEqualTo(16);
+        Assert.True(temporary.Length >= 16);
 
         var client = await LoginAsync("lucia", temporary);
         var blocked = await client.GetAsync("/api/v1/users");
-        blocked.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ReadAsync(blocked))["detail"]!.GetValue<string>().ShouldBe("PASSWORD_CHANGE_REQUIRED");
-        (await client.GetAsync("/api/v1/me/permissions")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+        Assert.Equal("PASSWORD_CHANGE_REQUIRED", (await ReadAsync(blocked))["detail"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me/permissions")).StatusCode);
 
-        (await client.PostAsJsonAsync("/api/v1/me/password", new { current = temporary, @new = "Fresh-Walnut-Passphrase-31" }, Json)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/v1/me/password", new { current = temporary, @new = "Fresh-Walnut-Passphrase-31" }, Json)).StatusCode);
         var again = await LoginAsync("lucia", "Fresh-Walnut-Passphrase-31");
-        (await again.GetAsync("/api/v1/users")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ScalarAsync<bool>("SELECT must_change_password FROM identity.users WHERE id = @id", ("id", user.Id))).ShouldBeFalse();
+        Assert.Equal(HttpStatusCode.OK, (await again.GetAsync("/api/v1/users")).StatusCode);
+        Assert.False((await ScalarAsync<bool>("SELECT must_change_password FROM identity.users WHERE id = @id", ("id", user.Id))));
     }
 
     [Fact]
@@ -482,25 +475,25 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
         await CompleteSetupAsync();
         var admin = await CreateAdminClientAsync();
         var current = await admin.GetAsync("/api/v1/settings/security");
-        current.StatusCode.ShouldBe(HttpStatusCode.OK);
-        current.Headers.ETag!.Tag.ShouldBe("\"1\"");
-        (await ReadAsync(current))["lockout_threshold"]!.GetValue<int>().ShouldBe(5);
+        Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+        Assert.Equal("\"1\"", current.Headers.ETag!.Tag);
+        Assert.Equal(5, (await ReadAsync(current))["lockout_threshold"]!.GetValue<int>());
 
         using var update = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings/security")
         {
             Content = JsonContent.Create(new { min_length = 14, lockout_threshold = 3, lockout_window_minutes = 15, lockout_duration_minutes = 15, require_2fa_for_admins = false }, options: Json),
         };
         update.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
-        (await admin.SendAsync(update)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(update)).StatusCode);
 
         var tooShort = await admin.PostAsJsonAsync("/api/v1/users", new { username = "usr1", full_name = "U", password = "Twelve-chars!", roles = new[] { new { role_code = "cajero" } } }, Json);
-        (await tooShort.Content.ReadAsStringAsync()).ShouldContain("PASSWORD_TOO_SHORT");
+        Assert.Contains("PASSWORD_TOO_SHORT", (await tooShort.Content.ReadAsStringAsync()));
 
         var user = await CreateUserAsync("cajero", "usr2");
         await LoginRawAsync("usr2", "wrong-password-1");
         await LoginRawAsync("usr2", "wrong-password-1");
-        (await LoginRawAsync("usr2", "wrong-password-1")).StatusCode.ShouldBe((HttpStatusCode)423); // the third failure now locks
-        user.ShouldNotBeNull();
+        Assert.Equal((HttpStatusCode)423, (await LoginRawAsync("usr2", "wrong-password-1")).StatusCode); // the third failure now locks
+        Assert.NotNull(user);
 
         // A stale If-Match is refused.
         using var stale = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings/security")
@@ -508,7 +501,7 @@ public sealed class AuthenticationTests(OpenPosFixture fixture) : ApiTestBase(fi
             Content = JsonContent.Create(new { min_length = 12, lockout_threshold = 3, lockout_window_minutes = 15, lockout_duration_minutes = 15, require_2fa_for_admins = false }, options: Json),
         };
         stale.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
-        (await admin.SendAsync(stale)).StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await admin.SendAsync(stale)).StatusCode);
     }
 
     private sealed class PasswordHasherFactory(IServiceProvider services)

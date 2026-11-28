@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 namespace OpenPos.Modules.Platform.Contracts;
-
-/// <summary>Well-known keys of <c>platform.system_state</c>.</summary>
-public static class SystemStateKeys
-{
-    /// <summary>"true" once the first-run wizard completed (CFG-01 RN-5).</summary>
-    public const string SetupCompleted = "setup_completed";
-
-    /// <summary>"true" while a restore is running (SEG-02, later phase).</summary>
-    public const string MaintenanceMode = "maintenance_mode";
-}
 
 /// <summary>Public API of the Platform module for small system flags. Writes join the current transaction.</summary>
 public interface ISystemStateStore
 {
+    /// <summary>Reads a flag.</summary>
+    /// <param name="key">The key of the flag, see <see cref="SystemStateKeys" />.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>The value of the flag, or null when it was never written.</returns>
     Task<string?> GetAsync(string key, CancellationToken cancellationToken = default);
 
+    /// <summary>Writes a flag, replacing any previous value.</summary>
+    /// <param name="key">The key of the flag, see <see cref="SystemStateKeys" />.</param>
+    /// <param name="value">The value to store.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>A task that completes when the flag is written.</returns>
     Task SetAsync(string key, string value, CancellationToken cancellationToken = default);
 }

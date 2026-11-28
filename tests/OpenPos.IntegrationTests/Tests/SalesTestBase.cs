@@ -115,7 +115,7 @@ public abstract class SalesTestBase(OpenPosFixture fixture) : CashTestBase(fixtu
     /// <summary>EAN-13 of a 12-digit prefix (scale labels are printed with their check digit).</summary>
     protected static string WithCheckDigit(string twelveDigits)
     {
-        var sum = twelveDigits.Select((c, i) => (c - '0') * (i % 2 == 0 ? 1 : 3)).Sum();
+        var sum = twelveDigits.Select((digit, index) => (digit - '0') * (index % 2 == 0 ? 1 : 3)).Sum();
         return twelveDigits + ((10 - (sum % 10)) % 10);
     }
 }

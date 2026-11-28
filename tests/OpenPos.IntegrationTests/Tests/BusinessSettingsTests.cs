@@ -1,14 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.Modules.Platform.Contracts;
-using SkiaSharp;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -35,16 +25,16 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
 
         var response = await admin.GetAsync("/api/v1/settings/business");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Headers.ETag!.Tag.ShouldBe("\"1\"");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("\"1\"", response.Headers.ETag!.Tag);
         var body = await ReadAsync(response);
-        body["legal_name"]!.GetValue<string>().ShouldBe("Tienda de Prueba SAS");
-        body["base_currency"]!.GetValue<string>().ShouldBe("COP");
-        body["locale"]!.GetValue<string>().ShouldBe("es-CO");
-        body["prices_include_tax"]!.GetValue<bool>().ShouldBeTrue();
-        body["rounding_mode"]!.GetValue<string>().ShouldBe("HALF_UP");
-        body["require_discount_reason"]!.GetValue<bool>().ShouldBeTrue();
-        body["currency_locked"]!.GetValue<bool>().ShouldBeFalse();
+        Assert.Equal("Tienda de Prueba SAS", body["legal_name"]!.GetValue<string>());
+        Assert.Equal("COP", body["base_currency"]!.GetValue<string>());
+        Assert.Equal("es-CO", body["locale"]!.GetValue<string>());
+        Assert.True(body["prices_include_tax"]!.GetValue<bool>());
+        Assert.Equal("HALF_UP", body["rounding_mode"]!.GetValue<string>());
+        Assert.True(body["require_discount_reason"]!.GetValue<bool>());
+        Assert.False(body["currency_locked"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -53,14 +43,14 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
         var admin = await CreateAdminClientAsync();
 
         var missing = await admin.SendAsync(Patch(new { trade_name = "Nuevo" }, ifMatch: null));
-        missing.StatusCode.ShouldBe((HttpStatusCode)428);
-        (await ReadAsync(missing))["code"]!.GetValue<string>().ShouldBe("PRECONDITION_REQUIRED");
+        Assert.Equal((HttpStatusCode)428, missing.StatusCode);
+        Assert.Equal("PRECONDITION_REQUIRED", (await ReadAsync(missing))["code"]!.GetValue<string>());
 
         var stale = await admin.SendAsync(Patch(new { trade_name = "Nuevo" }, "\"7\""));
-        stale.StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
-        (await ReadAsync(stale))["code"]!.GetValue<string>().ShouldBe("VERSION_MISMATCH");
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.Equal("VERSION_MISMATCH", (await ReadAsync(stale))["code"]!.GetValue<string>());
 
-        (await ScalarAsync<string>("SELECT coalesce(trade_name, '') FROM organization.business_settings")).ShouldBe("La Tienda");
+        Assert.Equal("La Tienda", (await ScalarAsync<string>("SELECT coalesce(trade_name, '') FROM organization.business_settings")));
     }
 
     [Fact]
@@ -70,24 +60,24 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
 
         var response = await admin.SendAsync(Patch(new { trade_name = "Mi Tienda", prices_include_tax = false, rounding_mode = "HALF_EVEN", cash_rounding_increment = "50" }, "\"1\""));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        response.Headers.ETag!.Tag.ShouldBe("\"2\"");
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal("\"2\"", response.Headers.ETag!.Tag);
         var body = await ReadAsync(response);
-        body["trade_name"]!.GetValue<string>().ShouldBe("Mi Tienda");
-        body["prices_include_tax"]!.GetValue<bool>().ShouldBeFalse();
-        body["rounding_mode"]!.GetValue<string>().ShouldBe("HALF_EVEN");
-        body["cash_rounding_increment"]!.GetValue<string>().ShouldBe("50.0000");
+        Assert.Equal("Mi Tienda", body["trade_name"]!.GetValue<string>());
+        Assert.False(body["prices_include_tax"]!.GetValue<bool>());
+        Assert.Equal("HALF_EVEN", body["rounding_mode"]!.GetValue<string>());
+        Assert.Equal("50.0000", body["cash_rounding_increment"]!.GetValue<string>());
 
         var payload = JsonNode.Parse((await ScalarAsync<string>("SELECT payload::text FROM platform.outbox WHERE type = 'settings.business_updated'"))!)!;
         var changes = payload["changes"]!.AsArray();
-        var trade = changes.Single(c => c!["field"]!.GetValue<string>() == "trade_name")!;
-        trade["old"]!.GetValue<string>().ShouldBe("La Tienda");
-        trade["new"]!.GetValue<string>().ShouldBe("Mi Tienda");
-        changes.Count.ShouldBe(4);
+        var trade = changes.Single(node => node!["field"]!.GetValue<string>() == "trade_name")!;
+        Assert.Equal("La Tienda", trade["old"]!.GetValue<string>());
+        Assert.Equal("Mi Tienda", trade["new"]!.GetValue<string>());
+        Assert.Equal(4, changes.Count);
 
         var audit = (await ScalarAsync<string>("SELECT before::text || after::text FROM platform.audit_log WHERE action = 'settings.business.updated'"))!;
-        audit.ShouldContain("La Tienda");
-        audit.ShouldContain("Mi Tienda");
+        Assert.Contains("La Tienda", audit);
+        Assert.Contains("Mi Tienda", audit);
     }
 
     [Fact]
@@ -97,9 +87,9 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
 
         var response = await admin.SendAsync(Patch(new { tax_id = "900123456-7" }, "\"1\""));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await ReadAsync(response))["code"]!.GetValue<string>().ShouldBe("INVALID_TAX_ID");
-        (await ScalarAsync<string>("SELECT tax_id FROM organization.business_settings")).ShouldBe("800197268-4");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("INVALID_TAX_ID", (await ReadAsync(response))["code"]!.GetValue<string>());
+        Assert.Equal("800197268-4", (await ScalarAsync<string>("SELECT tax_id FROM organization.business_settings")));
     }
 
     [Fact]
@@ -108,7 +98,7 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
         var admin = await CreateAdminClientAsync();
 
         // Changing the currency is fine before the first sale (a PATCH to the same value is always fine).
-        (await admin.SendAsync(Patch(new { base_currency = "USD" }, "\"1\""))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(Patch(new { base_currency = "USD" }, "\"1\""))).StatusCode);
 
         // Sales calls the lock inside its transaction.
         await WithScopeAsync(async sp =>
@@ -119,13 +109,13 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
         });
 
         var locked = await admin.SendAsync(Patch(new { base_currency = "COP" }, "\"2\""));
-        locked.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await ReadAsync(locked))["code"]!.GetValue<string>().ShouldBe("CURRENCY_LOCKED");
-        (await ScalarAsync<string>("SELECT base_currency FROM organization.business_settings")).ShouldBe("USD");
+        Assert.Equal(HttpStatusCode.Conflict, locked.StatusCode);
+        Assert.Equal("CURRENCY_LOCKED", (await ReadAsync(locked))["code"]!.GetValue<string>());
+        Assert.Equal("USD", (await ScalarAsync<string>("SELECT base_currency FROM organization.business_settings")));
 
         // Other fields stay editable, and re-sending the same currency is not a change.
-        (await admin.SendAsync(Patch(new { base_currency = "USD", trade_name = "Otra" }, "\"2\""))).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ReadAsync(await admin.GetAsync("/api/v1/settings/business")))["currency_locked"]!.GetValue<bool>().ShouldBeTrue();
+        Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(Patch(new { base_currency = "USD", trade_name = "Otra" }, "\"2\""))).StatusCode);
+        Assert.True((await ReadAsync(await admin.GetAsync("/api/v1/settings/business")))["currency_locked"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -140,7 +130,7 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
             await tx.RollbackAsync();
         });
 
-        (await ScalarAsync<DateTime?>("SELECT currency_locked_at FROM organization.business_settings")).ShouldBeNull();
+        Assert.Null((await ScalarAsync<DateTime?>("SELECT currency_locked_at FROM organization.business_settings")));
     }
 
     [Fact]
@@ -150,13 +140,13 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
 
         var snapshot = await WithScopeAsync(sp => sp.GetRequiredService<IBusinessSettingsReader>().GetAsync());
 
-        snapshot.ShouldNotBeNull();
-        snapshot.BaseCurrency.ShouldBe("COP");
-        snapshot.CurrencyMinorUnits.ShouldBe(0);
-        snapshot.PricesIncludeTax.ShouldBeTrue();
-        snapshot.Timezone.ShouldBe("America/Bogota");
-        snapshot.TaxId.ShouldBe("800197268-4");
-        snapshot.RoundingMode.ShouldBe(OpenPos.SharedKernel.ValueObjects.RoundingMode.HalfUp);
+        Assert.NotNull(snapshot);
+        Assert.Equal("COP", snapshot.BaseCurrency);
+        Assert.Equal(0, snapshot.CurrencyMinorUnits);
+        Assert.True(snapshot.PricesIncludeTax);
+        Assert.Equal("America/Bogota", snapshot.Timezone);
+        Assert.Equal("800197268-4", snapshot.TaxId);
+        Assert.Equal(OpenPos.SharedKernel.ValueObjects.RoundingMode.HalfUp, snapshot.RoundingMode);
     }
 
     [Fact]
@@ -165,14 +155,14 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
         await CompleteSetupAsync();
         var cashier = await CreateCashierClientAsync();
 
-        (await cashier.Client.GetAsync("/api/v1/settings/business")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cashier.Client.GetAsync("/api/v1/settings/business")).StatusCode);
 
         // A supervisor can read the settings (Annex A) but not update them.
         var (supervisor, _) = await CreateSupervisorClientAsync();
-        (await supervisor.GetAsync("/api/v1/settings/business")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.GetAsync("/api/v1/settings/business")).StatusCode);
         var denied = await supervisor.SendAsync(Patch(new { trade_name = "x" }, "\"1\""));
-        denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ReadAsync(denied))["detail"]!.GetValue<string>().ShouldBe("settings.business.update");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("settings.business.update", (await ReadAsync(denied))["detail"]!.GetValue<string>());
     }
 
     // ----- logo ---------------------------------------------------------------------------------------------------------
@@ -218,10 +208,10 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
 
         var response = await admin.SendAsync(Logo(png, "image/png", "logo.png"));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var body = await ReadAsync(response);
-        body["content_type"]!.GetValue<string>().ShouldBe("image/png");
-        body["monochrome_width"]!.GetValue<int>().ShouldBe(384);
+        Assert.Equal("image/png", body["content_type"]!.GetValue<string>());
+        Assert.Equal(384, body["monochrome_width"]!.GetValue<int>());
         var originalId = body["logo_asset_id"]!.GetValue<Guid>();
         var monoId = body["logo_mono_asset_id"]!.GetValue<Guid>();
 
@@ -229,13 +219,13 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
         {
             var store = sp.GetRequiredService<IAssetStore>();
             await using var original = await store.OpenAsync(originalId);
-            original!.Info.ContentType.ShouldBe("image/png");
-            original.Info.Size.ShouldBe(png.Length);
+            Assert.Equal("image/png", original!.Info.ContentType);
+            Assert.Equal(png.Length, original.Info.Size);
 
             await using var mono = await store.OpenAsync(monoId);
             using var bitmap = SKBitmap.Decode(mono!.Content);
-            bitmap.Width.ShouldBe(384);
-            bitmap.Height.ShouldBe(192); // aspect ratio kept
+            Assert.Equal(384, bitmap.Width);
+            Assert.Equal(192, bitmap.Height); // aspect ratio kept
             var colors = new HashSet<uint>();
             for (var y = 0; y < bitmap.Height; y += 4)
             {
@@ -245,18 +235,18 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
                 }
             }
 
-            colors.Count.ShouldBe(2); // only black and white
+            Assert.Equal(2, colors.Count); // only black and white
         });
 
-        (await ScalarAsync<Guid>("SELECT logo_asset_id FROM organization.business_settings")).ShouldBe(originalId);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.assets")).ShouldBe(2);
+        Assert.Equal(originalId, (await ScalarAsync<Guid>("SELECT logo_asset_id FROM organization.business_settings")));
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.assets")));
 
         // Replacing the logo deletes the previous assets.
         var replaced = await admin.SendAsync(Logo(CreateJpeg(500, 500), "image/jpeg", "logo.jpg"));
-        replaced.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ReadAsync(replaced))["content_type"]!.GetValue<string>().ShouldBe("image/jpeg");
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.assets")).ShouldBe(2);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.assets WHERE id = @id", ("id", originalId))).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        Assert.Equal("image/jpeg", (await ReadAsync(replaced))["content_type"]!.GetValue<string>());
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.assets")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.assets WHERE id = @id", ("id", originalId))));
     }
 
     [Fact]
@@ -267,10 +257,10 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
 
         var response = await admin.SendAsync(Logo(svg, "image/svg+xml", "logo.svg"));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var body = await ReadAsync(response);
-        body["content_type"]!.GetValue<string>().ShouldBe("image/svg+xml");
-        body["logo_mono_asset_id"].ShouldBeNull();
+        Assert.Equal("image/svg+xml", body["content_type"]!.GetValue<string>());
+        Assert.Null(body["logo_mono_asset_id"]);
     }
 
     [Fact]
@@ -282,9 +272,9 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
 
         var response = await admin.SendAsync(Logo(big, "image/png", "big.png"));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await ReadAsync(response))["code"]!.GetValue<string>().ShouldBe("LOGO_TOO_LARGE");
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.assets")).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("LOGO_TOO_LARGE", (await ReadAsync(response))["code"]!.GetValue<string>());
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.assets")));
     }
 
     [Theory]
@@ -297,8 +287,8 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
 
         var response = await admin.SendAsync(Logo(gif, declared == "image/gif" ? "image/gif" : "image/png", "logo.png"));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await ReadAsync(response))["code"]!.GetValue<string>().ShouldBe("LOGO_INVALID_TYPE");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("LOGO_INVALID_TYPE", (await ReadAsync(response))["code"]!.GetValue<string>());
     }
 
     [Fact]
@@ -306,11 +296,11 @@ public sealed class BusinessSettingsTests(OpenPosFixture fixture) : ApiTestBase(
     {
         var admin = await CreateAdminClientAsync();
         var corrupt = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, 5 };
-        (await admin.SendAsync(Logo(corrupt, "image/png", "a.png"))).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.SendAsync(Logo(corrupt, "image/png", "a.png"))).StatusCode);
 
         var evil = "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"u8.ToArray();
         var response = await admin.SendAsync(Logo(evil, "image/svg+xml", "a.svg"));
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await ReadAsync(response))["code"]!.GetValue<string>().ShouldBe("LOGO_INVALID_TYPE");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("LOGO_INVALID_TYPE", (await ReadAsync(response))["code"]!.GetValue<string>());
     }
 }

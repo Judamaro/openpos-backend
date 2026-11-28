@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using System.Text;
-using CsvHelper;
-using CsvHelper.Configuration;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Services;
 
@@ -58,7 +51,7 @@ internal sealed class ProductCsvCodec : IProductCsvCodec
             }
 
             csv.NextRecord();
-            foreach (var issue in issues.OrderBy(i => i.Row))
+            foreach (var issue in issues.OrderBy(issue => issue.Row))
             {
                 csv.WriteField(issue.Row);
                 csv.WriteField(issue.Column);
@@ -90,7 +83,7 @@ internal sealed class ProductCsvCodec : IProductCsvCodec
             return null;
         }
 
-        var header = record.Select(h => h.Trim().ToLowerInvariant()).ToList();
+        var header = record.Select(item => item.Trim().ToLowerInvariant()).ToList();
         if (!header.Contains("sku"))
         {
             return null;

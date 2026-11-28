@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace OpenPos.Infrastructure.Json;
 
 /// <summary>Serializer settings for internal persistence (outbox payloads, idempotent responses): snake_case, string enums.</summary>
-public static class InternalJson
+internal static class InternalJson
 {
+    /// <summary>Gets the shared, read-only serializer options.</summary>
     public static JsonSerializerOptions Options { get; } = Create();
 
     private static JsonSerializerOptions Create()

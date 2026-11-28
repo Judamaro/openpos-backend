@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text;
 
 namespace OpenPos.Infrastructure.Json;
 
-public static class NamingHelper
+/// <summary>Name-casing helpers shared by validation, persistence and logging.</summary>
+internal static class NamingHelper
 {
     /// <summary>PascalCase to snake_case (<c>MaxDiscountPercent</c> becomes <c>max_discount_percent</c>).</summary>
+    /// <param name="name">The PascalCase name.</param>
+    /// <returns>The snake_case name; empty or null input is returned unchanged.</returns>
     public static string ToSnakeCase(string name)
     {
         if (string.IsNullOrEmpty(name))
@@ -13,31 +15,33 @@ public static class NamingHelper
             return name;
         }
 
-        var sb = new StringBuilder(name.Length + 4);
-        for (var i = 0; i < name.Length; i++)
+        var builder = new StringBuilder(name.Length + 4);
+        for (var index = 0; index < name.Length; index++)
         {
-            var c = name[i];
-            if (char.IsUpper(c))
+            var character = name[index];
+            if (char.IsUpper(character))
             {
-                var prevLowerOrDigit = i > 0 && (char.IsLower(name[i - 1]) || char.IsDigit(name[i - 1]));
-                var nextLower = i + 1 < name.Length && char.IsLower(name[i + 1]);
-                if (i > 0 && (prevLowerOrDigit || (char.IsUpper(name[i - 1]) && nextLower)))
+                var prevLowerOrDigit = index > 0 && (char.IsLower(name[index - 1]) || char.IsDigit(name[index - 1]));
+                var nextLower = index + 1 < name.Length && char.IsLower(name[index + 1]);
+                if (index > 0 && (prevLowerOrDigit || (char.IsUpper(name[index - 1]) && nextLower)))
                 {
-                    sb.Append('_');
+                    builder.Append('_');
                 }
 
-                sb.Append(char.ToLowerInvariant(c));
+                builder.Append(char.ToLowerInvariant(character));
             }
             else
             {
-                sb.Append(c);
+                builder.Append(character);
             }
         }
 
-        return sb.ToString();
+        return builder.ToString();
     }
 
     /// <summary>Converts a path like <c>Lines[0].UnitPrice</c> to <c>lines[0].unit_price</c>.</summary>
+    /// <param name="path">Dot-separated property path.</param>
+    /// <returns>The path with every segment in snake_case.</returns>
     public static string ToSnakeCasePath(string path) =>
         string.Join('.', path.Split('.').Select(ToSnakeCase));
 }

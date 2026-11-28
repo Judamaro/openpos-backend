@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Cash.Domain;
 
@@ -9,24 +7,28 @@ public sealed record CashBreakdown
 {
     private CashBreakdown(IReadOnlyDictionary<decimal, int> counts) => Counts = counts;
 
-    /// <summary>Denomination value to number of pieces (never zero or negative).</summary>
+    /// <summary>Gets the denomination value to number of pieces (never zero or negative).</summary>
     public IReadOnlyDictionary<decimal, int> Counts { get; }
 
-    public decimal Total => Counts.Sum(c => c.Key * c.Value);
+    /// <summary>Gets the sum of every denomination times its number of pieces.</summary>
+    public decimal Total => Counts.Sum(count => count.Key * count.Value);
 
+    /// <summary>Builds a breakdown from its lines: repeated denominations are added and zero counts dropped.</summary>
+    /// <param name="lines">The denomination values and their number of pieces.</param>
+    /// <returns>The breakdown, or a validation error for an invalid denomination or count.</returns>
     public static Result<CashBreakdown> Create(IEnumerable<(decimal Value, int Count)> lines)
     {
-        var counts = new SortedDictionary<decimal, int>(Comparer<decimal>.Create((a, b) => b.CompareTo(a)));
+        var counts = new SortedDictionary<decimal, int>(Comparer<decimal>.Create((first, second) => second.CompareTo(first)));
         foreach (var (value, count) in lines)
         {
             if (value <= 0 || decimal.Round(value, 4) != value)
             {
-                return Error.Validation("breakdown", "denominations must be greater than zero", "invalid_denomination");
+                return CashSessionErrors.InvalidDenomination();
             }
 
             if (count < 0)
             {
-                return Error.Validation("breakdown", "counts must not be negative", "invalid_quantity");
+                return CashSessionErrors.InvalidQuantity();
             }
 
             if (count == 0)
@@ -41,8 +43,10 @@ public sealed record CashBreakdown
     }
 
     /// <summary>The declared total must equal the sum of the breakdown (BREAKDOWN_MISMATCH).</summary>
+    /// <param name="declaredTotal">The total the cashier declared.</param>
+    /// <returns>Success, or BREAKDOWN_MISMATCH.</returns>
     public Result VerifyTotal(decimal declaredTotal) =>
         Total == declaredTotal
             ? Result.Success()
-            : Error.From(ErrorCodes.BreakdownMismatch, detail: $"The breakdown adds up to {Total:0.####} but {declaredTotal:0.####} was declared");
+            : CashSessionErrors.BreakdownMismatch(Total, declaredTotal);
 }

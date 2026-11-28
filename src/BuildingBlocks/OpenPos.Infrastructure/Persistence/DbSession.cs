@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Data;
-using System.Data.Common;
-using Npgsql;
-using OpenPos.Application.Abstractions.Persistence;
 
 namespace OpenPos.Infrastructure.Persistence;
 
@@ -10,17 +6,22 @@ namespace OpenPos.Infrastructure.Persistence;
 /// Scoped holder of the single <see cref="NpgsqlConnection"/> and <see cref="NpgsqlTransaction"/> used by every
 /// module DbContext and by Dapper during a request, command or job (spec §4.4).
 /// </summary>
+/// <param name="dataSource">Source of the connection, opened lazily on first use.</param>
 internal sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession, IUnitOfWork, IAsyncDisposable, IDisposable
 {
     private NpgsqlConnection? _connection;
     private NpgsqlTransaction? _transaction;
 
+    /// <inheritdoc />
     public DbConnection Connection => _connection ??= dataSource.OpenConnection();
 
+    /// <inheritdoc />
     public DbTransaction? Transaction => _transaction;
 
+    /// <inheritdoc />
     public bool IsActive => _transaction is not null;
 
+    /// <inheritdoc />
     public async Task<ITransactionScope> BeginAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted, CancellationToken cancellationToken = default)
     {
         if (_transaction is not null)
@@ -33,6 +34,7 @@ internal sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession, IUnit
         return new OwnedScope(this, _transaction);
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         _transaction?.Dispose();
@@ -41,6 +43,7 @@ internal sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession, IUnit
         _connection = null;
     }
 
+    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         if (_transaction is not null)

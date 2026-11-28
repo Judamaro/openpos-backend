@@ -1,22 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Pagination;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Contracts.Events;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Security;
-using OpenPos.SharedKernel.Time;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Catalog.Application.Products;
 
+/// <summary>The variant data of a product creation.</summary>
+/// <param name="Id">A client-supplied id, or null to generate one.</param>
+/// <param name="Sku">The SKU; generated from the category prefix when blank.</param>
+/// <param name="NameSuffix">The name suffix, or null.</param>
+/// <param name="Price">The selling price.</param>
+/// <param name="Cost">The cost; 0 when null.</param>
+/// <param name="LowStockThreshold">The low-stock threshold, or null.</param>
+/// <param name="Barcodes">The barcodes, or null for none.</param>
 public sealed record CreateVariantInput(Guid? Id, [property: SensitiveDataExempt] string? Sku, string? NameSuffix, decimal Price, decimal? Cost, decimal? LowStockThreshold, IReadOnlyList<BarcodeInput>? Barcodes);
 
+/// <summary>Creates a product with its default variant.</summary>
+/// <param name="Id">A client-supplied id, or null to generate one.</param>
+/// <param name="CategoryId">The category, or null.</param>
+/// <param name="Name">The name.</param>
+/// <param name="Description">The description.</param>
+/// <param name="Brand">The brand.</param>
+/// <param name="TaxProfileId">The tax profile, or null to inherit.</param>
+/// <param name="TrackStock">Whether the stock is tracked; true when null.</param>
+/// <param name="SellBy">Whether the product is sold by unit or by weight; unit when null.</param>
+/// <param name="Uom">The unit of measure, or null for the default of the sell-by mode.</param>
+/// <param name="AllowZeroPrice">Whether a zero price is allowed; false when null.</param>
+/// <param name="AllowNegativeStock">Whether the stock may go negative; false when null.</param>
+/// <param name="NoDiscount">Whether discounts are blocked; false when null.</param>
+/// <param name="ImageAssetId">The image asset, or null.</param>
+/// <param name="Variant">The default variant.</param>
 public sealed record CreateProductCommand(
     Guid? Id,
     Guid? CategoryId,
@@ -33,27 +43,55 @@ public sealed record CreateProductCommand(
     Guid? ImageAssetId,
     CreateVariantInput Variant) : ICommand<ProductDto>;
 
+/// <summary>Updates a product, its default variant and its barcodes.</summary>
+/// <param name="Id">The product.</param>
+/// <param name="ExpectedVersion">The version the client saw (<c>If-Match</c>).</param>
+/// <param name="Patch">The product fields to change.</param>
+/// <param name="Variant">The variant fields to change, or null.</param>
+/// <param name="Barcodes">The complete barcode set, or null to keep the current one.</param>
 public sealed record UpdateProductCommand(Guid Id, int ExpectedVersion, ProductPatch Patch, VariantPatch? Variant, IReadOnlyList<BarcodeInput>? Barcodes) : ICommand<ProductDto>;
 
+/// <summary>Archives a product and its variant.</summary>
+/// <param name="Id">The product.</param>
 public sealed record ArchiveProductCommand(Guid Id) : ICommand<ProductDto>;
 
+/// <summary>Restores an archived product and its variant.</summary>
+/// <param name="Id">The product.</param>
 public sealed record RestoreProductCommand(Guid Id) : ICommand<ProductDto>;
 
+/// <summary>Soft-deletes a product and its variant.</summary>
+/// <param name="Id">The product.</param>
 public sealed record DeleteProductCommand(Guid Id) : ICommand;
 
+/// <summary>Gets a product with its default variant.</summary>
+/// <param name="Id">The product.</param>
 public sealed record GetProductQuery(Guid Id) : IQuery<ProductDto>;
 
+/// <summary>Lists products with cursor pagination.</summary>
+/// <param name="Filter">The filter and the page request.</param>
 public sealed record ListProductsQuery(ProductListFilter Filter) : IQuery<CursorPage<ProductDto>>;
 
 /// <summary>PUT /variants/{id}/price: sensitive (★), audited with before and after, appends to price_history and publishes <c>price.changed</c>.</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ExpectedVersion">The version the client saw (<c>If-Match</c>).</param>
+/// <param name="Price">The new selling price.</param>
+/// <param name="Cost">The new cost, or null to keep the current one.</param>
+/// <param name="Reason">The reason for the change, or null.</param>
 [Audited(PermissionCodes.CatalogPricesUpdate)]
 public sealed record ChangeVariantPriceCommand(Guid VariantId, int ExpectedVersion, decimal Price, decimal? Cost, string? Reason) : ICommand<VariantDto>;
 
+/// <summary>Lists the price history of a variant.</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="Limit">The page size, or null for the default.</param>
+/// <param name="Cursor">The cursor of the page, or null for the first one.</param>
 public sealed record ListPriceHistoryQuery(Guid VariantId, int? Limit, string? Cursor) : IQuery<CursorPage<PriceHistoryDto>>;
 
 /// <summary>Shared validation of barcodes and references used by the create/update handlers and the importer.</summary>
 internal static class ProductRules
 {
+    /// <summary>Parses and validates the barcodes sent by a client.</summary>
+    /// <param name="inputs">The barcodes, or null for none.</param>
+    /// <returns>The barcodes, or the validation error.</returns>
     public static Result<IReadOnlyList<Barcode>> ParseBarcodes(IReadOnlyList<BarcodeInput>? inputs)
     {
         var list = new List<Barcode>();
@@ -64,7 +102,7 @@ internal static class ProductRules
             {
                 if (!BarcodeSymbologies.TryParse(input.Symbology, out var parsed))
                 {
-                    return Error.Validation("barcodes", $"unknown symbology '{input.Symbology}'", "invalid_symbology");
+                    return ProductErrors.UnknownSymbology(input.Symbology);
                 }
 
                 symbology = parsed;
@@ -83,6 +121,11 @@ internal static class ProductRules
     }
 
     /// <summary>BARCODE_TAKEN (with the SKU that owns the code in the detail) when another variant already has one of the codes.</summary>
+    /// <param name="products">The product repository.</param>
+    /// <param name="barcodes">The barcodes to check.</param>
+    /// <param name="variantId">The variant that may own them, or null for a new variant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, or BARCODE_TAKEN.</returns>
     public static async Task<Result> EnsureBarcodesFree(IProductRepository products, IReadOnlyList<Barcode> barcodes, Guid? variantId, CancellationToken cancellationToken)
     {
         if (barcodes.Count == 0)
@@ -90,14 +133,25 @@ internal static class ProductRules
             return Result.Success();
         }
 
-        var owners = await products.FindBarcodeOwnersAsync([.. barcodes.Select(b => b.Value)], cancellationToken);
-        var clash = owners.FirstOrDefault(o => o.VariantId != variantId);
+        var owners = await products.FindBarcodeOwnersAsync([.. barcodes.Select(barcode => barcode.Value)], cancellationToken);
+        var clash = owners.FirstOrDefault(owner => owner.VariantId != variantId);
         return clash is null
             ? Result.Success()
-            : Error.From(ErrorCodes.BarcodeTaken, detail: $"The barcode {clash.Code} already belongs to SKU {clash.Sku}").WithExtension("sku", clash.Sku).WithExtension("barcode", clash.Code);
+            : ProductErrors.BarcodeTaken(clash.Code, clash.Sku);
     }
 }
 
+/// <summary>Handles the product queries and commands (CAT-01).</summary>
+/// <param name="products">The product repository.</param>
+/// <param name="categories">The category repository.</param>
+/// <param name="taxProfiles">The tax profile repository.</param>
+/// <param name="skuSequence">The SKU sequence.</param>
+/// <param name="queries">The product read side.</param>
+/// <param name="unitOfWork">The unit of work.</param>
+/// <param name="actor">The current actor.</param>
+/// <param name="clock">The clock.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class ProductHandlers(
     IProductRepository products,
     ICategoryRepository categories,
@@ -119,22 +173,26 @@ internal sealed class ProductHandlers(
     ICommandHandler<DeleteProductCommand, Unit>,
     ICommandHandler<ChangeVariantPriceCommand, VariantDto>
 {
+    /// <inheritdoc />
     public async Task<Result<ProductDto>> Handle(GetProductQuery query, CancellationToken cancellationToken) =>
-        await queries.GetAsync(query.Id, cancellationToken) is { } product ? product : Error.NotFound("Product not found");
+        await queries.GetAsync(query.Id, cancellationToken) is { } product ? product : ProductErrors.NotFound();
 
+    /// <inheritdoc />
     public async Task<Result<CursorPage<ProductDto>>> Handle(ListProductsQuery query, CancellationToken cancellationToken) =>
         await queries.ListAsync(query.Filter with { Limit = PageLimits.Normalize(query.Filter.Limit) }, cancellationToken);
 
+    /// <inheritdoc />
     public async Task<Result<CursorPage<PriceHistoryDto>>> Handle(ListPriceHistoryQuery query, CancellationToken cancellationToken)
     {
         if (await queries.GetVariantAsync(query.VariantId, cancellationToken) is null)
         {
-            return Error.NotFound("Variant not found");
+            return ProductErrors.VariantNotFound();
         }
 
         return await queries.PriceHistoryAsync(query.VariantId, PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<Result<ProductDto>> Handle(CreateProductCommand command, CancellationToken cancellationToken)
     {
         var references = await CheckReferences(command.CategoryId, command.TaxProfileId, cancellationToken);
@@ -173,7 +231,7 @@ internal sealed class ProductHandlers(
         }
         else if (await products.SkuExistsAsync(sku.Trim(), null, cancellationToken))
         {
-            return Error.From(ErrorCodes.SkuTaken, detail: $"The SKU {sku.Trim()} is already in use");
+            return ProductErrors.SkuTaken(sku.Trim());
         }
 
         var barcodes = ProductRules.ParseBarcodes(input.Barcodes);
@@ -209,13 +267,14 @@ internal sealed class ProductHandlers(
         return dto;
     }
 
+    /// <inheritdoc />
     public async Task<Result<ProductDto>> Handle(UpdateProductCommand command, CancellationToken cancellationToken)
     {
         var product = await products.GetAsync(command.Id, cancellationToken);
         var variant = product is null ? null : await products.GetDefaultVariantAsync(product.Id, cancellationToken);
         if (product is null || variant is null)
         {
-            return Error.NotFound("Product not found");
+            return ProductErrors.NotFound();
         }
 
         var version = product.EnsureVersion(command.ExpectedVersion);
@@ -244,7 +303,7 @@ internal sealed class ProductHandlers(
         changed.AddRange(productChanges.Value);
         if (!product.AllowZeroPrice && variant.Price == 0)
         {
-            return Error.From(ErrorCodes.ZeroPriceNotAllowed, detail: "The variant price is zero; change the price before disallowing zero prices");
+            return ProductErrors.VariantPriceIsZero();
         }
 
         if (command.Variant is { } patch)
@@ -252,7 +311,7 @@ internal sealed class ProductHandlers(
             if (patch.Sku is not null && !string.Equals(patch.Sku.Trim(), variant.Sku, StringComparison.OrdinalIgnoreCase)
                 && await products.SkuExistsAsync(patch.Sku.Trim(), variant.Id, cancellationToken))
             {
-                return Error.From(ErrorCodes.SkuTaken, detail: $"The SKU {patch.Sku.Trim()} is already in use");
+                return ProductErrors.SkuTaken(patch.Sku.Trim());
             }
 
             var variantChanges = variant.Update(patch);
@@ -278,14 +337,14 @@ internal sealed class ProductHandlers(
                 return free.Error;
             }
 
-            var current = variant.Barcodes.Select(b => b.Code).Order().ToList();
+            var current = variant.Barcodes.Select(barcode => barcode.Code).Order().ToList();
             var set = variant.SetBarcodes(barcodes.Value);
             if (set.IsFailure)
             {
                 return set.Error;
             }
 
-            if (!current.SequenceEqual(variant.Barcodes.Select(b => b.Code).Order()))
+            if (!current.SequenceEqual(variant.Barcodes.Select(barcode => barcode.Code).Order()))
             {
                 changed.Add("barcodes");
             }
@@ -305,19 +364,24 @@ internal sealed class ProductHandlers(
         return before!;
     }
 
-    public Task<Result<ProductDto>> Handle(ArchiveProductCommand command, CancellationToken cancellationToken) => SetArchived(command.Id, archive: true, cancellationToken);
+    /// <inheritdoc />
+    public Task<Result<ProductDto>> Handle(ArchiveProductCommand command, CancellationToken cancellationToken) =>
+        SetArchived(command.Id, archive: true, cancellationToken);
 
-    public Task<Result<ProductDto>> Handle(RestoreProductCommand command, CancellationToken cancellationToken) => SetArchived(command.Id, archive: false, cancellationToken);
+    /// <inheritdoc />
+    public Task<Result<ProductDto>> Handle(RestoreProductCommand command, CancellationToken cancellationToken) =>
+        SetArchived(command.Id, archive: false, cancellationToken);
 
+    /// <inheritdoc />
     public async Task<Result<Unit>> Handle(DeleteProductCommand command, CancellationToken cancellationToken)
     {
         var product = await products.GetAsync(command.Id, cancellationToken);
         if (product is null)
         {
-            return Error.NotFound("Product not found");
+            return ProductErrors.NotFound();
         }
 
-        var variants = await products.GetByVariantIdsAsync([.. (await products.GetDefaultVariantAsync(product.Id, cancellationToken) is { } v ? [v.Id] : Array.Empty<Guid>())], cancellationToken);
+        var variants = await products.GetByVariantIdsAsync([.. (await products.GetDefaultVariantAsync(product.Id, cancellationToken) is { } defaultVariant ? [defaultVariant.Id] : Array.Empty<Guid>())], cancellationToken);
         var now = clock.UtcNow;
         foreach (var (_, variant) in variants)
         {
@@ -335,12 +399,13 @@ internal sealed class ProductHandlers(
         return Unit.Value;
     }
 
+    /// <inheritdoc />
     public async Task<Result<VariantDto>> Handle(ChangeVariantPriceCommand command, CancellationToken cancellationToken)
     {
         var found = await products.GetVariantAsync(command.VariantId, cancellationToken);
         if (found is null)
         {
-            return Error.NotFound("Variant not found");
+            return ProductErrors.VariantNotFound();
         }
 
         var (variant, product) = found.Value;
@@ -385,7 +450,7 @@ internal sealed class ProductHandlers(
         var variant = product is null ? null : await products.GetDefaultVariantAsync(product.Id, cancellationToken);
         if (product is null || variant is null)
         {
-            return Error.NotFound("Product not found");
+            return ProductErrors.NotFound();
         }
 
         var wasArchived = product.Status == ItemStatus.Archived;
@@ -423,34 +488,34 @@ internal sealed class ProductHandlers(
     }
 
     /// <summary>Audit trail view: barcode values are left out (long digit strings must not be mistaken for card numbers and redacted).</summary>
-    private static object? AuditView(ProductDto? p) => p is null
+    private static object? AuditView(ProductDto? product) => product is null
         ? null
         : new
         {
-            id = p.Id,
-            name = p.Name,
-            category_id = p.CategoryId,
-            tax_profile_id = p.TaxProfileId,
-            track_stock = p.TrackStock,
-            sell_by = p.SellBy,
-            uom = p.Uom,
-            status = p.Status,
-            sku = p.Variant.Sku,
-            price = p.Variant.Price,
-            cost = p.Variant.Cost,
-            barcode_count = p.Variant.Barcodes.Count,
+            id = product.Id,
+            name = product.Name,
+            category_id = product.CategoryId,
+            tax_profile_id = product.TaxProfileId,
+            track_stock = product.TrackStock,
+            sell_by = product.SellBy,
+            uom = product.Uom,
+            status = product.Status,
+            sku = product.Variant.Sku,
+            price = product.Variant.Price,
+            cost = product.Variant.Cost,
+            barcode_count = product.Variant.Barcodes.Count,
         };
 
     private async Task<Result> CheckReferences(Guid? categoryId, Guid? taxProfileId, CancellationToken cancellationToken)
     {
         if (categoryId is { } category && await categories.GetAsync(category, cancellationToken) is null)
         {
-            return Error.Validation("category_id", "the category does not exist", "unknown_category");
+            return CategoryErrors.Unknown();
         }
 
         if (taxProfileId is { } profile && !await taxProfiles.IsActiveAsync(profile, cancellationToken))
         {
-            return Error.Validation("tax_profile_id", "the tax profile does not exist or is inactive", "unknown_tax_profile");
+            return TaxProfileErrors.UnknownProfile();
         }
 
         return Result.Success();

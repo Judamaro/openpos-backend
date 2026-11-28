@@ -1,16 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
 
 namespace OpenPos.Application.Abstractions.Reporting;
 
+/// <summary>Kind of data of a report column; drives its formatting.</summary>
 public enum TabularColumnKind
 {
+    /// <summary>Free text.</summary>
     Text,
+
+    /// <summary>Whole number.</summary>
     Integer,
+
+    /// <summary>Decimal number.</summary>
     Decimal,
+
+    /// <summary>Amount of money in the column currency.</summary>
     Money,
+
+    /// <summary>Calendar date.</summary>
     Date,
+
+    /// <summary>Instant rendered in UTC.</summary>
     DateTime,
+
+    /// <summary>True or false.</summary>
     Boolean,
 }
 
@@ -18,18 +31,42 @@ public enum TabularColumnKind
 /// A column of a tabular report. <see cref="Currency"/> and <see cref="MinorUnits"/> are only meaningful for <see cref="TabularColumnKind.Money"/>:
 /// the CSV header then reads <c>header (COP)</c> (REP-02 RN-1) and the values keep the minor units of the currency.
 /// </summary>
+/// <param name="Header">Column title.</param>
+/// <param name="Kind">Kind of data.</param>
+/// <param name="Currency">Currency code of a money column.</param>
+/// <param name="MinorUnits">Decimals of a money column.</param>
 public sealed record TabularColumn(string Header, TabularColumnKind Kind = TabularColumnKind.Text, string? Currency = null, int MinorUnits = 2)
 {
+    /// <summary>Creates a text column.</summary>
+    /// <param name="header">Column title.</param>
+    /// <returns>The column.</returns>
     public static TabularColumn Text(string header) => new(header);
 
+    /// <summary>Creates an integer column.</summary>
+    /// <param name="header">Column title.</param>
+    /// <returns>The column.</returns>
     public static TabularColumn Integer(string header) => new(header, TabularColumnKind.Integer);
 
+    /// <summary>Creates a decimal number column.</summary>
+    /// <param name="header">Column title.</param>
+    /// <returns>The column.</returns>
     public static TabularColumn Number(string header) => new(header, TabularColumnKind.Decimal);
 
+    /// <summary>Creates a money column.</summary>
+    /// <param name="header">Column title.</param>
+    /// <param name="currency">Currency code shown in the header.</param>
+    /// <param name="minorUnits">Decimals of the currency.</param>
+    /// <returns>The column.</returns>
     public static TabularColumn Money(string header, string currency, int minorUnits) => new(header, TabularColumnKind.Money, currency, minorUnits);
 
+    /// <summary>Creates a UTC date-time column.</summary>
+    /// <param name="header">Column title.</param>
+    /// <returns>The column.</returns>
     public static TabularColumn DateTimeUtc(string header) => new(header, TabularColumnKind.DateTime);
 
+    /// <summary>Creates a boolean column.</summary>
+    /// <param name="header">Column title.</param>
+    /// <returns>The column.</returns>
     public static TabularColumn Flag(string header) => new(header, TabularColumnKind.Boolean);
 
     /// <summary>The header as it is written: money columns carry their currency.</summary>
@@ -41,6 +78,11 @@ public sealed record TabularColumn(string Header, TabularColumnKind Kind = Tabul
 /// <see cref="DateOnly"/>, <see cref="bool"/> or null. <see cref="Header"/> lists the lines of the PDF heading (business, range, filters,
 /// generated at, user: REP-02 RN-2); the CSV only carries the table.
 /// </summary>
+/// <param name="Title">Report title.</param>
+/// <param name="FileBaseName">File name without extension.</param>
+/// <param name="Columns">Column definitions.</param>
+/// <param name="Rows">Row values, aligned with <paramref name="Columns"/>.</param>
+/// <param name="Header">Lines of the PDF heading as label/value pairs.</param>
 public sealed record TabularReport(
     string Title,
     string FileBaseName,
@@ -48,13 +90,23 @@ public sealed record TabularReport(
     IReadOnlyList<IReadOnlyList<object?>> Rows,
     IReadOnlyList<KeyValuePair<string, string>> Header);
 
+/// <summary>A generated file ready to be returned to the client.</summary>
+/// <param name="Content">File bytes.</param>
+/// <param name="ContentType">MIME type.</param>
+/// <param name="FileName">Suggested file name.</param>
 public sealed record ExportedFile(byte[] Content, string ContentType, string FileName);
 
+/// <summary>Options of the CSV exporter.</summary>
+/// <param name="Delimiter">Field delimiter.</param>
 public sealed record CsvExportOptions(char Delimiter = ',');
 
 /// <summary>Formats shared by the exporters: invariant culture, dot as decimal separator and no thousands separator (REP-02 RN-1).</summary>
 public static class TabularFormat
 {
+    /// <summary>Formats a cell value according to its column.</summary>
+    /// <param name="value">Cell value.</param>
+    /// <param name="column">Column the value belongs to.</param>
+    /// <returns>The invariant-culture text.</returns>
     public static string Cell(object? value, TabularColumn column) => value switch
     {
         null => string.Empty,
@@ -76,8 +128,13 @@ public static class TabularFormat
 public interface ITabularExporter
 {
     /// <summary>UTF-8 with BOM, one header row, dot decimals, no thousands separators, RFC 4180 quoting.</summary>
+    /// <param name="report">Report to export.</param>
+    /// <param name="options">CSV options, or null for the defaults.</param>
+    /// <returns>The CSV file.</returns>
     ExportedFile ToCsv(TabularReport report, CsvExportOptions? options = null);
 
     /// <summary>A4 PDF with the report heading and the table.</summary>
+    /// <param name="report">Report to export.</param>
+    /// <returns>The PDF file.</returns>
     ExportedFile ToPdf(TabularReport report);
 }

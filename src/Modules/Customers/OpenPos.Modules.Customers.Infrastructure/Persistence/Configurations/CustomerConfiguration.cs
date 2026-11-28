@@ -1,37 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Customers.Domain;
 
 namespace OpenPos.Modules.Customers.Infrastructure.Persistence.Configurations;
 
+/// <summary>EF Core mapping of the <see cref="Customer"/> aggregate.</summary>
 internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 {
-    public void Configure(EntityTypeBuilder<Customer> b)
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<Customer> builder)
     {
-        b.ToTable("customers");
-        b.HasKey(x => x.Id);
-        b.Ignore(x => x.DomainEvents);
-        b.Ignore(x => x.IsAnonymized);
-        b.Property(x => x.Type).HasUpperSnakeConversion(20);
-        b.Property(x => x.Status).HasUpperSnakeConversion(20);
-        b.Property(x => x.FullName).IsRequired().HasMaxLength(200);
-        b.Property(x => x.DocumentType).HasMaxLength(10);
-        b.Property(x => x.DocumentNumber).HasMaxLength(30);
-        b.Property(x => x.PhoneE164).HasMaxLength(20);
-        b.Property(x => x.Email).HasMaxLength(254);
-        b.Property(x => x.Address).HasMaxLength(300);
-        b.Property(x => x.City).HasMaxLength(100);
-        b.Property(x => x.TaxRegime).HasMaxLength(60);
-        b.Property(x => x.PrivacyPolicyVersion).HasMaxLength(40);
-        b.Property(x => x.Notes).HasMaxLength(1000);
-        b.Property(x => x.FiscalDataJson).HasColumnName("fiscal_data").HasColumnType("jsonb");
-        b.Property(x => x.SearchText).IsRequired();
+        builder.ToTable("customers");
+        builder.HasKey(customer => customer.Id);
+        builder.Ignore(customer => customer.DomainEvents);
+        builder.Ignore(customer => customer.IsAnonymized);
+        builder.Property(customer => customer.Type).HasUpperSnakeConversion(20);
+        builder.Property(customer => customer.Status).HasUpperSnakeConversion(20);
+        builder.Property(customer => customer.FullName).IsRequired().HasMaxLength(200);
+        builder.Property(customer => customer.DocumentType).HasMaxLength(10);
+        builder.Property(customer => customer.DocumentNumber).HasMaxLength(30);
+        builder.Property(customer => customer.PhoneE164).HasMaxLength(20);
+        builder.Property(customer => customer.Email).HasMaxLength(254);
+        builder.Property(customer => customer.Address).HasMaxLength(300);
+        builder.Property(customer => customer.City).HasMaxLength(100);
+        builder.Property(customer => customer.TaxRegime).HasMaxLength(60);
+        builder.Property(customer => customer.PrivacyPolicyVersion).HasMaxLength(40);
+        builder.Property(customer => customer.Notes).HasMaxLength(1000);
+        builder.Property(customer => customer.FiscalDataJson).HasColumnName("fiscal_data").HasColumnType("jsonb");
+        builder.Property(customer => customer.SearchText).IsRequired();
 
         // CLI-01 RN-2: each value is unique when present. The unique e-mail index is on lower(email) and, like the trigram index of the
         // search, is created with SQL in the migration.
-        b.HasIndex(x => new { x.DocumentType, x.DocumentNumber }).IsUnique().HasFilter("document_number IS NOT NULL");
-        b.HasIndex(x => x.PhoneE164).IsUnique().HasFilter("phone_e164 IS NOT NULL");
+        builder.HasIndex(customer => new { customer.DocumentType, customer.DocumentNumber }).IsUnique().HasFilter("document_number IS NOT NULL");
+        builder.HasIndex(customer => customer.PhoneE164).IsUnique().HasFilter("phone_e164 IS NOT NULL");
     }
 }

@@ -1,33 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Inventory.Application.Adjustments;
-using OpenPos.Modules.Inventory.Application.Imports;
-using OpenPos.Modules.Inventory.Application.Stock;
-using OpenPos.Modules.Inventory.Infrastructure.Services;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Json;
-using OpenPos.SharedKernel.Results;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Inventory.Infrastructure.Endpoints;
 
-public sealed record AdjustmentLineRequest(Guid VariantId, [property: QuantityString] decimal QuantityDelta, [property: MoneyString] decimal? UnitCost);
-
-public sealed record CreateAdjustmentRequest(Guid? Id, Guid? BranchId, string? ReasonCode, string? Note, IReadOnlyList<AdjustmentLineRequest>? Lines, bool? Post);
-
-public sealed record ReverseAdjustmentRequest(string? Note);
-
-public sealed record ResolveDiscrepancyRequest(string? Note);
-
-/// <summary>PATCH body. <c>low_stock_threshold</c> is required: a number sets the branch override, <c>null</c> clears it, 0 disables alerts.</summary>
-public sealed record SetThresholdRequest(Patchable<decimal?> LowStockThreshold);
-
-public sealed record UpdateInventorySettingsRequest([property: MoneyString] decimal AdjustmentApprovalThreshold);
-
+/// <summary>Minimal API routes of the Inventory module.</summary>
 internal static class InventoryEndpoints
 {
+    /// <summary>Maps stock, adjustments, imports, discrepancies, alerts and settings routes.</summary>
+    /// <param name="endpoints">The route builder.</param>
     public static void MapInventoryEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var stock = endpoints.MapGroup("/stock").WithTags("Stock");
@@ -68,7 +47,7 @@ internal static class InventoryEndpoints
                     CancellationToken ct) =>
                 body.LowStockThreshold.IsSet
                     ? (await dispatcher.Send(new SetStockThresholdCommand(branchId, variantId, body.LowStockThreshold.Value), ct)).ToHttpResult()
-                    : Error.Validation("low_stock_threshold", "is required (a number, or null to clear the branch override)", "required").ToProblem())
+                    : StockLevelErrors.ThresholdRequired().ToProblem())
             .WithSummary("Overrides the low-stock threshold of the variant in the branch (null clears the override, 0 disables alerts)")
             .RequirePermission(PermissionCodes.InventorySettingsUpdate);
 
@@ -81,10 +60,10 @@ internal static class InventoryEndpoints
                         body.BranchId,
                         body.ReasonCode,
                         body.Note,
-                        [.. (body.Lines ?? []).Select(l => new AdjustmentLineInput(l.VariantId, l.QuantityDelta, l.UnitCost))],
+                        [.. (body.Lines ?? []).Select(line => new AdjustmentLineInput(line.VariantId, line.QuantityDelta, line.UnitCost))],
                         body.Post ?? false,
                         key.Value),
-                    ct)).ToCreatedResult(a => $"/api/v1/stock-adjustments/{a.Id}"))
+                    ct)).ToCreatedResult(adjustment => $"/api/v1/stock-adjustments/{adjustment.Id}"))
             .WithSummary("Creates an adjustment as DRAFT, or POSTED atomically with post=true (REASON_REQUIRED, INSUFFICIENT_STOCK, NOT_TRACKED, ADJUSTMENT_APPROVAL_REQUIRED above the value threshold)")
             .RequirePermission(PermissionCodes.InventoryAdjust)
             .WithIdempotencyKey();
@@ -111,7 +90,7 @@ internal static class InventoryEndpoints
             .RequirePermission(PermissionCodes.InventoryAdjust);
 
         adjustments.MapPost("/{id:guid}/reverse", async (Guid id, ReverseAdjustmentRequest? body, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new ReverseStockAdjustmentCommand(id, body?.Note), ct)).ToCreatedResult(a => $"/api/v1/stock-adjustments/{a.Id}"))
+                (await dispatcher.Send(new ReverseStockAdjustmentCommand(id, body?.Note), ct)).ToCreatedResult(adjustment => $"/api/v1/stock-adjustments/{adjustment.Id}"))
             .WithSummary("Reverses a POSTED adjustment with an inverse adjustment that references it; the original becomes REVERSED")
             .RequirePermission(PermissionCodes.InventoryAdjust);
 
@@ -129,24 +108,24 @@ internal static class InventoryEndpoints
                 {
                     if (request.ContentLength > InitialStockLimits.MaxBytes + (1024 * 1024))
                     {
-                        return Error.From(ErrorCodes.FileTooLarge, detail: "The file must not exceed 5 MB").ToProblem();
+                        return StockImportErrors.FileTooLarge().ToProblem();
                     }
 
                     if (!request.HasFormContentType)
                     {
-                        return Error.Validation("file", "send the CSV as multipart/form-data in the 'file' field").ToProblem();
+                        return StockImportErrors.NotMultipart().ToProblem();
                     }
 
                     var form = await request.ReadFormAsync(ct);
                     var file = form.Files.GetFile("file");
                     if (file is null)
                     {
-                        return Error.Validation("file", "the 'file' field is required").ToProblem();
+                        return StockImportErrors.FileRequired().ToProblem();
                     }
 
                     if (file.Length > InitialStockLimits.MaxBytes)
                     {
-                        return Error.From(ErrorCodes.FileTooLarge, detail: "The file must not exceed 5 MB").ToProblem();
+                        return StockImportErrors.FileTooLarge().ToProblem();
                     }
 
                     using var buffer = new MemoryStream();

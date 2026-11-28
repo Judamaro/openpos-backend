@@ -5,6 +5,8 @@ namespace OpenPos.SharedKernel.Security;
 public static class Luhn
 {
     /// <summary>Returns true when <paramref name="digits"/> (ASCII digits only) passes the Luhn check.</summary>
+    /// <param name="digits">Candidate number, digits only.</param>
+    /// <returns>True when the checksum is valid.</returns>
     public static bool IsValid(ReadOnlySpan<char> digits)
     {
         if (digits.Length < 2)

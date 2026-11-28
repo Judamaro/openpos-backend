@@ -1,24 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
-using OpenPos.Api;
-using OpenPos.Api.Health;
-using OpenPos.Infrastructure;
-using OpenPos.Infrastructure.Logging;
-using OpenPos.Infrastructure.Migrations;
-using OpenPos.Modules.Cash.Infrastructure;
-using OpenPos.Modules.Catalog.Infrastructure;
-using OpenPos.Modules.Customers.Infrastructure;
-using OpenPos.Modules.Identity.Infrastructure;
-using OpenPos.Modules.Inventory.Infrastructure;
-using OpenPos.Modules.Organization.Infrastructure;
-using OpenPos.Modules.Platform.Infrastructure;
-using OpenPos.Modules.Sales.Infrastructure;
-using OpenPos.Web;
-using OpenPos.Web.Modules;
-using OpenPos.Web.OpenApi;
-using OpenPos.Web.Security;
-using Scalar.AspNetCore;
 
 // Modules composed by this host. Adding a module = implement IModuleInstaller and list it here (and in Worker/Cli).
 IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller(), new CashModuleInstaller(), new CustomersModuleInstaller(), new SalesModuleInstaller()];
@@ -80,5 +60,5 @@ app.MapModuleEndpoints(app.Services.GetServices<IModuleInstaller>());
 
 await app.RunAsync();
 
-/// <summary>Entry point type, public so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
+/// <summary>Entry point type of the API host. Kept public and partial so integration and architecture tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
 public partial class Program;

@@ -1,13 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure.Json;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.SharedKernel.Security;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Infrastructure.Auditing;
 
@@ -15,11 +6,16 @@ namespace OpenPos.Infrastructure.Auditing;
 /// Appends to the hash-chained <c>platform.audit_log</c>. A transaction-scoped advisory lock serializes writers so
 /// each entry reads the hash of its predecessor reliably. Values are PAN-redacted before they are hashed or stored.
 /// </summary>
+/// <param name="session">Shared session; keeps the entry inside the current transaction.</param>
+/// <param name="unitOfWork">Opens the transaction that scopes the chain lock when none is active.</param>
+/// <param name="clock">Source of the entry timestamp.</param>
+/// <param name="actor">Actor context recorded with the entry.</param>
 internal sealed class AuditLog(IDbSession session, IUnitOfWork unitOfWork, IClock clock, ICurrentActor actor) : IAuditLog
 {
     /// <summary>"OPOSAUDT" as a bigint: key of the audit-chain lock.</summary>
     public const long ChainLockKey = 0x4F504F5341554454;
 
+    /// <inheritdoc />
     public async Task RecordAsync(AuditEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -93,7 +89,7 @@ internal sealed class AuditLog(IDbSession session, IUnitOfWork unitOfWork, ICloc
             return null;
         }
 
-        var node = value is JsonNode jn ? jn.DeepClone() : JsonSerializer.SerializeToNode(value, InternalJson.Options);
+        var node = value is JsonNode existing ? existing.DeepClone() : JsonSerializer.SerializeToNode(value, InternalJson.Options);
         return CanonicalJson.Canonicalize(RedactNode(node));
     }
 
@@ -101,18 +97,18 @@ internal sealed class AuditLog(IDbSession session, IUnitOfWork unitOfWork, ICloc
     {
         switch (node)
         {
-            case JsonObject obj:
-                foreach (var key in obj.Select(p => p.Key).ToList())
+            case JsonObject jsonObject:
+                foreach (var key in jsonObject.Select(property => property.Key).ToList())
                 {
-                    var child = obj[key];
+                    var child = jsonObject[key];
                     var redacted = RedactNode(child);
                     if (!ReferenceEquals(child, redacted))
                     {
-                        obj[key] = redacted;
+                        jsonObject[key] = redacted;
                     }
                 }
 
-                return obj;
+                return jsonObject;
             case JsonArray array:
                 for (var i = 0; i < array.Count; i++)
                 {
@@ -125,11 +121,11 @@ internal sealed class AuditLog(IDbSession session, IUnitOfWork unitOfWork, ICloc
                 }
 
                 return array;
-            case JsonValue v when v.TryGetValue<string>(out var s):
-                return JsonValue.Create(PanRedactor.Redact(s));
-            case JsonValue v when v.GetValueKind() == JsonValueKind.Number:
-                var raw = v.ToJsonString();
-                return SensitiveDataDetector.ContainsPan(raw) ? JsonValue.Create(PanRedactor.Redact(raw)) : v;
+            case JsonValue jsonValue when jsonValue.TryGetValue<string>(out var text):
+                return JsonValue.Create(PanRedactor.Redact(text));
+            case JsonValue jsonValue when jsonValue.GetValueKind() == JsonValueKind.Number:
+                var raw = jsonValue.ToJsonString();
+                return SensitiveDataDetector.ContainsPan(raw) ? JsonValue.Create(PanRedactor.Redact(raw)) : jsonValue;
             default:
                 return node;
         }

@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Organization.Application.Setup;
-using OpenPos.Modules.Organization.Application.Settings;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Organization.Infrastructure.Endpoints;
 
-public sealed record SetupRequest(SetupBusinessInput Business, SetupAdminInput Admin, SetupBranchInput? Branch, SetupRegisterInput? Register);
-
+/// <summary>Minimal API routes of the first-run setup wizard.</summary>
 internal static class SetupEndpoints
 {
+    /// <summary>Maps the setup routes.</summary>
+    /// <param name="endpoints">The route builder.</param>
     public static void MapSetupEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/setup").WithTags("Setup");

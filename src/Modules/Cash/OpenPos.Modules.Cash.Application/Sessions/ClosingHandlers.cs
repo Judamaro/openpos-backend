@@ -1,28 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Application.Services;
-using OpenPos.Modules.Cash.Contracts.Events;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.Modules.Sales.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Cash.Application.Sessions;
 
 /// <summary>OPEN to CLOSING (CAJ-02): the session row is locked first, so sales in flight finish and later ones get CASH_SESSION_CLOSED.</summary>
+/// <param name="SessionId">The session.</param>
 [Audited(PermissionCodes.CashSessionClose)]
 public sealed record StartClosingCommand(Guid SessionId) : ICommand<CashSessionDto>;
 
+/// <summary>CLOSING back to OPEN: the declaration is discarded.</summary>
+/// <param name="SessionId">The session.</param>
 [Audited(PermissionCodes.CashSessionClose)]
 public sealed record CancelClosingCommand(Guid SessionId) : ICommand<CashSessionDto>;
 
 /// <summary>The cashier's count. It can be sent again while the session is CLOSING; the last one counts.</summary>
+/// <param name="SessionId">The session.</param>
+/// <param name="CountedCash">The cash the cashier counted.</param>
+/// <param name="Breakdown">The denominations.</param>
+/// <param name="MethodCounts">What was counted for each non-cash method.</param>
+/// <param name="FloatLeft">The float left in the drawer for the next session.</param>
 [Audited(PermissionCodes.CashSessionClose)]
 public sealed record DeclareCashCommand(
     Guid SessionId,
@@ -35,28 +30,51 @@ public sealed record DeclareCashCommand(
 /// CLOSING to CLOSED. Beyond the tolerance the note is mandatory and <c>cash.difference.approve</c> (or an override token) is required.
 /// Records the automatic vault drop of <c>counted - float_left</c>.
 /// </summary>
+/// <param name="SessionId">The session.</param>
+/// <param name="Note">The free-form note.</param>
 [Audited(PermissionCodes.CashDifferenceApprove)]
 public sealed record CloseCashSessionCommand(Guid SessionId, string? Note) : ICommand<CashSessionDto>;
 
 /// <summary>GET /cash-sessions/{id}/z-report: JSON, or a PDF when <paramref name="Pdf"/> is true.</summary>
+/// <param name="SessionId">The session.</param>
+/// <param name="Pdf">The rendered PDF, or <c>null</c> for JSON.</param>
 public sealed record GetZReportQuery(Guid SessionId, bool Pdf) : IQuery<ZReportResult>;
 
-public sealed class DeclareCashCommandValidator : AbstractValidator<DeclareCashCommand>
+/// <summary>Validates the shape of <see cref="DeclareCashCommand"/>.</summary>
+internal sealed class DeclareCashCommandValidator : AbstractValidator<DeclareCashCommand>
 {
+    /// <summary>Initializes a new instance of the <see cref="DeclareCashCommandValidator"/> class.</summary>
     public DeclareCashCommandValidator()
     {
-        RuleFor(x => x.CountedCash).GreaterThanOrEqualTo(0m).When(x => x.CountedCash is not null);
-        RuleFor(x => x.FloatLeft).GreaterThanOrEqualTo(0m).When(x => x.FloatLeft is not null);
-        RuleFor(x => x).Must(x => x.CountedCash is not null || x.Breakdown is { Count: > 0 })
+        RuleFor(command => command.CountedCash).GreaterThanOrEqualTo(0m).When(command => command.CountedCash is not null);
+        RuleFor(command => command.FloatLeft).GreaterThanOrEqualTo(0m).When(command => command.FloatLeft is not null);
+        RuleFor(command => command).Must(command => command.CountedCash is not null || command.Breakdown is { Count: > 0 })
             .WithName("counted_cash").WithMessage("send counted_cash or breakdown");
     }
 }
 
-public sealed class CloseCashSessionCommandValidator : AbstractValidator<CloseCashSessionCommand>
+/// <summary>Validates the shape of <see cref="CloseCashSessionCommand"/>.</summary>
+internal sealed class CloseCashSessionCommandValidator : AbstractValidator<CloseCashSessionCommand>
 {
-    public CloseCashSessionCommandValidator() => RuleFor(x => x.Note).MaximumLength(500);
+    /// <summary>Initializes a new instance of the <see cref="CloseCashSessionCommandValidator"/> class.</summary>
+    public CloseCashSessionCommandValidator() => RuleFor(command => command.Note).MaximumLength(500);
 }
 
+/// <summary>Handlers of the closing of a cash session: start, cancel, declare the count and close (CAJ-02).</summary>
+/// <param name="sessions">The cash sessions.</param>
+/// <param name="ledger">The cash ledger.</param>
+/// <param name="movements">The cash movements.</param>
+/// <param name="methods">The payment methods.</param>
+/// <param name="unitOfWork">The unit of work.</param>
+/// <param name="breakdowns">Builds the breakdowns sent by the client.</param>
+/// <param name="view">Builds the session views.</param>
+/// <param name="access">Decides who may operate a session.</param>
+/// <param name="probe">Looks for the sales that block the closing.</param>
+/// <param name="permissions">The permissions of the caller.</param>
+/// <param name="actor">The caller.</param>
+/// <param name="clock">The clock.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class ClosingHandlers(
     ICashSessionRepository sessions,
     ICashLedgerStore ledger,
@@ -77,6 +95,7 @@ internal sealed class ClosingHandlers(
     ICommandHandler<DeclareCashCommand, DeclareResultDto>,
     ICommandHandler<CloseCashSessionCommand, CashSessionDto>
 {
+    /// <inheritdoc />
     public async Task<Result<CashSessionDto>> Handle(StartClosingCommand command, CancellationToken cancellationToken)
     {
         var locked = await LockForOperationAsync(command.SessionId, cancellationToken);
@@ -97,6 +116,7 @@ internal sealed class ClosingHandlers(
         return await view.BuildAsync(session, cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<Result<CashSessionDto>> Handle(CancelClosingCommand command, CancellationToken cancellationToken)
     {
         var locked = await LockForOperationAsync(command.SessionId, cancellationToken);
@@ -117,6 +137,7 @@ internal sealed class ClosingHandlers(
         return await view.BuildAsync(session, cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<Result<DeclareResultDto>> Handle(DeclareCashCommand command, CancellationToken cancellationToken)
     {
         var locked = await LockForOperationAsync(command.SessionId, cancellationToken);
@@ -128,7 +149,7 @@ internal sealed class ClosingHandlers(
         var session = locked.Value;
         if (session.Status != SessionStatus.Closing)
         {
-            return Error.From(ErrorCodes.SessionNotClosing, detail: $"The session is {session.Status.ToString().ToUpperInvariant()}: start the closing first");
+            return CashSessionErrors.NotClosingStartFirst(session.Status);
         }
 
         var breakdown = await breakdowns.BuildAsync(command.Breakdown, cancellationToken);
@@ -140,22 +161,22 @@ internal sealed class ClosingHandlers(
         var counted = command.CountedCash ?? breakdown.Value?.Total;
         if (counted is null)
         {
-            return Error.Validation("counted_cash", "send counted_cash or breakdown", "required");
+            return CashSessionErrors.CountRequired();
         }
 
-        var counts = (command.MethodCounts ?? []).Select(c => new MethodCount(c.MethodId, c.Amount)).ToList();
-        var known = await methods.GetManyAsync(counts.Select(c => c.MethodId), cancellationToken);
+        var counts = (command.MethodCounts ?? []).Select(input => new MethodCount(input.MethodId, input.Amount)).ToList();
+        var known = await methods.GetManyAsync(counts.Select(count => count.MethodId), cancellationToken);
         for (var i = 0; i < counts.Count; i++)
         {
-            var method = known.FirstOrDefault(m => m.Id == counts[i].MethodId);
+            var method = known.FirstOrDefault(candidate => candidate.Id == counts[i].MethodId);
             if (method is null)
             {
-                return Error.Validation($"method_counts[{i}].method_id", "unknown payment method", "unknown_method");
+                return CashSessionErrors.UnknownPaymentMethod(i);
             }
 
             if (method.Kind == PaymentKind.Cash)
             {
-                return Error.Validation($"method_counts[{i}].method_id", "the cash is declared in counted_cash", "cash_method");
+                return CashSessionErrors.CashMethodDeclaredInCount(i);
             }
         }
 
@@ -192,6 +213,7 @@ internal sealed class ClosingHandlers(
             session.Version);
     }
 
+    /// <inheritdoc />
     public async Task<Result<CashSessionDto>> Handle(CloseCashSessionCommand command, CancellationToken cancellationToken)
     {
         var locked = await LockForOperationAsync(command.SessionId, cancellationToken);
@@ -203,21 +225,19 @@ internal sealed class ClosingHandlers(
         var session = locked.Value;
         if (session.Status != SessionStatus.Closing)
         {
-            return Error.From(ErrorCodes.SessionNotClosing, detail: $"The session is {session.Status.ToString().ToUpperInvariant()}: start the closing first");
+            return CashSessionErrors.NotClosingStartFirst(session.Status);
         }
 
         // CAJ-02 RN-3: no DRAFT/PARKED sales and no PENDING payments.
         var blocking = await probe.GetBlockingSalesAsync(session.Id, cancellationToken);
         if (blocking.OpenSaleIds.Count > 0)
         {
-            return Error.From(ErrorCodes.OpenSalesPending, detail: $"{blocking.OpenSaleIds.Count} sale(s) are still open (DRAFT or PARKED)")
-                .WithExtension("sale_ids", blocking.OpenSaleIds);
+            return CashSessionErrors.OpenSalesPending(blocking.OpenSaleIds);
         }
 
         if (blocking.PendingPayments > 0)
         {
-            return Error.From(ErrorCodes.PendingPayments, detail: $"{blocking.PendingPayments} payment(s) are still PENDING")
-                .WithExtension("pending_payments", blocking.PendingPayments);
+            return CashSessionErrors.PendingPayments(blocking.PendingPayments);
         }
 
         var viewOfLedger = await view.LoadLedgerAsync(session, cancellationToken);
@@ -235,10 +255,7 @@ internal sealed class ClosingHandlers(
             if (decision.IsFailure)
             {
                 return decision.Error.Code == ErrorCodes.Forbidden
-                    ? Error.From(
-                            ErrorCodes.DifferenceApprovalRequired,
-                            detail: $"The difference of {current.Value.Difference:0.####} is beyond the tolerance of {session.ClosingTolerance:0.####}: a supervisor must authorize it")
-                        .WithExtension("tolerance", session.ClosingTolerance.ToString("F4", System.Globalization.CultureInfo.InvariantCulture))
+                    ? CashSessionErrors.DifferenceNeedsSupervisor(current.Value.Difference, session.ClosingTolerance)
                     : decision.Error;
             }
 
@@ -297,7 +314,7 @@ internal sealed class ClosingHandlers(
         var session = await sessions.LockAsync(sessionId, cancellationToken);
         if (session is null)
         {
-            return Error.NotFound("Cash session not found");
+            return CashSessionErrors.NotFound();
         }
 
         var allowed = access.EnsureCanOperate(session);
@@ -312,10 +329,10 @@ internal sealed class ClosingHandlers(
             sessions.Add(CashSessionMethodTotal.Create(session.Id, cashMethod.Id, session.ExpectedCash!.Value, session.CountedCash!.Value));
         }
 
-        var declared = session.DeclaredMethodCounts.ToDictionary(c => c.MethodId, c => c.Amount);
-        foreach (var id in ledgerView.NonCashExpected.Select(m => m.MethodId).Union(declared.Keys).Distinct())
+        var declared = session.DeclaredMethodCounts.ToDictionary(count => count.MethodId, count => count.Amount);
+        foreach (var id in ledgerView.NonCashExpected.Select(method => method.MethodId).Union(declared.Keys).Distinct())
         {
-            var expected = ledgerView.NonCashExpected.FirstOrDefault(m => m.MethodId == id)?.Expected ?? 0m;
+            var expected = ledgerView.NonCashExpected.FirstOrDefault(method => method.MethodId == id)?.Expected ?? 0m;
             sessions.Add(CashSessionMethodTotal.Create(session.Id, id, expected, declared.TryGetValue(id, out var counted) ? counted : 0m));
         }
     }

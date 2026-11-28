@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.SharedKernel.Tests;
 
@@ -13,7 +12,7 @@ public sealed class ErrorCodesTests
     [InlineData(ErrorCodes.NotFound, ErrorType.NotFound)]
     [InlineData(ErrorCodes.IdempotencyConflict, ErrorType.Conflict)]
     [InlineData(ErrorCodes.ReceiptTokenExpired, ErrorType.Gone)]
-    public void Codes_map_to_their_type(string code, ErrorType expected) => ErrorCodes.TypeOf(code).ShouldBe(expected);
+    public void TypeOf_WithKnownCode_ReturnsMappedType(string code, ErrorType expected) => Assert.Equal(expected, ErrorCodes.TypeOf(code));
 
     [Theory]
     [InlineData(ErrorCodes.VersionMismatch, ErrorType.PreconditionFailed)]
@@ -24,10 +23,10 @@ public sealed class ErrorCodesTests
     [InlineData(ErrorCodes.SensitiveDataRejected, ErrorType.Validation)]
     [InlineData(ErrorCodes.ProviderUnavailable, ErrorType.Unavailable)]
     [InlineData(ErrorCodes.PluginHookTimeout, ErrorType.GatewayTimeout)]
-    public void More_codes_map_to_their_type(string code, ErrorType expected) => ErrorCodes.TypeOf(code).ShouldBe(expected);
+    public void TypeOf_WithOtherKnownCode_ReturnsMappedType(string code, ErrorType expected) => Assert.Equal(expected, ErrorCodes.TypeOf(code));
 
     [Fact]
-    public void The_catalog_contains_every_code_of_Annex_C()
+    public void IsKnown_WithAnnexCCode_ReturnsTrue()
     {
         string[] annexC =
         [
@@ -55,16 +54,16 @@ public sealed class ErrorCodesTests
 
         foreach (var code in annexC)
         {
-            ErrorCodes.IsKnown(code).ShouldBeTrue(code);
+            Assert.True(ErrorCodes.IsKnown(code), code);
         }
     }
 
     [Fact]
-    public void Permission_catalog_flags_the_sensitive_ones()
+    public void IsSensitive_WithPermission_FlagsSensitiveOnes()
     {
-        PermissionCodes.IsSensitive(PermissionCodes.SalesVoid).ShouldBeTrue();
-        PermissionCodes.IsSensitive(PermissionCodes.CatalogPricesUpdate).ShouldBeTrue();
-        PermissionCodes.IsSensitive(PermissionCodes.CatalogRead).ShouldBeFalse();
-        PermissionCodes.All.Count.ShouldBe(73);
+        Assert.True(PermissionCodes.IsSensitive(PermissionCodes.SalesVoid));
+        Assert.True(PermissionCodes.IsSensitive(PermissionCodes.CatalogPricesUpdate));
+        Assert.False(PermissionCodes.IsSensitive(PermissionCodes.CatalogRead));
+        Assert.Equal(73, PermissionCodes.All.Count);
     }
 }

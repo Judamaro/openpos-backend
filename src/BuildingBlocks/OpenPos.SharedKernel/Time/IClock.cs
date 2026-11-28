@@ -4,5 +4,6 @@ namespace OpenPos.SharedKernel.Time;
 /// <summary>Source of the current UTC time; injectable for deterministic tests.</summary>
 public interface IClock
 {
+    /// <summary>Gets the current instant in UTC.</summary>
     DateTimeOffset UtcNow { get; }
 }

@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.IntegrationTests.Probe;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -24,12 +17,12 @@ public sealed class OutboxTests(OpenPosFixture fixture) : ApiTestBase(fixture)
             await tx.CommitAsync();
         });
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT type FROM platform.outbox")).ShouldBe("test.happened");
-        (await ScalarAsync<int>("SELECT schema_version FROM platform.outbox")).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT payload ->> 'message' FROM platform.outbox")).ShouldBe("hello");
-        (await ScalarAsync<object>("SELECT dispatched_at FROM platform.outbox")).ShouldBeNull();
-        actorId.ShouldNotBe(Guid.Empty);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")));
+        Assert.Equal("test.happened", (await ScalarAsync<string>("SELECT type FROM platform.outbox")));
+        Assert.Equal(1, (await ScalarAsync<int>("SELECT schema_version FROM platform.outbox")));
+        Assert.Equal("hello", (await ScalarAsync<string>("SELECT payload ->> 'message' FROM platform.outbox")));
+        Assert.Null((await ScalarAsync<object>("SELECT dispatched_at FROM platform.outbox")));
+        Assert.NotEqual(Guid.Empty, actorId);
     }
 
     [Fact]
@@ -42,25 +35,25 @@ public sealed class OutboxTests(OpenPosFixture fixture) : ApiTestBase(fixture)
             await tx.RollbackAsync();
         });
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")).ShouldBe(0);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")));
     }
 
     [Fact]
     public async Task A_failed_command_leaves_neither_event_nor_audit_entry_and_a_successful_one_leaves_both()
     {
         var failed = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new PublishAndAuditCommand("failed", Fail: true)));
-        failed.IsFailure.ShouldBeTrue();
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")).ShouldBe(0);
+        Assert.True(failed.IsFailure);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")));
 
-        await Should.ThrowAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new PublishThenThrowCommand("thrown"))));
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")).ShouldBe(0);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")));
 
         var ok = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new PublishAndAuditCommand("ok", Fail: false)));
-        ok.IsSuccess.ShouldBeTrue();
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")).ShouldBe(1);
+        Assert.True(ok.IsSuccess);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")));
     }
 
     [Fact]
@@ -69,13 +62,13 @@ public sealed class OutboxTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new PublishAndAuditCommand("one", Fail: false)));
         await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new PublishAndAuditCommand("two", Fail: false)));
 
-        (await ProcessAsync()).ShouldBe(2);
+        Assert.Equal(2, (await ProcessAsync()));
 
-        Events.Handled.ShouldBe(["one", "two"], ignoreOrder: true);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE dispatched_at IS NOT NULL")).ShouldBe(2);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.inbox")).ShouldBe(2);
-        (await ProcessAsync()).ShouldBe(0);
-        Events.Handled.Count.ShouldBe(2);
+        Assert.Equivalent(new[] { "one", "two" }, Events.Handled);
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE dispatched_at IS NOT NULL")));
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.inbox")));
+        Assert.Equal(0, (await ProcessAsync()));
+        Assert.Equal(2, Events.Handled.Count);
     }
 
     [Fact]
@@ -85,9 +78,9 @@ public sealed class OutboxTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         await ProcessAsync();
 
         await ExecuteSqlAsync("UPDATE platform.outbox SET dispatched_at = NULL"); // simulate a crash after the handler ran
-        (await ProcessAsync()).ShouldBe(1);
+        Assert.Equal(1, (await ProcessAsync()));
 
-        Events.Handled.ShouldBe(["once"]);
+        Assert.Equal(new[] { "once" }, Events.Handled);
     }
 
     [Fact]
@@ -102,24 +95,24 @@ public sealed class OutboxTests(OpenPosFixture fixture) : ApiTestBase(fixture)
             await tx.CommitAsync();
         });
 
-        (await ProcessAsync()).ShouldBe(1);
+        Assert.Equal(1, (await ProcessAsync()));
 
-        Events.Handled.ShouldBe(["good"]);
-        Events.ExplodeCalls.ShouldBe(1);
-        (await ScalarAsync<int>("SELECT attempts FROM platform.outbox WHERE type = 'test.exploded'")).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT last_error FROM platform.outbox WHERE type = 'test.exploded'"))!.ShouldContain("boom from handler");
-        (await ScalarAsync<object>("SELECT dispatched_at FROM platform.outbox WHERE type = 'test.exploded'")).ShouldBeNull();
-        (await ScalarAsync<bool>("SELECT next_attempt_at > now() FROM platform.outbox WHERE type = 'test.exploded'")).ShouldBeTrue();
+        Assert.Equal(new[] { "good" }, Events.Handled);
+        Assert.Equal(1, Events.ExplodeCalls);
+        Assert.Equal(1, (await ScalarAsync<int>("SELECT attempts FROM platform.outbox WHERE type = 'test.exploded'")));
+        Assert.Contains("boom from handler", (await ScalarAsync<string>("SELECT last_error FROM platform.outbox WHERE type = 'test.exploded'"))!);
+        Assert.Null((await ScalarAsync<object>("SELECT dispatched_at FROM platform.outbox WHERE type = 'test.exploded'")));
+        Assert.True((await ScalarAsync<bool>("SELECT next_attempt_at > now() FROM platform.outbox WHERE type = 'test.exploded'")));
 
         // Backoff: the failing event is not retried immediately.
-        (await ProcessAsync()).ShouldBe(0);
-        Events.ExplodeCalls.ShouldBe(1);
+        Assert.Equal(0, (await ProcessAsync()));
+        Assert.Equal(1, Events.ExplodeCalls);
 
         // Once the backoff elapses it is retried.
         await ExecuteSqlAsync("UPDATE platform.outbox SET next_attempt_at = now() - interval '1 second' WHERE type = 'test.exploded'");
-        (await ProcessAsync()).ShouldBe(0);
-        Events.ExplodeCalls.ShouldBe(2);
-        (await ScalarAsync<int>("SELECT attempts FROM platform.outbox WHERE type = 'test.exploded'")).ShouldBe(2);
+        Assert.Equal(0, (await ProcessAsync()));
+        Assert.Equal(2, Events.ExplodeCalls);
+        Assert.Equal(2, (await ScalarAsync<int>("SELECT attempts FROM platform.outbox WHERE type = 'test.exploded'")));
     }
 
     [Fact]
@@ -132,8 +125,8 @@ public sealed class OutboxTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 
         var counts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(ProcessAsync)));
 
-        counts.Sum().ShouldBe(20);
-        Events.Handled.Count.ShouldBe(20);
-        Events.Handled.Distinct().Count().ShouldBe(20);
+        Assert.Equal(20, counts.Sum());
+        Assert.Equal(20, Events.Handled.Count);
+        Assert.Equal(20, Events.Handled.Distinct().Count());
     }
 }

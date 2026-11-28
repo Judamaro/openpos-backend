@@ -1,16 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Application.Services;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.Modules.Identity.Domain.Security;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Identity.Application.Auth;
 
@@ -18,17 +6,36 @@ namespace OpenPos.Modules.Identity.Application.Auth;
 /// Password login (CFG-03). Not wrapped by the transaction decorator: failed attempts, lockouts and their audit trail must be
 /// committed even though the result is a failure, so the handler owns its transaction.
 /// </summary>
+/// <param name="Username">The username that was typed.</param>
+/// <param name="Password">The password that was typed.</param>
+/// <param name="DeviceToken">The device token of the terminal, or null for web logins.</param>
+/// <param name="BranchId">The branch of a web session, or null for the main branch.</param>
 public sealed record LoginCommand(string Username, string Password, string? DeviceToken, Guid? BranchId) : ICommand<AuthTokensDto>, INonTransactionalCommand;
 
-public sealed class LoginCommandValidator : AbstractValidator<LoginCommand>
+/// <summary>Validates <see cref="LoginCommand" />.</summary>
+internal sealed class LoginCommandValidator : AbstractValidator<LoginCommand>
 {
+    /// <summary>Initializes a new instance of the <see cref="LoginCommandValidator" /> class.</summary>
     public LoginCommandValidator()
     {
-        RuleFor(c => c.Username).NotEmpty().MaximumLength(254);
-        RuleFor(c => c.Password).NotEmpty().MaximumLength(1024);
+        RuleFor(command => command.Username).NotEmpty().MaximumLength(254);
+        RuleFor(command => command.Password).NotEmpty().MaximumLength(1024);
     }
 }
 
+/// <summary>Handles <see cref="LoginCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="securitySettings">The password and lockout policy.</param>
+/// <param name="attempts">The attempt log behind the lockouts.</param>
+/// <param name="hasher">Verifies and hashes passwords.</param>
+/// <param name="sessionService">Starts the login session.</param>
+/// <param name="terminals">Resolves the device token of a terminal.</param>
+/// <param name="branches">Resolves the main branch.</param>
+/// <param name="identityUnitOfWork">Flushes the module changes.</param>
+/// <param name="unitOfWork">The transaction owned by the handler.</param>
+/// <param name="recorder">Audits and publishes the outcome.</param>
+/// <param name="actor">The current actor, used for the IP address.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class LoginCommandHandler(
     IUserRepository users,
     ISecuritySettingsRepository securitySettings,
@@ -45,6 +52,7 @@ internal sealed class LoginCommandHandler(
 {
     private static string? _dummyHash;
 
+    /// <inheritdoc />
     public async Task<Result<AuthTokensDto>> Handle(LoginCommand command, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
@@ -56,7 +64,7 @@ internal sealed class LoginCommandHandler(
         if (ipFailures.Count >= LockoutPolicy.IpFailureThreshold)
         {
             var unblockAt = ipFailures[LockoutPolicy.IpFailureThreshold - 1] + LockoutPolicy.IpWindow;
-            return Error.From(ErrorCodes.RateLimited, detail: "Too many failed sign-in attempts from this address").WithRetryAfter(unblockAt - now);
+            return AuthErrors.AddressRateLimited(unblockAt - now);
         }
 
         var user = await users.GetByUsernameAsync(username, cancellationToken);
@@ -104,7 +112,7 @@ internal sealed class LoginCommandHandler(
     private async Task<Error> RegisterFailureAsync(User? user, string username, string ip, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await attempts.RecordLoginAsync(LoginAttempt.Record(username, user?.Id, ip, succeeded: false, now), cancellationToken);
-        var error = AuthRecorder.InvalidCredentials();
+        var error = AuthErrors.InvalidCredentials();
 
         if (user is { IsServiceAccount: false, IsDisabled: false })
         {
@@ -145,18 +153,34 @@ internal sealed class LoginCommandHandler(
 }
 
 /// <summary>PIN login (CFG-03): only with the <c>X-Device-Token</c> of an active terminal; 5 failures in 5 minutes lock the PIN on that terminal.</summary>
+/// <param name="DeviceToken">The device token of the terminal.</param>
+/// <param name="Username">The username of the cashier, or null when <paramref name="UserId" /> is given.</param>
+/// <param name="UserId">The identifier of the cashier, or null when <paramref name="Username" /> is given.</param>
+/// <param name="Pin">The PIN that was typed.</param>
 public sealed record PinLoginCommand(string? DeviceToken, string? Username, Guid? UserId, string Pin) : ICommand<AuthTokensDto>, INonTransactionalCommand;
 
-public sealed class PinLoginCommandValidator : AbstractValidator<PinLoginCommand>
+/// <summary>Validates <see cref="PinLoginCommand" />.</summary>
+internal sealed class PinLoginCommandValidator : AbstractValidator<PinLoginCommand>
 {
+    /// <summary>Initializes a new instance of the <see cref="PinLoginCommandValidator" /> class.</summary>
     public PinLoginCommandValidator()
     {
-        RuleFor(c => c.Pin).NotEmpty().MaximumLength(12);
-        RuleFor(c => c).Must(c => !string.IsNullOrWhiteSpace(c.Username) || c.UserId is not null)
+        RuleFor(command => command.Pin).NotEmpty().MaximumLength(12);
+        RuleFor(command => command).Must(command => !string.IsNullOrWhiteSpace(command.Username) || command.UserId is not null)
             .WithName("username").WithMessage("username or user_id is required");
     }
 }
 
+/// <summary>Handles <see cref="PinLoginCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="attempts">The attempt log behind the PIN lockout.</param>
+/// <param name="hasher">Verifies and hashes PINs.</param>
+/// <param name="sessionService">Starts the login session.</param>
+/// <param name="terminals">Resolves the device token of a terminal.</param>
+/// <param name="identityUnitOfWork">Flushes the module changes.</param>
+/// <param name="unitOfWork">The transaction owned by the handler.</param>
+/// <param name="recorder">Audits and publishes the outcome.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class PinLoginCommandHandler(
     IUserRepository users,
     IAttemptStore attempts,
@@ -170,6 +194,7 @@ internal sealed class PinLoginCommandHandler(
 {
     private static string? _dummyHash;
 
+    /// <inheritdoc />
     public async Task<Result<AuthTokensDto>> Handle(PinLoginCommand command, CancellationToken cancellationToken)
     {
         var terminal = string.IsNullOrWhiteSpace(command.DeviceToken)
@@ -177,7 +202,7 @@ internal sealed class PinLoginCommandHandler(
             : await terminals.ResolveByDeviceTokenAsync(command.DeviceToken, cancellationToken);
         if (terminal is not { IsActive: true })
         {
-            return Error.From(ErrorCodes.PinNotAllowedOnDevice, detail: "PIN login requires the X-Device-Token of an active terminal");
+            return AuthErrors.PinLoginRequiresTerminal();
         }
 
         var now = clock.UtcNow;
@@ -208,7 +233,7 @@ internal sealed class PinLoginCommandHandler(
         {
             await attempts.RecordPinAsync(PinAttempt.Record(scope, terminal.TerminalId, user?.Id, succeeded: false, now), cancellationToken);
             await recorder.LoginFailedAsync(label, user?.Id, AuthRecorder.PinMethod, "invalid_pin", cancellationToken);
-            Error error = AuthRecorder.InvalidCredentials();
+            Error error = AuthErrors.InvalidCredentials();
             if (failures.Count + 1 >= LockoutPolicy.PinFailureThreshold)
             {
                 error = PinLocked(now + LockoutPolicy.PinLockDuration, now);
@@ -228,7 +253,7 @@ internal sealed class PinLoginCommandHandler(
     }
 
     private static Error PinLocked(DateTimeOffset until, DateTimeOffset now) =>
-        Error.From(ErrorCodes.PinLockedOnTerminal, detail: "Too many wrong PINs on this terminal; sign in with your password")
+        AuthErrors.PinLockedOnTerminal()
             .WithExtension("locked_until", until)
             .WithRetryAfter(until - now);
 }

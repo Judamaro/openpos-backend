@@ -6,11 +6,11 @@ namespace OpenPos.Modules.Sales.Application.Services;
 /// <param name="Variant">The variant.</param>
 /// <param name="EmbeddedQuantity">The embedded quantity.</param>
 /// <param name="EmbeddedPrice">The embedded price.</param>
-public sealed record ResolvedItem(SellableVariant Variant, decimal? EmbeddedQuantity, decimal? EmbeddedPrice);
+internal sealed record ResolvedItem(SellableVariant Variant, decimal? EmbeddedQuantity, decimal? EmbeddedPrice);
 
 /// <summary>Resolves what the cashier scanned or picked: a variant id or a code (barcode, SKU, scale barcode) through the catalog contract.</summary>
 /// <param name="catalog">The catalog.</param>
-public sealed class VariantResolver(ICatalogReader catalog)
+internal sealed class VariantResolver(ICatalogReader catalog)
 {
     /// <summary>Resolve async.</summary>
     /// <param name="variantId">The variant identifier.</param>
@@ -51,7 +51,7 @@ public sealed class VariantResolver(ICatalogReader catalog)
 
 /// <summary>Builds the snapshots of a line: the variant data and the tax profile valid at an instant (CFG-05 RN-3/RN-4).</summary>
 /// <param name="taxes">The taxes.</param>
-public sealed class LineSpecFactory(ITaxResolver taxes)
+internal sealed class LineSpecFactory(ITaxResolver taxes)
 {
     /// <summary>Resolve taxes async.</summary>
     /// <param name="variantId">The variant identifier.</param>
@@ -107,7 +107,7 @@ public sealed class LineSpecFactory(ITaxResolver taxes)
 
 /// <summary>The business settings that price a sale (snapshotted into the sale when it is created).</summary>
 /// <param name="settings">The settings.</param>
-public sealed class PricingSettingsProvider(IBusinessSettingsReader settings)
+internal sealed class PricingSettingsProvider(IBusinessSettingsReader settings)
 {
     /// <inheritdoc />
     public async Task<Result<BusinessSettingsSnapshot>> GetAsync(CancellationToken cancellationToken) =>
@@ -119,7 +119,7 @@ public sealed class PricingSettingsProvider(IBusinessSettingsReader settings)
 /// <summary>Loads a sale for a mutation: locks it, checks <c>If-Match</c> and that it exists.</summary>
 /// <param name="sales">The sales.</param>
 /// <param name="unitOfWork">The unit of work.</param>
-public sealed class SaleAccess(ISaleRepository sales, ISalesUnitOfWork unitOfWork)
+internal sealed class SaleAccess(ISaleRepository sales, ISalesUnitOfWork unitOfWork)
 {
     /// <summary>Locks the sale and checks <c>If-Match</c> and (by default) that it is still a DRAFT: SALE_NOT_EDITABLE otherwise.</summary>
     public async Task<Result<Sale>> LoadForUpdateAsync(Guid saleId, int expectedVersion, CancellationToken cancellationToken, bool requireDraft = true)
@@ -153,7 +153,7 @@ public sealed class SaleAccess(ISaleRepository sales, ISalesUnitOfWork unitOfWor
 
 /// <summary>Builds the <see cref="SaleDto"/> (the customer through the Customers contract).</summary>
 /// <param name="customers">The customers.</param>
-public sealed class SaleViewBuilder(ICustomerDirectory customers)
+internal sealed class SaleViewBuilder(ICustomerDirectory customers)
 {
     /// <summary>Build async.</summary>
     /// <param name="sale">The sale.</param>
@@ -174,7 +174,7 @@ public sealed class SaleViewBuilder(ICustomerDirectory customers)
 /// <param name="ViaOverrideToken">The via override token.</param>
 /// <param name="EffectivePercent">The effective percent.</param>
 /// <param name="LimitPercent">The limit percent.</param>
-public sealed record DiscountAuthorization(bool LimitExceeded, Guid? AuthorizedBy, bool ViaOverrideToken, decimal EffectivePercent, decimal LimitPercent);
+internal sealed record DiscountAuthorization(bool LimitExceeded, Guid? AuthorizedBy, bool ViaOverrideToken, decimal EffectivePercent, decimal LimitPercent);
 
 /// <summary>
 /// POS-03 RN-4: the effective combined discount of each affected line against <c>RoleLimits.MaxDiscountPercent</c>; beyond it the actor
@@ -182,7 +182,7 @@ public sealed record DiscountAuthorization(bool LimitExceeded, Guid? AuthorizedB
 /// </summary>
 /// <param name="actor">The actor.</param>
 /// <param name="permissions">The permissions.</param>
-public sealed class DiscountLimitPolicy(ICurrentActor actor, IPermissionEvaluator permissions)
+internal sealed class DiscountLimitPolicy(ICurrentActor actor, IPermissionEvaluator permissions)
 {
     /// <summary>Authorize async.</summary>
     /// <param name="sale">The sale.</param>

@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure.Options;
-using OpenPos.Infrastructure.Security;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -20,12 +13,12 @@ public sealed class SecurityPrimitivesTests(OpenPosFixture fixture) : ApiTestBas
         var hash1 = hasher.Hash("correct horse battery staple");
         var hash2 = hasher.Hash("correct horse battery staple");
 
-        hash1.ShouldStartWith("$argon2id$v=19$m=19456,t=2,p=1$");
-        hash1.ShouldNotBe(hash2);
-        hasher.Verify("correct horse battery staple", hash1).ShouldBeTrue();
-        hasher.Verify("wrong", hash1).ShouldBeFalse();
-        hasher.Verify("x", "garbage").ShouldBeFalse();
-        hasher.NeedsRehash(hash1).ShouldBeFalse();
+        Assert.StartsWith("$argon2id$v=19$m=19456,t=2,p=1$", hash1);
+        Assert.NotEqual(hash2, hash1);
+        Assert.True(hasher.Verify("correct horse battery staple", hash1));
+        Assert.False(hasher.Verify("wrong", hash1));
+        Assert.False(hasher.Verify("x", "garbage"));
+        Assert.False(hasher.NeedsRehash(hash1));
     }
 
     [Fact]
@@ -36,8 +29,8 @@ public sealed class SecurityPrimitivesTests(OpenPosFixture fixture) : ApiTestBas
 
         var weakHash = weak.Hash("secret");
 
-        strong.NeedsRehash(weakHash).ShouldBeTrue();
-        strong.Verify("secret", weakHash).ShouldBeTrue();
+        Assert.True(strong.NeedsRehash(weakHash));
+        Assert.True(strong.Verify("secret", weakHash));
     }
 
     [Fact]
@@ -46,17 +39,17 @@ public sealed class SecurityPrimitivesTests(OpenPosFixture fixture) : ApiTestBas
         var hasher = Services.GetRequiredService<ITokenHasher>();
         var generator = Services.GetRequiredService<ISecureTokenGenerator>();
 
-        hasher.Hash("abc").ShouldBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        hasher.Verify("abc", hasher.Hash("abc")).ShouldBeTrue();
-        hasher.Verify("abd", hasher.Hash("abc")).ShouldBeFalse();
+        Assert.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hasher.Hash("abc"));
+        Assert.True(hasher.Verify("abc", hasher.Hash("abc")));
+        Assert.False(hasher.Verify("abd", hasher.Hash("abc")));
 
         var tokens = Enumerable.Range(0, 50).Select(_ => generator.GenerateToken()).ToHashSet();
-        tokens.Count.ShouldBe(50);
-        tokens.ShouldAllBe(t => t.Length >= 43);
+        Assert.Equal(50, tokens.Count);
+        Assert.True(tokens.All(token => token.Length >= 43));
         var code = generator.GenerateCode(8);
-        code.Length.ShouldBe(8);
-        code.ShouldAllBe(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c));
-        code.ShouldNotContain("0");
+        Assert.Equal(8, code.Length);
+        Assert.True(code.All(character => char.IsAsciiLetterUpper(character) || char.IsAsciiDigit(character)));
+        Assert.DoesNotContain("0", code);
     }
 
     [Fact]
@@ -72,17 +65,17 @@ public sealed class SecurityPrimitivesTests(OpenPosFixture fixture) : ApiTestBas
         var issued = jwt.Issue(new AccessTokenSubject(user, branch, terminal, register, session, PermVersion: 7));
         var principal = await jwt.ValidateAsync(issued.Token);
 
-        issued.ExpiresIn.ShouldBe(TimeSpan.FromMinutes(15));
-        principal.ShouldNotBeNull();
-        principal.FindFirst("sub")!.Value.ShouldBe(user.ToString());
-        principal.FindFirst("branch_id")!.Value.ShouldBe(branch.ToString());
-        principal.FindFirst("terminal_id")!.Value.ShouldBe(terminal.ToString());
-        principal.FindFirst("register_id")!.Value.ShouldBe(register.ToString());
-        principal.FindFirst("session_id")!.Value.ShouldBe(session.ToString());
-        principal.FindFirst("perm_version")!.Value.ShouldBe("7");
+        Assert.Equal(TimeSpan.FromMinutes(15), issued.ExpiresIn);
+        Assert.NotNull(principal);
+        Assert.Equal(user.ToString(), principal.FindFirst("sub")!.Value);
+        Assert.Equal(branch.ToString(), principal.FindFirst("branch_id")!.Value);
+        Assert.Equal(terminal.ToString(), principal.FindFirst("terminal_id")!.Value);
+        Assert.Equal(register.ToString(), principal.FindFirst("register_id")!.Value);
+        Assert.Equal(session.ToString(), principal.FindFirst("session_id")!.Value);
+        Assert.Equal("7", principal.FindFirst("perm_version")!.Value);
 
-        (await jwt.ValidateAsync(issued.Token + "x")).ShouldBeNull();
-        (await jwt.ValidateAsync("")).ShouldBeNull();
+        Assert.Null((await jwt.ValidateAsync(issued.Token + "x")));
+        Assert.Null((await jwt.ValidateAsync("")));
     }
 
     [Fact]
@@ -94,7 +87,7 @@ public sealed class SecurityPrimitivesTests(OpenPosFixture fixture) : ApiTestBas
 
         var token = service.Issue(new AccessTokenSubject(Guid.NewGuid(), null, null, null, null, 1));
 
-        (await service.ValidateAsync(token.Token)).ShouldBeNull();
+        Assert.Null((await service.ValidateAsync(token.Token)));
     }
 
     private sealed class FixedClock(DateTimeOffset now) : IClock

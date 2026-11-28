@@ -1,16 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using OpenPos.Application.Abstractions.Idempotency;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Json;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Infrastructure.Messaging;
 
@@ -19,10 +7,16 @@ namespace OpenPos.Infrastructure.Messaging;
 /// same key with a different body is <c>IDEMPOTENCY_CONFLICT</c>. The key is recorded in the same transaction as the
 /// command, serialized per key with an advisory lock, so a retry can never observe a half-done command.
 /// </summary>
+/// <typeparam name="TRequest">Request type handled by the pipeline.</typeparam>
+/// <typeparam name="TResponse">Payload type of the request's result.</typeparam>
+/// <param name="store">Persistent store of processed keys.</param>
+/// <param name="unitOfWork">Opens the transaction shared with the command.</param>
+/// <param name="session">Shared session used to take the per-key advisory lock.</param>
 internal sealed class IdempotencyDecorator<TRequest, TResponse>(IIdempotencyStore store, IUnitOfWork unitOfWork, IDbSession session)
     : IPipelineDecorator<TRequest, TResponse>
     where TRequest : IBaseRequest
 {
+    /// <inheritdoc />
     public async Task<Result<TResponse>> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
         if (request is not IIdempotentCommand { IdempotencyKey: { Length: > 0 } key })
@@ -57,24 +51,5 @@ internal sealed class IdempotencyDecorator<TRequest, TResponse>(IIdempotencyStor
         }
 
         return result;
-    }
-}
-
-/// <summary>SHA-256 over the request type and its canonical JSON, excluding the idempotency key itself.</summary>
-internal static class RequestHasher
-{
-    public static string Hash(object request)
-    {
-        var node = JsonSerializer.SerializeToNode(request, request.GetType(), InternalJson.Options) as JsonObject ?? [];
-        foreach (var property in request.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
-        {
-            if (property.Name == nameof(IIdempotentCommand.IdempotencyKey))
-            {
-                node.Remove(InternalJson.Options.PropertyNamingPolicy?.ConvertName(property.Name) ?? property.Name);
-            }
-        }
-
-        var canonical = request.GetType().FullName + "|" + CanonicalJson.Canonicalize(node);
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }
 }

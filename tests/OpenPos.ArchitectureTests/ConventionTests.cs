@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Reflection;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
-using OpenPos.Infrastructure.Persistence;
 
 namespace OpenPos.ArchitectureTests;
 
@@ -19,36 +15,36 @@ public sealed class ConventionTests
     private static bool IsForbidden(string name) => ForbiddenNames.Contains(Normalize(name));
 
     [Fact]
-    public void No_type_has_members_named_after_card_data()
+    public void Types_Always_HaveNoMembersNamedAfterCardData()
     {
         var offenders = new List<string>();
         const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
         foreach (var type in Architecture.AllOpenPosAssemblies.SelectMany(Architecture.SafeTypes))
         {
-            offenders.AddRange(type.GetProperties(all).Where(p => IsForbidden(p.Name)).Select(p => $"{type.FullName}.{p.Name}"));
-            offenders.AddRange(type.GetFields(all).Where(f => IsForbidden(f.Name)).Select(f => $"{type.FullName}.{f.Name}"));
+            offenders.AddRange(type.GetProperties(all).Where(property => IsForbidden(property.Name)).Select(property => $"{type.FullName}.{property.Name}"));
+            offenders.AddRange(type.GetFields(all).Where(field => IsForbidden(field.Name)).Select(field => $"{type.FullName}.{field.Name}"));
             foreach (var constructor in type.GetConstructors(all))
             {
-                offenders.AddRange(constructor.GetParameters().Where(p => p.Name is not null && IsForbidden(p.Name)).Select(p => $"{type.FullName}.ctor({p.Name})"));
+                offenders.AddRange(constructor.GetParameters().Where(parameter => parameter.Name is not null && IsForbidden(parameter.Name)).Select(parameter => $"{type.FullName}.ctor({parameter.Name})"));
             }
 
-            foreach (var method in type.GetMethods(all).Where(m => !m.IsSpecialName))
+            foreach (var method in type.GetMethods(all).Where(method => !method.IsSpecialName))
             {
-                offenders.AddRange(method.GetParameters().Where(p => p.Name is not null && IsForbidden(p.Name)).Select(p => $"{type.FullName}.{method.Name}({p.Name})"));
+                offenders.AddRange(method.GetParameters().Where(parameter => parameter.Name is not null && IsForbidden(parameter.Name)).Select(parameter => $"{type.FullName}.{method.Name}({parameter.Name})"));
             }
         }
 
-        offenders.ShouldBeEmpty($"Card data names found (PAG-05): {string.Join(", ", offenders)}");
+        Assert.True(!offenders.Any(), $"Card data names found (PAG-05): {string.Join(", ", offenders)}");
     }
 
     [Fact]
-    public void No_database_table_or_column_is_named_after_card_data()
+    public void DatabaseModel_Always_HasNoTableOrColumnNamedAfterCardData()
     {
         var offenders = new List<string>();
-        foreach (var infrastructure in Architecture.Modules.Where(m => m.Layer == Layer.Infrastructure))
+        foreach (var infrastructure in Architecture.Modules.Where(moduleAssembly => moduleAssembly.Layer == Layer.Infrastructure))
         {
-            foreach (var contextType in Architecture.SafeTypes(infrastructure.Assembly).Where(t => !t.IsAbstract && typeof(ModuleDbContext).IsAssignableFrom(t)))
+            foreach (var contextType in Architecture.SafeTypes(infrastructure.Assembly).Where(type => !type.IsAbstract && typeof(ModuleDbContext).IsAssignableFrom(type)))
             {
                 var builder = (DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(contextType))!;
                 ModuleDbContextOptions.Configure(builder, "arch", "Host=localhost;Database=arch");
@@ -62,25 +58,25 @@ public sealed class ConventionTests
                     }
 
                     offenders.AddRange(entity.GetProperties()
-                        .Select(p => p.GetColumnName())
+                        .Select(property => property.GetColumnName())
                         .Where(IsForbidden)
-                        .Select(c => $"{contextType.Name}: {entity.GetTableName()}.{c}"));
+                        .Select(columnName => $"{contextType.Name}: {entity.GetTableName()}.{columnName}"));
                 }
             }
         }
 
-        offenders.ShouldBeEmpty($"Card data columns found (PAG-05): {string.Join(", ", offenders)}");
+        Assert.True(!offenders.Any(), $"Card data columns found (PAG-05): {string.Join(", ", offenders)}");
     }
 
     [Fact]
-    public void Handlers_validators_and_installers_are_sealed()
+    public void HandlersValidatorsAndInstallers_Always_AreSealed()
     {
         var offenders = new List<string>();
-        foreach (var type in Architecture.Modules.SelectMany(m => Architecture.SafeTypes(m.Assembly)).Where(t => t is { IsClass: true, IsAbstract: false }))
+        foreach (var type in Architecture.Modules.SelectMany(moduleAssembly => Architecture.SafeTypes(moduleAssembly.Assembly)).Where(type => type is { IsClass: true, IsAbstract: false }))
         {
-            var implementsKnown = type.GetInterfaces().Any(i =>
-                i.FullName == "OpenPos.Web.Modules.IModuleInstaller"
-                || (i.IsGenericType && i.GetGenericTypeDefinition().FullName is { } name
+            var implementsKnown = type.GetInterfaces().Any(interfaceType =>
+                interfaceType.FullName == "OpenPos.Web.Modules.IModuleInstaller"
+                || (interfaceType.IsGenericType && interfaceType.GetGenericTypeDefinition().FullName is { } name
                     && (name.StartsWith("OpenPos.Application.Abstractions.Messaging.ICommandHandler", StringComparison.Ordinal)
                         || name.StartsWith("OpenPos.Application.Abstractions.Messaging.IQueryHandler", StringComparison.Ordinal)
                         || name.StartsWith("OpenPos.Application.Abstractions.Events.IIntegrationEventHandler", StringComparison.Ordinal)
@@ -91,36 +87,36 @@ public sealed class ConventionTests
             }
         }
 
-        offenders.ShouldBeEmpty($"These types must be sealed: {string.Join(", ", offenders)}");
+        Assert.True(!offenders.Any(), $"These types must be sealed: {string.Join(", ", offenders)}");
     }
 
     [Fact]
-    public void Every_error_code_has_a_Spanish_and_an_English_title()
+    public void ErrorCodes_Always_HaveSpanishAndEnglishTitle()
     {
-        var web = Architecture.BuildingBlocks.Single(a => a.GetName().Name == Architecture.WebBlock);
+        var web = Architecture.BuildingBlocks.Single(assembly => assembly.GetName().Name == Architecture.WebBlock);
         var titles = new OpenPos.Web.Problems.ErrorTitleProvider();
 
         foreach (var code in OpenPos.SharedKernel.ErrorCodes.All.Keys)
         {
-            titles.GetTitle(code, "es").ShouldNotBe(code, $"missing Spanish title for {code}");
-            titles.GetTitle(code, "en").ShouldNotBe(code, $"missing English title for {code}");
-            titles.GetTitle(code, "es").ShouldNotBe(titles.GetTitle(code, "en"), $"{code} has the same title in both languages");
+            Assert.True(code != (titles.GetTitle(code, "es")), $"missing Spanish title for {code}");
+            Assert.True(code != (titles.GetTitle(code, "en")), $"missing English title for {code}");
+            Assert.True((titles.GetTitle(code, "en")) != (titles.GetTitle(code, "es")), $"{code} has the same title in both languages");
         }
 
-        web.ShouldNotBeNull();
+        Assert.NotNull(web);
     }
 
     [Fact]
-    public void Integration_event_payloads_live_in_Contracts_assemblies()
+    public void IntegrationEventPayloads_Always_LiveInContractsAssemblies()
     {
         // D-10: other modules subscribe to events, so the payload types must be visible through the publisher's Contracts project.
         var offenders = Architecture.AllOpenPosAssemblies
-            .Where(a => !a.GetName().Name!.EndsWith(".Contracts", StringComparison.Ordinal))
+            .Where(assembly => !assembly.GetName().Name!.EndsWith(".Contracts", StringComparison.Ordinal))
             .SelectMany(Architecture.SafeTypes)
-            .Where(t => t.GetCustomAttributes(typeof(OpenPos.SharedKernel.Events.IntegrationEventTypeAttribute), inherit: false).Length > 0)
-            .Select(t => t.FullName!)
+            .Where(type => type.GetCustomAttributes(typeof(OpenPos.SharedKernel.Events.IntegrationEventTypeAttribute), inherit: false).Length > 0)
+            .Select(type => type.FullName!)
             .ToList();
 
-        offenders.ShouldBeEmpty($"Types with [IntegrationEventType] must be declared in a *.Contracts assembly: {string.Join(", ", offenders)}");
+        Assert.True(!offenders.Any(), $"Types with [IntegrationEventType] must be declared in a *.Contracts assembly: {string.Join(", ", offenders)}");
     }
 }

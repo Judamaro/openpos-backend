@@ -1,60 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Customers.Application.Customers;
-using OpenPos.Modules.Customers.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Customers.Infrastructure.Endpoints;
 
-/// <summary>POST body. Only <c>full_name</c> is mandatory. <c>phone</c> is normalized to E.164 (+57 by default), <c>email</c> to lower case.</summary>
-public sealed record CreateCustomerRequest(
-    Guid? Id,
-    CustomerType? Type,
-    string? FullName,
-    string? DocumentType,
-    string? DocumentNumber,
-    string? Phone,
-    string? Email,
-    string? Address,
-    string? City,
-    string? TaxRegime,
-    bool? MarketingOptIn,
-    string? PrivacyPolicyVersion,
-    string? Notes,
-    JsonElement? FiscalData);
-
-public sealed record UpdateCustomerRequest(
-    string? FullName,
-    CustomerType? Type,
-    Patchable<string?> DocumentType,
-    Patchable<string?> DocumentNumber,
-    Patchable<string?> Phone,
-    Patchable<string?> Email,
-    Patchable<string?> Address,
-    Patchable<string?> City,
-    Patchable<string?> TaxRegime,
-    bool? MarketingOptIn,
-    Patchable<string?> PrivacyPolicyVersion,
-    Patchable<string?> Notes,
-    Patchable<JsonElement?> FiscalData);
-
+/// <summary>Minimal API endpoints of the Customers module (<c>/customers</c>).</summary>
 internal static class CustomerEndpoints
 {
+    /// <summary>Maps the customer endpoints.</summary>
+    /// <param name="endpoints">The route builder.</param>
     public static void MapCustomerEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/customers").WithTags("Customers");
 
-        group.MapGet("/search", async ([FromQuery(Name = "q")] string? q, [FromQuery(Name = "limit")] int? limit, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Query(new SearchCustomersQuery(q, limit), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
+        group.MapGet("/search", async ([FromQuery(Name = "q")] string? q, [FromQuery(Name = "limit")] int? limit, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+                (await dispatcher.Query(new SearchCustomersQuery(q, limit), cancellationToken)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
             .WithSummary("Searches by name, document, phone or e-mail (accent- and case-insensitive; a phone may be typed with spaces or dashes)")
             .RequirePermission(PermissionCodes.CustomersRead);
 
-        group.MapPost("/", async (CreateCustomerRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+        group.MapPost("/", async (CreateCustomerRequest body, IDispatcher dispatcher, CancellationToken cancellationToken) =>
                 (await dispatcher.Send(
                     new CreateCustomerCommand(
                         body.Id,
@@ -71,16 +33,16 @@ internal static class CustomerEndpoints
                         body.PrivacyPolicyVersion,
                         body.Notes,
                         body.FiscalData),
-                    ct)).ToCreatedResult(c => $"/api/v1/customers/{c.Id}"))
+                    cancellationToken)).ToCreatedResult(customer => $"/api/v1/customers/{customer.Id}"))
             .WithSummary("Creates a customer; only the name is mandatory. CUSTOMER_DUPLICATE (with existing_id) when the document, phone or e-mail is taken, INVALID_DOCUMENT")
             .RequirePermission(PermissionCodes.CustomersCreate);
 
-        group.MapGet("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Query(new GetCustomerQuery(id), ct)).ToHttpResult())
+        group.MapGet("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+                (await dispatcher.Query(new GetCustomerQuery(id), cancellationToken)).ToHttpResult())
             .WithSummary("A customer")
             .RequirePermission(PermissionCodes.CustomersRead);
 
-        group.MapPatch("/{id:guid}", async (Guid id, UpdateCustomerRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+        group.MapPatch("/{id:guid}", async (Guid id, UpdateCustomerRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken cancellationToken) =>
                 (await dispatcher.Send(
                     new UpdateCustomerCommand(
                         id,
@@ -98,18 +60,18 @@ internal static class CustomerEndpoints
                         body.PrivacyPolicyVersion,
                         body.Notes,
                         body.FiscalData),
-                    ct)).ToHttpResult())
+                    cancellationToken)).ToHttpResult())
             .WithSummary("Updates a customer (a field sent as null is cleared); requires If-Match. SYSTEM_CUSTOMER_IMMUTABLE for Consumidor final")
             .RequirePermission(PermissionCodes.CustomersUpdate)
             .WithIfMatch();
 
-        group.MapPost("/{id:guid}/anonymize", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new AnonymizeCustomerCommand(id), ct)).ToHttpResult())
+        group.MapPost("/{id:guid}/anonymize", async (Guid id, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+                (await dispatcher.Send(new AnonymizeCustomerCommand(id), cancellationToken)).ToHttpResult())
             .WithSummary("Erases the personal data of the customer; the id and the sales that point at it remain")
             .RequirePermission(PermissionCodes.CustomersDelete);
 
-        group.MapGet("/{id:guid}/export", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Query(new ExportCustomerQuery(id), ct)).ToHttpResult())
+        group.MapGet("/{id:guid}/export", async (Guid id, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+                (await dispatcher.Query(new ExportCustomerQuery(id), cancellationToken)).ToHttpResult())
             .WithSummary("The data held about the customer, as JSON (habeas data)")
             .RequirePermission(PermissionCodes.CustomersRead);
     }

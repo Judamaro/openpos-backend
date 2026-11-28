@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.SharedKernel.Tests;
 
@@ -10,48 +8,48 @@ public sealed class BarcodeTests
     [InlineData("7702004003508")]
     [InlineData("4006381333931")]
     [InlineData("5901234123457")]
-    public void Valid_EAN13(string code) => Barcode.IsValidEan13(code).ShouldBeTrue();
+    public void IsValidEan13_WithValidCode_ReturnsTrue(string code) => Assert.True(Barcode.IsValidEan13(code));
 
     [Theory]
     [InlineData("7702004003509")]
     [InlineData("770200400350")]
     [InlineData("770200400350A")]
-    public void Invalid_EAN13(string code) => Barcode.IsValidEan13(code).ShouldBeFalse();
+    public void IsValidEan13_WithInvalidCode_ReturnsFalse(string code) => Assert.False(Barcode.IsValidEan13(code));
 
     [Theory]
     [InlineData("96385074")]
     [InlineData("73513537")]
-    public void Valid_EAN8(string code) => Barcode.IsValidEan8(code).ShouldBeTrue();
+    public void IsValidEan8_WithValidCode_ReturnsTrue(string code) => Assert.True(Barcode.IsValidEan8(code));
 
     [Theory]
     [InlineData("96385075")]
     [InlineData("9638507")]
-    public void Invalid_EAN8(string code) => Barcode.IsValidEan8(code).ShouldBeFalse();
+    public void IsValidEan8_WithInvalidCode_ReturnsFalse(string code) => Assert.False(Barcode.IsValidEan8(code));
 
     [Theory]
     [InlineData("036000291452")]
     [InlineData("042100005264")]
-    public void Valid_UPCA(string code) => Barcode.IsValidUpcA(code).ShouldBeTrue();
+    public void IsValidUpcA_WithValidCode_ReturnsTrue(string code) => Assert.True(Barcode.IsValidUpcA(code));
 
     [Theory]
     [InlineData("036000291453")]
     [InlineData("03600029145")]
-    public void Invalid_UPCA(string code) => Barcode.IsValidUpcA(code).ShouldBeFalse();
+    public void IsValidUpcA_WithInvalidCode_ReturnsFalse(string code) => Assert.False(Barcode.IsValidUpcA(code));
 
     [Fact]
-    public void Create_infers_the_symbology_and_validates_the_check_digit()
+    public void Create_WithoutSymbology_InfersSymbologyAndValidatesCheckDigit()
     {
-        Barcode.Create("7702004003508").Value.Symbology.ShouldBe(BarcodeSymbology.Ean13);
-        Barcode.Create("96385074").Value.Symbology.ShouldBe(BarcodeSymbology.Ean8);
-        Barcode.Create("036000291452").Value.Symbology.ShouldBe(BarcodeSymbology.UpcA);
-        Barcode.Create("ABC-123").Value.Symbology.ShouldBe(BarcodeSymbology.Code128);
+        Assert.Equal(BarcodeSymbology.Ean13, Barcode.Create("7702004003508").Value.Symbology);
+        Assert.Equal(BarcodeSymbology.Ean8, Barcode.Create("96385074").Value.Symbology);
+        Assert.Equal(BarcodeSymbology.UpcA, Barcode.Create("036000291452").Value.Symbology);
+        Assert.Equal(BarcodeSymbology.Code128, Barcode.Create("ABC-123").Value.Symbology);
 
         var invalid = Barcode.Create("7702004003509");
-        invalid.IsFailure.ShouldBeTrue();
-        invalid.Error.Code.ShouldBe(ErrorCodes.BarcodeChecksumInvalid);
+        Assert.True(invalid.IsFailure);
+        Assert.Equal(ErrorCodes.BarcodeChecksumInvalid, invalid.Error.Code);
     }
 
     [Fact]
-    public void Internal_codes_are_not_checksummed() =>
-        Barcode.Create("12345", BarcodeSymbology.Internal).IsSuccess.ShouldBeTrue();
+    public void Create_WithInternalSymbology_SkipsChecksum() =>
+        Assert.True(Barcode.Create("12345", BarcodeSymbology.Internal).IsSuccess);
 }

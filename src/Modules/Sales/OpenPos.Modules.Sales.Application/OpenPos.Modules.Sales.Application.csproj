@@ -1,7 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="FluentValidation" />
     <ProjectReference Include="..\OpenPos.Modules.Sales.Domain\OpenPos.Modules.Sales.Domain.csproj" />
@@ -15,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="OpenPos.Modules.Sales.Tests" />
+    <InternalsVisibleTo Include="OpenPos.Modules.Sales.Infrastructure" />
   </ItemGroup>
 </Project>

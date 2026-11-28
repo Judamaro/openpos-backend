@@ -1,27 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using OpenPos.Application.Abstractions.Errors;
-using OpenPos.Infrastructure;
-using OpenPos.Modules.Inventory.Application.Abstractions;
-using OpenPos.Modules.Inventory.Application.Adjustments;
-using OpenPos.Modules.Inventory.Application.Ledger;
-using OpenPos.Modules.Inventory.Contracts;
-using OpenPos.Modules.Inventory.Infrastructure.Endpoints;
-using OpenPos.Modules.Inventory.Infrastructure.Persistence;
-using OpenPos.Modules.Inventory.Infrastructure.Persistence.Repositories;
-using OpenPos.Modules.Inventory.Infrastructure.Queries;
-using OpenPos.Modules.Inventory.Infrastructure.Services;
-using OpenPos.Web.Modules;
 
 namespace OpenPos.Modules.Inventory.Infrastructure;
 
 /// <summary>Installer of the Inventory module (schema <c>inventory</c>): stock ledger, adjustments, sale stock contract and low-stock alerts.</summary>
 public sealed class InventoryModuleInstaller : IModuleInstaller
 {
+    /// <inheritdoc />
     public string Name => "Inventory";
 
+    /// <inheritdoc />
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddModuleDbContext<InventoryDbContext>(InventoryDbContext.SchemaName);
@@ -48,8 +35,10 @@ public sealed class InventoryModuleInstaller : IModuleInstaller
         services.AddSingleton<IExceptionMapper, InventoryUniqueViolationMapper>();
     }
 
+    /// <inheritdoc />
     public void RegisterMigrators(IServiceCollection services) =>
         services.AddModuleMigrator<InventoryDbContext>("Inventory", 120, InventoryDbContext.SchemaName);
 
+    /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapInventoryEndpoints();
 }

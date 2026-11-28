@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Cash.Application.PaymentMethods;
 
+/// <summary>A payment method as the API returns it.</summary>
+/// <param name="Id">Identifier.</param>
+/// <param name="Code">Unique code of the method.</param>
+/// <param name="Name">Name.</param>
+/// <param name="Kind">Kind of payment (cash, card...).</param>
+/// <param name="RequiresReference">Whether a payment reference must be captured.</param>
+/// <param name="OpensDrawer">Whether paying with it opens the cash drawer.</param>
+/// <param name="PluginProvider">Plugin that processes the payments of the method, when any.</param>
+/// <param name="SortOrder">Position in the POS.</param>
+/// <param name="Status">Lifecycle status.</param>
+/// <param name="BranchIds">Branches where the method is offered; null means every branch.</param>
+/// <param name="Version">Row version for optimistic concurrency.</param>
 public sealed record PaymentMethodDto(
     Guid Id,
     string Code,
@@ -23,6 +27,9 @@ public sealed record PaymentMethodDto(
     IReadOnlyList<Guid>? BranchIds,
     int Version) : IVersioned
 {
+    /// <summary>Maps the entity to its DTO.</summary>
+    /// <param name="m">The m.</param>
+    /// <returns>The DTO.</returns>
     public static PaymentMethodDto From(PaymentMethod m) =>
         new(m.Id, m.Code, m.Name, m.Kind, m.RequiresReference, m.OpensDrawer, m.PluginProvider, m.SortOrder, m.Status, m.BranchIds, m.Version);
 }
@@ -30,8 +37,20 @@ public sealed record PaymentMethodDto(
 /// <summary>GET /payment-methods: the methods the POS offers (<c>active=true</c>) or all of them for the settings screen.</summary>
 public sealed record ListPaymentMethodsQuery(bool? Active, Guid? BranchId) : IQuery<IReadOnlyList<PaymentMethodDto>>;
 
+/// <summary>GET /payment-methods/{id}: one payment method.</summary>
+/// <param name="Id">Identifier.</param>
 public sealed record GetPaymentMethodQuery(Guid Id) : IQuery<PaymentMethodDto>;
 
+/// <summary>POST /payment-methods: creates a payment method (CAJ-05).</summary>
+/// <param name="Id">Identifier.</param>
+/// <param name="Code">Unique code of the method.</param>
+/// <param name="Name">Name.</param>
+/// <param name="Kind">Kind of payment (cash, card...).</param>
+/// <param name="RequiresReference">Whether a payment reference must be captured.</param>
+/// <param name="OpensDrawer">Whether paying with it opens the cash drawer.</param>
+/// <param name="PluginProvider">Plugin that processes the payments of the method, when any.</param>
+/// <param name="SortOrder">Position in the POS.</param>
+/// <param name="BranchIds">Branches where the method is offered; null means every branch.</param>
 [Audited(PermissionCodes.SettingsPaymentsManage)]
 public sealed record CreatePaymentMethodCommand(
     Guid? Id,
@@ -44,6 +63,10 @@ public sealed record CreatePaymentMethodCommand(
     int SortOrder,
     IReadOnlyList<Guid>? BranchIds) : ICommand<PaymentMethodDto>;
 
+/// <summary>PATCH /payment-methods/{id}: changes a payment method; <c>ExpectedVersion</c> comes from <c>If-Match</c>.</summary>
+/// <param name="Id">Identifier.</param>
+/// <param name="ExpectedVersion">Version the client saw (<c>If-Match</c>).</param>
+/// <param name="Patch">Fields to change.</param>
 [Audited(PermissionCodes.SettingsPaymentsManage)]
 public sealed record UpdatePaymentMethodCommand(Guid Id, int ExpectedVersion, PaymentMethodPatch Patch) : ICommand<PaymentMethodDto>;
 
@@ -51,13 +74,15 @@ public sealed record UpdatePaymentMethodCommand(Guid Id, int ExpectedVersion, Pa
 [Audited(PermissionCodes.SettingsPaymentsManage)]
 public sealed record DeletePaymentMethodCommand(Guid Id) : ICommand;
 
-public sealed class CreatePaymentMethodCommandValidator : AbstractValidator<CreatePaymentMethodCommand>
+/// <summary>Input rules of <see cref="CreatePaymentMethodCommand"/>.</summary>
+internal sealed class CreatePaymentMethodCommandValidator : AbstractValidator<CreatePaymentMethodCommand>
 {
+    /// <summary>Initializes the validation rules.</summary>
     public CreatePaymentMethodCommandValidator()
     {
-        RuleFor(x => x.Code).NotEmpty().MaximumLength(40);
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(80);
-        RuleFor(x => x.PluginProvider).MaximumLength(60);
+        RuleFor(command => command.Code).NotEmpty().MaximumLength(40);
+        RuleFor(command => command.Name).NotEmpty().MaximumLength(80);
+        RuleFor(command => command.PluginProvider).MaximumLength(60);
     }
 }
 

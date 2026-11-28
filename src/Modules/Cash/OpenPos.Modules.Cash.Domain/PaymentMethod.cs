@@ -1,69 +1,56 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.RegularExpressions;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Cash.Domain;
-
-/// <summary>Kind of a payment method (PAG-01 RN-1). Only <see cref="Cash"/> moves the drawer.</summary>
-public enum PaymentKind
-{
-    Cash,
-    Card,
-    Transfer,
-    Voucher,
-    StoreCredit,
-    Other,
-}
-
-public enum PaymentMethodStatus
-{
-    Active,
-    Inactive,
-}
-
-/// <summary>Fields of a payment method that a PATCH may change. <c>null</c> (or an unset <see cref="Patchable{T}"/>) leaves the value as it is.</summary>
-public sealed record PaymentMethodPatch(
-    string? Name = null,
-    PaymentKind? Kind = null,
-    bool? RequiresReference = null,
-    bool? OpensDrawer = null,
-    Patchable<string?> PluginProvider = default,
-    int? SortOrder = null,
-    PaymentMethodStatus? Status = null,
-    Patchable<IReadOnlyList<Guid>?> BranchIds = default);
 
 /// <summary>A configurable way to pay (PAG-01): the data behind <c>kind</c>, reference rules and drawer behaviour.</summary>
 public sealed partial class PaymentMethod : AggregateRoot<Guid>
 {
+    /// <summary>Required by Entity Framework Core.</summary>
     private PaymentMethod()
     {
     }
 
-    /// <summary>Stable lowercase code (<c>cash</c>, <c>card</c>); unique.</summary>
+    /// <summary>Gets the stable lowercase code (<c>cash</c>, <c>card</c>); unique.</summary>
     public string Code { get; private set; } = string.Empty;
 
+    /// <summary>Gets the display name.</summary>
     public string Name { get; private set; } = string.Empty;
 
+    /// <summary>Gets the kind.</summary>
     public PaymentKind Kind { get; private set; }
 
+    /// <summary>Gets whether a payment needs a reference (voucher number, authorization code).</summary>
     public bool RequiresReference { get; private set; }
 
+    /// <summary>Gets whether the drawer opens for the method.</summary>
     public bool OpensDrawer { get; private set; }
 
-    /// <summary>Plugin that processes the payment (card terminals, wallets); null for the built-in methods.</summary>
+    /// <summary>Gets the plugin that processes the payment (card terminals, wallets); <c>null</c> for the built-in methods.</summary>
     public string? PluginProvider { get; private set; }
 
+    /// <summary>Gets the position in the list.</summary>
     public int SortOrder { get; private set; }
 
+    /// <summary>Gets the status.</summary>
     public PaymentMethodStatus Status { get; private set; } = PaymentMethodStatus.Active;
 
-    /// <summary>Branches where the method is offered; null means all.</summary>
+    /// <summary>Gets the branches where the method is offered; <c>null</c> means all.</summary>
     public Guid[]? BranchIds { get; private set; }
 
+    /// <summary>Gets whether the method is offered at the point of sale.</summary>
     public bool IsActive => Status == PaymentMethodStatus.Active;
 
+    /// <summary>Creates a payment method after checking the code, the name and the branches.</summary>
+    /// <param name="id">The requested id, or <c>null</c> to generate one.</param>
+    /// <param name="code">The stable code, normalized to lowercase.</param>
+    /// <param name="name">The display name.</param>
+    /// <param name="kind">The kind.</param>
+    /// <param name="requiresReference">Whether a payment needs a reference.</param>
+    /// <param name="opensDrawer">Whether the drawer opens for the method.</param>
+    /// <param name="pluginProvider">The plugin that processes the payment, or <c>null</c>.</param>
+    /// <param name="sortOrder">The position in the list.</param>
+    /// <param name="branchIds">The branches where the method is offered, or <c>null</c> for all.</param>
+    /// <returns>The payment method, or a validation error.</returns>
     public static Result<PaymentMethod> Create(
         Guid? id,
         string? code,
@@ -78,7 +65,7 @@ public sealed partial class PaymentMethod : AggregateRoot<Guid>
         var normalizedCode = code?.Trim().ToLowerInvariant() ?? string.Empty;
         if (!CodePattern().IsMatch(normalizedCode))
         {
-            return Error.Validation("code", "must have 2 to 40 lowercase letters, digits, '-' or '_'", "invalid_code");
+            return PaymentMethodErrors.InvalidCode();
         }
 
         var checkedName = CheckName(name);
@@ -108,6 +95,8 @@ public sealed partial class PaymentMethod : AggregateRoot<Guid>
     }
 
     /// <summary>Applies the patch and returns the names of the fields that changed.</summary>
+    /// <param name="patch">The fields to change.</param>
+    /// <returns>The names of the fields that changed, or a validation error.</returns>
     public Result<IReadOnlyList<string>> Update(PaymentMethodPatch patch)
     {
         var changed = new List<string>();
@@ -191,7 +180,7 @@ public sealed partial class PaymentMethod : AggregateRoot<Guid>
     {
         var trimmed = name?.Trim();
         return string.IsNullOrEmpty(trimmed) || trimmed.Length > 80
-            ? Error.Validation("name", "is required (80 characters at most)", "required")
+            ? PaymentMethodErrors.NameRequired()
             : trimmed;
     }
 
@@ -204,7 +193,7 @@ public sealed partial class PaymentMethod : AggregateRoot<Guid>
 
         if (branchIds.Count == 0)
         {
-            return Error.Validation("branch_ids", "send null for every branch or at least one branch id", "invalid");
+            return PaymentMethodErrors.BranchIdsInvalid();
         }
 
         return Result<Guid[]?>.Success([.. branchIds.Distinct()]);

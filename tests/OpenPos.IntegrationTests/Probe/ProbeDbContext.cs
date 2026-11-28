@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.SharedKernel.Domain;
 
 namespace OpenPos.IntegrationTests.Probe;
 
@@ -28,11 +25,11 @@ public sealed class ProbeDbContext(DbContextOptions<ProbeDbContext> options, Mod
     protected override string Schema => SchemaName;
 
     protected override void ConfigureModule(ModelBuilder modelBuilder) =>
-        modelBuilder.Entity<Widget>(b =>
+        modelBuilder.Entity<Widget>(builder =>
         {
-            b.ToTable("widgets");
-            b.HasKey(x => x.Id);
-            b.Property(x => x.Name).IsRequired();
-            b.Ignore(x => x.DomainEvents);
+            builder.ToTable("widgets");
+            builder.HasKey(widget => widget.Id);
+            builder.Property(widget => widget.Name).IsRequired();
+            builder.Ignore(widget => widget.DomainEvents);
         });
 }

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Npgsql;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Persistence;
 
 namespace OpenPos.Infrastructure.Auditing;
 
 /// <summary>Walks <c>platform.audit_log</c> in chain order recomputing every hash and reports the first broken link.</summary>
+/// <param name="dataSource">Source of the dedicated read connection.</param>
 internal sealed class AuditChainVerifier(NpgsqlDataSource dataSource) : IAuditChainVerifier
 {
+    /// <inheritdoc />
     public async Task<AuditChainVerification> VerifyAsync(DateTimeOffset? from = null, DateTimeOffset? to = null, CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);

@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Modules.Inventory.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Inventory.Tests;
 
@@ -25,8 +22,8 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Entry(level, 10, 100m);
 
-        level.OnHand.ShouldBe(10m);
-        level.AvgCost.ShouldBe(100m);
+        Assert.Equal(10m, level.OnHand);
+        Assert.Equal(100m, level.AvgCost);
     }
 
     [Fact]
@@ -35,11 +32,11 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Entry(level, 10, 100m);
         Entry(level, 10, 200m);
-        level.AvgCost.ShouldBe(150m);
+        Assert.Equal(150m, level.AvgCost);
 
         Entry(level, 5, 300m); // (20 * 150 + 5 * 300) / 25
-        level.AvgCost.ShouldBe(180m);
-        level.OnHand.ShouldBe(25m);
+        Assert.Equal(180m, level.AvgCost);
+        Assert.Equal(25m, level.OnHand);
     }
 
     [Fact]
@@ -51,9 +48,9 @@ public sealed class StockLevelTests
 
         var sale = Exit(level, 4).Value;
 
-        sale.UnitCost.ShouldBe(150m);
-        level.AvgCost.ShouldBe(150m);
-        level.OnHand.ShouldBe(16m);
+        Assert.Equal(150m, sale.UnitCost);
+        Assert.Equal(150m, level.AvgCost);
+        Assert.Equal(16m, level.OnHand);
     }
 
     [Fact]
@@ -63,7 +60,7 @@ public sealed class StockLevelTests
         Entry(level, 1, 100m);
         Entry(level, 2, 100.0001m); // (100 + 200.0002) / 3 = 100.0000666...
 
-        level.AvgCost.ShouldBe(100.0001m);
+        Assert.Equal(100.0001m, level.AvgCost);
     }
 
     [Fact]
@@ -71,13 +68,13 @@ public sealed class StockLevelTests
     {
         var level = NewLevel();
         Entry(level, 10, 100m);
-        Exit(level, 10).IsSuccess.ShouldBeTrue();
-        level.OnHand.ShouldBe(0m);
-        level.AvgCost.ShouldBe(100m); // an exit never changes the average
+        Assert.True(Exit(level, 10).IsSuccess);
+        Assert.Equal(0m, level.OnHand);
+        Assert.Equal(100m, level.AvgCost); // an exit never changes the average
 
         Entry(level, 4, 50m);
 
-        level.AvgCost.ShouldBe(50m);
+        Assert.Equal(50m, level.AvgCost);
     }
 
     [Fact]
@@ -85,13 +82,13 @@ public sealed class StockLevelTests
     {
         var level = NewLevel();
         Entry(level, 2, 100m);
-        Exit(level, 5, allowNegative: true).IsSuccess.ShouldBeTrue();
-        level.OnHand.ShouldBe(-3m);
+        Assert.True(Exit(level, 5, allowNegative: true).IsSuccess);
+        Assert.Equal(-3m, level.OnHand);
 
         Entry(level, 5, 80m);
 
-        level.OnHand.ShouldBe(2m);
-        level.AvgCost.ShouldBe(80m);
+        Assert.Equal(2m, level.OnHand);
+        Assert.Equal(80m, level.AvgCost);
     }
 
     [Fact]
@@ -99,9 +96,9 @@ public sealed class StockLevelTests
     {
         var level = NewLevel();
 
-        level.Apply(new MovementInput(MovementType.AdjustmentIn, 5, null, false, null), Now).IsFailure.ShouldBeTrue();
-        level.Apply(new MovementInput(MovementType.AdjustmentIn, 5, -1m, false, null), Now).IsFailure.ShouldBeTrue();
-        level.OnHand.ShouldBe(0m);
+        Assert.True(level.Apply(new MovementInput(MovementType.AdjustmentIn, 5, null, false, null), Now).IsFailure);
+        Assert.True(level.Apply(new MovementInput(MovementType.AdjustmentIn, 5, -1m, false, null), Now).IsFailure);
+        Assert.Equal(0m, level.OnHand);
     }
 
     // ---- negative stock (D-05) ----
@@ -114,9 +111,9 @@ public sealed class StockLevelTests
 
         var result = Exit(level, 4);
 
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe(ErrorCodes.InsufficientStock);
-        level.OnHand.ShouldBe(3m);
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorCodes.InsufficientStock, result.Error.Code);
+        Assert.Equal(3m, level.OnHand);
     }
 
     [Fact]
@@ -125,8 +122,8 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Entry(level, 3, 10m);
 
-        Exit(level, 3).IsSuccess.ShouldBeTrue();
-        level.OnHand.ShouldBe(0m);
+        Assert.True(Exit(level, 3).IsSuccess);
+        Assert.Equal(0m, level.OnHand);
     }
 
     [Fact]
@@ -137,9 +134,9 @@ public sealed class StockLevelTests
 
         var applied = Exit(level, 5, allowNegative: true).Value;
 
-        level.OnHand.ShouldBe(-2m);
-        applied.BalanceAfter.ShouldBe(-2m);
-        applied.NegativeShortfall.ShouldBe(2m);
+        Assert.Equal(-2m, level.OnHand);
+        Assert.Equal(-2m, applied.BalanceAfter);
+        Assert.Equal(2m, applied.NegativeShortfall);
     }
 
     [Fact]
@@ -148,7 +145,7 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Exit(level, 2, allowNegative: true);
 
-        Exit(level, 1, allowNegative: true).Value.NegativeShortfall.ShouldBe(1m);
+        Assert.Equal(1m, Exit(level, 1, allowNegative: true).Value.NegativeShortfall);
     }
 
     [Fact]
@@ -158,9 +155,9 @@ public sealed class StockLevelTests
         Entry(level, 5, 10m);
         typeof(StockLevel).GetProperty(nameof(StockLevel.Reserved))!.SetValue(level, 3m);
 
-        level.Available.ShouldBe(2m);
-        Exit(level, 3).Error.Code.ShouldBe(ErrorCodes.InsufficientStock);
-        Exit(level, 2).IsSuccess.ShouldBeTrue();
+        Assert.Equal(2m, level.Available);
+        Assert.Equal(ErrorCodes.InsufficientStock, Exit(level, 3).Error.Code);
+        Assert.True(Exit(level, 2).IsSuccess);
     }
 
     // ---- threshold crossings (INV-03) ----
@@ -171,8 +168,8 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Entry(level, 6, 10m);
 
-        Exit(level, 2, threshold: 5m).Value.Crossing.ShouldBe(ThresholdCrossing.BecameLow); // 6 -> 4
-        Exit(level, 1, threshold: 5m).Value.Crossing.ShouldBe(ThresholdCrossing.None); // 4 -> 3
+        Assert.Equal(ThresholdCrossing.BecameLow, Exit(level, 2, threshold: 5m).Value.Crossing); // 6 -> 4
+        Assert.Equal(ThresholdCrossing.None, Exit(level, 1, threshold: 5m).Value.Crossing); // 4 -> 3
     }
 
     [Fact]
@@ -181,7 +178,7 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Entry(level, 6, 10m);
 
-        Exit(level, 1, threshold: 5m).Value.Crossing.ShouldBe(ThresholdCrossing.BecameLow); // 6 -> 5
+        Assert.Equal(ThresholdCrossing.BecameLow, Exit(level, 1, threshold: 5m).Value.Crossing); // 6 -> 5
     }
 
     [Fact]
@@ -189,11 +186,11 @@ public sealed class StockLevelTests
     {
         var level = NewLevel();
         Entry(level, 6, 10m);
-        Exit(level, 3, threshold: 5m).Value.Crossing.ShouldBe(ThresholdCrossing.BecameLow); // 3
+        Assert.Equal(ThresholdCrossing.BecameLow, Exit(level, 3, threshold: 5m).Value.Crossing); // 3
 
-        Entry(level, 2, 10m, threshold: 5m).Crossing.ShouldBe(ThresholdCrossing.None); // 5: still at the threshold
-        Entry(level, 1, 10m, threshold: 5m).Crossing.ShouldBe(ThresholdCrossing.Replenished); // 6
-        Exit(level, 2, threshold: 5m).Value.Crossing.ShouldBe(ThresholdCrossing.BecameLow); // 4: re-armed
+        Assert.Equal(ThresholdCrossing.None, Entry(level, 2, 10m, threshold: 5m).Crossing); // 5: still at the threshold
+        Assert.Equal(ThresholdCrossing.Replenished, Entry(level, 1, 10m, threshold: 5m).Crossing); // 6
+        Assert.Equal(ThresholdCrossing.BecameLow, Exit(level, 2, threshold: 5m).Value.Crossing); // 4: re-armed
     }
 
     [Fact]
@@ -201,7 +198,7 @@ public sealed class StockLevelTests
     {
         var level = NewLevel();
 
-        Entry(level, 3, 10m, threshold: 5m).Crossing.ShouldBe(ThresholdCrossing.None);
+        Assert.Equal(ThresholdCrossing.None, Entry(level, 3, 10m, threshold: 5m).Crossing);
     }
 
     [Theory]
@@ -212,7 +209,7 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Entry(level, 6, 10m);
 
-        Exit(level, 6, threshold: threshold, allowNegative: true).Value.Crossing.ShouldBe(ThresholdCrossing.None);
+        Assert.Equal(ThresholdCrossing.None, Exit(level, 6, threshold: threshold, allowNegative: true).Value.Crossing);
     }
 
     [Theory]
@@ -222,7 +219,7 @@ public sealed class StockLevelTests
     [InlineData(null, 0, null)]
     [InlineData(null, null, null)]
     public void The_branch_override_wins_over_the_variant_threshold(int? branch, int? variant, int? expected) =>
-        StockLevel.EffectiveThreshold(branch, variant).ShouldBe(expected);
+        Assert.Equal(expected, StockLevel.EffectiveThreshold(branch, variant));
 
     // ---- input rules ----
 
@@ -231,9 +228,9 @@ public sealed class StockLevelTests
     {
         var level = NewLevel();
 
-        level.Apply(new MovementInput(MovementType.AdjustmentIn, 0, 1m, false, null), Now).Error.Code.ShouldBe(ErrorCodes.InvalidQuantity);
-        level.Apply(new MovementInput(MovementType.AdjustmentIn, 1.0001m, 1m, false, null), Now).Error.Code.ShouldBe(ErrorCodes.InvalidQuantity);
-        level.Apply(new MovementInput(MovementType.AdjustmentIn, 1.001m, 1m, false, null), Now).IsSuccess.ShouldBeTrue();
+        Assert.Equal(ErrorCodes.InvalidQuantity, level.Apply(new MovementInput(MovementType.AdjustmentIn, 0, 1m, false, null), Now).Error.Code);
+        Assert.Equal(ErrorCodes.InvalidQuantity, level.Apply(new MovementInput(MovementType.AdjustmentIn, 1.0001m, 1m, false, null), Now).Error.Code);
+        Assert.True(level.Apply(new MovementInput(MovementType.AdjustmentIn, 1.001m, 1m, false, null), Now).IsSuccess);
     }
 
     [Theory]
@@ -246,8 +243,8 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Entry(level, 10, 10m);
 
-        level.Apply(new MovementInput(type, sign, 10m, true, null), Now).Error.Code.ShouldBe(ErrorCodes.InvalidQuantity);
-        level.OnHand.ShouldBe(10m);
+        Assert.Equal(ErrorCodes.InvalidQuantity, level.Apply(new MovementInput(type, sign, 10m, true, null), Now).Error.Code);
+        Assert.Equal(10m, level.OnHand);
     }
 
     [Fact]
@@ -256,9 +253,9 @@ public sealed class StockLevelTests
         var level = NewLevel();
         Entry(level, 10, 10m);
 
-        level.Apply(new MovementInput(MovementType.CountAdjust, -2, null, false, null), Now).IsSuccess.ShouldBeTrue();
-        level.Apply(new MovementInput(MovementType.CountAdjust, 5, 10m, false, null), Now).IsSuccess.ShouldBeTrue();
-        level.OnHand.ShouldBe(13m);
+        Assert.True(level.Apply(new MovementInput(MovementType.CountAdjust, -2, null, false, null), Now).IsSuccess);
+        Assert.True(level.Apply(new MovementInput(MovementType.CountAdjust, 5, 10m, false, null), Now).IsSuccess);
+        Assert.Equal(13m, level.OnHand);
     }
 
     [Fact]
@@ -266,11 +263,11 @@ public sealed class StockLevelTests
     {
         var level = NewLevel();
 
-        level.SetThresholdOverride(-1, Now).IsFailure.ShouldBeTrue();
-        level.SetThresholdOverride(2.5m, Now).IsSuccess.ShouldBeTrue();
-        level.LowStockThreshold.ShouldBe(2.5m);
-        level.SetThresholdOverride(null, Now).IsSuccess.ShouldBeTrue();
-        level.LowStockThreshold.ShouldBeNull();
+        Assert.True(level.SetThresholdOverride(-1, Now).IsFailure);
+        Assert.True(level.SetThresholdOverride(2.5m, Now).IsSuccess);
+        Assert.Equal(2.5m, level.LowStockThreshold);
+        Assert.True(level.SetThresholdOverride(null, Now).IsSuccess);
+        Assert.Null(level.LowStockThreshold);
     }
 
     // ---- invariant: on_hand is the sum of the accepted movements ----
@@ -299,16 +296,16 @@ public sealed class StockLevelTests
 
             if (result.IsFailure)
             {
-                result.Error.Code.ShouldBe(ErrorCodes.InsufficientStock);
-                level.OnHand.ShouldBe(sum);
+                Assert.Equal(ErrorCodes.InsufficientStock, result.Error.Code);
+                Assert.Equal(sum, level.OnHand);
                 continue;
             }
 
             sum += result.Value.Quantity;
-            result.Value.PreviousOnHand.ShouldBe(previousBalance);
-            result.Value.BalanceAfter.ShouldBe(previousBalance + result.Value.Quantity);
+            Assert.Equal(previousBalance, result.Value.PreviousOnHand);
+            Assert.Equal(previousBalance + result.Value.Quantity, result.Value.BalanceAfter);
             previousBalance = result.Value.BalanceAfter;
-            level.OnHand.ShouldBe(sum);
+            Assert.Equal(sum, level.OnHand);
         }
     }
 }

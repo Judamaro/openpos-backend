@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Modules.Cash.Application.Sessions;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Cash.Application.Services;
 
 /// <summary>Turns the denominations sent by a client into a <see cref="CashBreakdown"/>, checking them against the denominations of the base currency.</summary>
-public sealed class BreakdownFactory(IBusinessSettingsReader business, ICurrencyCatalog currencies)
+internal sealed class BreakdownFactory(IBusinessSettingsReader business, ICurrencyCatalog currencies)
 {
     /// <summary>Null (no breakdown) when <paramref name="lines"/> is null or empty.</summary>
     public async Task<Result<CashBreakdown?>> BuildAsync(IReadOnlyList<BreakdownLine>? lines, CancellationToken cancellationToken)
@@ -23,7 +19,7 @@ public sealed class BreakdownFactory(IBusinessSettingsReader business, ICurrency
             var denominations = await currencies.GetDenominationsAsync(settings.BaseCurrency, cancellationToken);
             if (denominations.Count > 0)
             {
-                var allowed = denominations.Select(d => d.Value).ToHashSet();
+                var allowed = denominations.Select(denomination => denomination.Value).ToHashSet();
                 for (var i = 0; i < lines.Count; i++)
                 {
                     if (!allowed.Contains(lines[i].Value))
@@ -34,7 +30,7 @@ public sealed class BreakdownFactory(IBusinessSettingsReader business, ICurrency
             }
         }
 
-        var created = CashBreakdown.Create(lines.Select(l => (l.Value, l.Count)));
+        var created = CashBreakdown.Create(lines.Select(line => (line.Value, line.Count)));
         return created.IsFailure ? created.Error : Result<CashBreakdown?>.Success(created.Value);
     }
 }

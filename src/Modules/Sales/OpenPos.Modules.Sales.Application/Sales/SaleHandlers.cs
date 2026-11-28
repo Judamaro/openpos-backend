@@ -31,7 +31,7 @@ public sealed record DiscardSaleCommand(Guid SaleId, int ExpectedVersion) : ICom
 public sealed record ListDiscountReasonsQuery(bool ActiveOnly) : IQuery<IReadOnlyList<DiscountReasonDto>>;
 
 /// <summary>Validates the create sale command.</summary>
-public sealed class CreateSaleCommandValidator : AbstractValidator<CreateSaleCommand>
+internal sealed class CreateSaleCommandValidator : AbstractValidator<CreateSaleCommand>
 {
     /// <summary>Create sale command validator.</summary>
     /// <returns>The result.</returns>

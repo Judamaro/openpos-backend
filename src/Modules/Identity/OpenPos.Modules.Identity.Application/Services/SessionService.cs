@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Identity.Application.Services;
 
 /// <summary>Creates login sessions and rotates refresh tokens, issuing the access token (JWT without permissions, CFG-03 RN-4).</summary>
+/// <param name="jwt">Issues the access token.</param>
+/// <param name="generator">Generates the refresh token.</param>
+/// <param name="hasher">Hashes the refresh token.</param>
+/// <param name="sessions">The refresh token repository.</param>
+/// <param name="permissions">Resolves the effective permissions.</param>
+/// <param name="actor">The current actor, used for the IP address and user agent.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class SessionService(
     IJwtTokenService jwt,
     ISecureTokenGenerator generator,
@@ -17,6 +20,12 @@ internal sealed class SessionService(
     IClock clock)
 {
     /// <summary>Starts a new session family and returns the tokens. The caller saves changes.</summary>
+    /// <param name="user">The signed-in user.</param>
+    /// <param name="terminalId">The terminal, or null for web sessions.</param>
+    /// <param name="branchId">The branch the session works for, or null.</param>
+    /// <param name="registerId">The register the session works for, or null.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The access and refresh tokens.</returns>
     public Task<AuthTokensDto> StartAsync(User user, Guid? terminalId, Guid? branchId, Guid? registerId, CancellationToken cancellationToken)
     {
         var refresh = generator.GenerateToken(32);
@@ -26,6 +35,10 @@ internal sealed class SessionService(
     }
 
     /// <summary>Creates the next refresh token of the family of <paramref name="current"/>. The caller saves changes.</summary>
+    /// <param name="user">The user of the session.</param>
+    /// <param name="current">The refresh token being exchanged.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The new access and refresh tokens.</returns>
     public Task<AuthTokensDto> RotateAsync(User user, AuthSession current, CancellationToken cancellationToken)
     {
         var refresh = generator.GenerateToken(32);

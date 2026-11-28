@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel.Domain;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Repositories;
 
@@ -28,7 +22,7 @@ internal sealed class CatalogUnitOfWork(CatalogDbContext db) : ICatalogUnitOfWor
     /// <summary>Detaches everything except import jobs, which the caller keeps updating after the batches.</summary>
     public void ClearTracking()
     {
-        foreach (var entry in db.ChangeTracker.Entries().Where(e => e.Entity is not ImportJob).ToList())
+        foreach (var entry in db.ChangeTracker.Entries().Where(entry => entry.Entity is not ImportJob).ToList())
         {
             entry.State = EntityState.Detached;
         }
@@ -41,10 +35,10 @@ internal sealed class TaxRateRepository(CatalogDbContext db, IDbSession session)
 
     public void Remove(TaxRate rate) => db.TaxRates.Remove(rate);
 
-    public Task<TaxRate?> GetAsync(Guid id, CancellationToken cancellationToken) => db.TaxRates.SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+    public Task<TaxRate?> GetAsync(Guid id, CancellationToken cancellationToken) => db.TaxRates.SingleOrDefaultAsync(taxRate => taxRate.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<TaxRate>> ListAsync(CancellationToken cancellationToken) =>
-        await db.TaxRates.OrderBy(r => r.Name).ThenBy(r => r.ValidFrom).ToListAsync(cancellationToken);
+        await db.TaxRates.OrderBy(taxRate => taxRate.Name).ThenBy(row => row.ValidFrom).ToListAsync(cancellationToken);
 
     public async Task<bool> IsInAnyProfileAsync(Guid rateId, CancellationToken cancellationToken) =>
         await session.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM catalog.tax_profile_rates WHERE rate_id = @rateId)", new { rateId }, cancellationToken);
@@ -57,18 +51,18 @@ internal sealed class TaxProfileRepository(CatalogDbContext db, IDbSession sessi
     public void Remove(TaxProfile profile) => db.TaxProfiles.Remove(profile);
 
     public Task<TaxProfile?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-        db.TaxProfiles.Include(p => p.Rates).SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        db.TaxProfiles.Include(taxProfile => taxProfile.Rates).SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<TaxProfile>> ListAsync(CancellationToken cancellationToken) =>
-        await db.TaxProfiles.Include(p => p.Rates).OrderBy(p => p.Name).ToListAsync(cancellationToken);
+        await db.TaxProfiles.Include(taxProfile => taxProfile.Rates).OrderBy(item => item.Name).ToListAsync(cancellationToken);
 
     public Task<TaxProfile?> GetDefaultAsync(CancellationToken cancellationToken) =>
-        db.TaxProfiles.Include(p => p.Rates).SingleOrDefaultAsync(p => p.IsDefault, cancellationToken);
+        db.TaxProfiles.Include(taxProfile => taxProfile.Rates).SingleOrDefaultAsync(item => item.IsDefault, cancellationToken);
 
     public async Task ClearDefaultExceptAsync(Guid exceptId, CancellationToken cancellationToken)
     {
         await session.ExecuteAsync("UPDATE catalog.tax_profiles SET is_default = false WHERE is_default AND id <> @exceptId", new { exceptId }, cancellationToken);
-        foreach (var tracked in db.TaxProfiles.Local.Where(p => p.Id != exceptId && p.IsDefault))
+        foreach (var tracked in db.TaxProfiles.Local.Where(taxProfile => taxProfile.Id != exceptId && taxProfile.IsDefault))
         {
             tracked.LoseDefault();
             db.Entry(tracked).State = EntityState.Unchanged;
@@ -92,10 +86,10 @@ internal sealed class CategoryRepository(CatalogDbContext db, IDbSession session
 {
     public void Add(Category category) => db.Categories.Add(category);
 
-    public Task<Category?> GetAsync(Guid id, CancellationToken cancellationToken) => db.Categories.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+    public Task<Category?> GetAsync(Guid id, CancellationToken cancellationToken) => db.Categories.SingleOrDefaultAsync(category => category.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<Category>> ListAsync(CancellationToken cancellationToken) =>
-        await db.Categories.OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToListAsync(cancellationToken);
+        await db.Categories.OrderBy(category => category.SortOrder).ThenBy(item => item.Name).ToListAsync(cancellationToken);
 
     public async Task<bool> HasChildrenAsync(Guid id, CancellationToken cancellationToken) =>
         await session.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM catalog.categories WHERE parent_id = @id AND deleted_at IS NULL)", new { id }, cancellationToken);
@@ -130,15 +124,15 @@ internal sealed class ProductRepository(CatalogDbContext db, IDbSession session)
 
     public void AddPriceHistory(PriceHistoryEntry entry) => db.PriceHistory.Add(entry);
 
-    public Task<Product?> GetAsync(Guid id, CancellationToken cancellationToken) => db.Products.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+    public Task<Product?> GetAsync(Guid id, CancellationToken cancellationToken) => db.Products.SingleOrDefaultAsync(product => product.Id == id, cancellationToken);
 
     public Task<ProductVariant?> GetDefaultVariantAsync(Guid productId, CancellationToken cancellationToken) =>
-        db.Variants.Include(v => v.Barcodes).SingleOrDefaultAsync(v => v.ProductId == productId && v.IsDefault, cancellationToken);
+        db.Variants.Include(variant => variant.Barcodes).SingleOrDefaultAsync(item => item.ProductId == productId && item.IsDefault, cancellationToken);
 
     public async Task<(ProductVariant Variant, Product Product)?> GetVariantAsync(Guid variantId, CancellationToken cancellationToken)
     {
-        var variant = await db.Variants.Include(v => v.Barcodes).SingleOrDefaultAsync(v => v.Id == variantId, cancellationToken);
-        var product = variant is null ? null : await db.Products.SingleOrDefaultAsync(p => p.Id == variant.ProductId, cancellationToken);
+        var variant = await db.Variants.Include(variant => variant.Barcodes).SingleOrDefaultAsync(item => item.Id == variantId, cancellationToken);
+        var product = variant is null ? null : await db.Products.SingleOrDefaultAsync(product => product.Id == variant.ProductId, cancellationToken);
         return variant is null || product is null ? null : (variant, product);
     }
 
@@ -166,10 +160,10 @@ internal sealed class ProductRepository(CatalogDbContext db, IDbSession session)
         }
 
         var ids = variantIds.ToList();
-        var variants = await db.Variants.Include(v => v.Barcodes).Where(v => ids.Contains(v.Id)).ToListAsync(cancellationToken);
-        var productIds = variants.Select(v => v.ProductId).Distinct().ToList();
-        var products = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
-        return [.. variants.Where(v => products.ContainsKey(v.ProductId)).Select(v => (products[v.ProductId], v))];
+        var variants = await db.Variants.Include(variant => variant.Barcodes).Where(item => ids.Contains(item.Id)).ToListAsync(cancellationToken);
+        var productIds = variants.Select(variant => variant.ProductId).Distinct().ToList();
+        var products = await db.Products.Where(product => productIds.Contains(product.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
+        return [.. variants.Where(variant => products.ContainsKey(variant.ProductId)).Select(item => (products[item.ProductId], item))];
     }
 }
 
@@ -177,5 +171,5 @@ internal sealed class ImportJobRepository(CatalogDbContext db) : IImportJobRepos
 {
     public void Add(ImportJob job) => db.ImportJobs.Add(job);
 
-    public Task<ImportJob?> GetAsync(Guid id, CancellationToken cancellationToken) => db.ImportJobs.SingleOrDefaultAsync(j => j.Id == id, cancellationToken);
+    public Task<ImportJob?> GetAsync(Guid id, CancellationToken cancellationToken) => db.ImportJobs.SingleOrDefaultAsync(importJob => importJob.Id == id, cancellationToken);
 }

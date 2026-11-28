@@ -1,112 +1,314 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.SharedKernel;
 
 /// <summary>Stable error code catalog (spec Annex C). Each code maps to an <see cref="ErrorType"/> which determines its HTTP status.</summary>
 public static class ErrorCodes
 {
+    /// <summary>Error code <c>PAIRING_CODE_INVALID</c> (pairing code invalid); maps to <see cref="ErrorType.BadRequest"/>.</summary>
     public const string PairingCodeInvalid = "PAIRING_CODE_INVALID";
+
+    /// <summary>Error code <c>VALIDATION_FAILED</c> (validation failed); maps to <see cref="ErrorType.BadRequest"/>.</summary>
     public const string ValidationFailed = "VALIDATION_FAILED";
+
+    /// <summary>Error code <c>UNAUTHENTICATED</c> (unauthenticated); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
     public const string Unauthenticated = "UNAUTHENTICATED";
+
+    /// <summary>Error code <c>INVALID_CREDENTIALS</c> (invalid credentials); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
     public const string InvalidCredentials = "INVALID_CREDENTIALS";
+
+    /// <summary>Error code <c>PIN_NOT_ALLOWED_ON_DEVICE</c> (pin not allowed on device); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
     public const string PinNotAllowedOnDevice = "PIN_NOT_ALLOWED_ON_DEVICE";
+
+    /// <summary>Error code <c>TOKEN_STALE</c> (token stale); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
     public const string TokenStale = "TOKEN_STALE";
+
+    /// <summary>Error code <c>REFRESH_REUSED</c> (refresh reused); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
     public const string RefreshReused = "REFRESH_REUSED";
+
+    /// <summary>Error code <c>OVERRIDE_INVALID</c> (override invalid); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
     public const string OverrideInvalid = "OVERRIDE_INVALID";
+
+    /// <summary>Error code <c>API_KEY_INVALID</c> (api key invalid); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
     public const string ApiKeyInvalid = "API_KEY_INVALID";
+
+    /// <summary>Error code <c>API_KEY_REVOKED</c> (api key revoked); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
     public const string ApiKeyRevoked = "API_KEY_REVOKED";
+
+    /// <summary>Error code <c>FORBIDDEN</c> (forbidden); maps to <see cref="ErrorType.Forbidden"/>.</summary>
     public const string Forbidden = "FORBIDDEN";
+
+    /// <summary>Error code <c>LIMIT_EXCEEDED</c> (limit exceeded); maps to <see cref="ErrorType.Forbidden"/>.</summary>
     public const string LimitExceeded = "LIMIT_EXCEEDED";
+
+    /// <summary>Error code <c>DISCOUNT_LIMIT_EXCEEDED</c> (discount limit exceeded); maps to <see cref="ErrorType.Forbidden"/>.</summary>
     public const string DiscountLimitExceeded = "DISCOUNT_LIMIT_EXCEEDED";
+
+    /// <summary>Error code <c>VOID_AMOUNT_ABOVE_LIMIT</c> (void amount above limit); maps to <see cref="ErrorType.Forbidden"/>.</summary>
     public const string VoidAmountAboveLimit = "VOID_AMOUNT_ABOVE_LIMIT";
+
+    /// <summary>Error code <c>SESSION_CLOSED</c> (session closed); maps to <see cref="ErrorType.Forbidden"/>.</summary>
     public const string SessionClosed = "SESSION_CLOSED";
+
+    /// <summary>Error code <c>ADJUSTMENT_APPROVAL_REQUIRED</c> (adjustment approval required); maps to <see cref="ErrorType.Forbidden"/>.</summary>
     public const string AdjustmentApprovalRequired = "ADJUSTMENT_APPROVAL_REQUIRED";
+
+    /// <summary>Error code <c>DIFFERENCE_APPROVAL_REQUIRED</c> (difference approval required); maps to <see cref="ErrorType.Forbidden"/>.</summary>
     public const string DifferenceApprovalRequired = "DIFFERENCE_APPROVAL_REQUIRED";
+
+    /// <summary>Error code <c>CASH_MOVEMENT_APPROVAL_REQUIRED</c> (cash movement approval required); maps to <see cref="ErrorType.Forbidden"/>.</summary>
     public const string CashMovementApprovalRequired = "CASH_MOVEMENT_APPROVAL_REQUIRED";
+
+    /// <summary>Error code <c>NOT_FOUND</c> (not found); maps to <see cref="ErrorType.NotFound"/>.</summary>
     public const string NotFound = "NOT_FOUND";
+
+    /// <summary>Error code <c>CODE_NOT_FOUND</c> (code not found); maps to <see cref="ErrorType.NotFound"/>.</summary>
     public const string CodeNotFound = "CODE_NOT_FOUND";
+
+    /// <summary>Error code <c>PRINTER_NOT_FOUND</c> (printer not found); maps to <see cref="ErrorType.NotFound"/>.</summary>
     public const string PrinterNotFound = "PRINTER_NOT_FOUND";
+
+    /// <summary>Error code <c>SETUP_ALREADY_COMPLETED</c> (setup already completed); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SetupAlreadyCompleted = "SETUP_ALREADY_COMPLETED";
+
+    /// <summary>Error code <c>CURRENCY_LOCKED</c> (currency locked); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CurrencyLocked = "CURRENCY_LOCKED";
+
+    /// <summary>Error code <c>LAST_ADMIN</c> (last admin); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string LastAdmin = "LAST_ADMIN";
+
+    /// <summary>Error code <c>SYSTEM_ROLE_IMMUTABLE</c> (system role immutable); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SystemRoleImmutable = "SYSTEM_ROLE_IMMUTABLE";
+
+    /// <summary>Error code <c>USERNAME_TAKEN</c> (username taken); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string UsernameTaken = "USERNAME_TAKEN";
+
+    /// <summary>Error code <c>SKU_TAKEN</c> (sku taken); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SkuTaken = "SKU_TAKEN";
+
+    /// <summary>Error code <c>BARCODE_TAKEN</c> (barcode taken); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string BarcodeTaken = "BARCODE_TAKEN";
+
+    /// <summary>Error code <c>CATEGORY_NOT_EMPTY</c> (category not empty); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CategoryNotEmpty = "CATEGORY_NOT_EMPTY";
+
+    /// <summary>Error code <c>CODE_AMBIGUOUS</c> (code ambiguous); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CodeAmbiguous = "CODE_AMBIGUOUS";
+
+    /// <summary>Error code <c>JOB_ALREADY_APPLIED</c> (job already applied); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string JobAlreadyApplied = "JOB_ALREADY_APPLIED";
+
+    /// <summary>Error code <c>JOB_NOT_VALIDATED</c> (job not validated); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string JobNotValidated = "JOB_NOT_VALIDATED";
+
+    /// <summary>Error code <c>INVALID_STATE</c> (invalid state); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string InvalidState = "INVALID_STATE";
+
+    /// <summary>Error code <c>CODE_TAKEN</c> (code taken); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CodeTaken = "CODE_TAKEN";
+
+    /// <summary>Error code <c>INSUFFICIENT_STOCK</c> (insufficient stock); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string InsufficientStock = "INSUFFICIENT_STOCK";
+
+    /// <summary>Error code <c>INITIAL_STOCK_NOT_ALLOWED</c> (initial stock not allowed); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string InitialStockNotAllowed = "INITIAL_STOCK_NOT_ALLOWED";
+
+    /// <summary>Error code <c>NO_OPEN_CASH_SESSION</c> (no open cash session); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string NoOpenCashSession = "NO_OPEN_CASH_SESSION";
+
+    /// <summary>Error code <c>SALE_NOT_EDITABLE</c> (sale not editable); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SaleNotEditable = "SALE_NOT_EDITABLE";
+
+    /// <summary>Error code <c>SALE_NOT_VOIDABLE</c> (sale not voidable); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SaleNotVoidable = "SALE_NOT_VOIDABLE";
+
+    /// <summary>Error code <c>CASH_SESSION_CLOSED</c> (cash session closed); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CashSessionClosed = "CASH_SESSION_CLOSED";
+
+    /// <summary>Error code <c>SESSION_ALREADY_OPEN</c> (session already open); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SessionAlreadyOpen = "SESSION_ALREADY_OPEN";
+
+    /// <summary>Error code <c>OPEN_SALES_PENDING</c> (open sales pending); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string OpenSalesPending = "OPEN_SALES_PENDING";
+
+    /// <summary>Error code <c>PENDING_PAYMENTS</c> (pending payments); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string PendingPayments = "PENDING_PAYMENTS";
+
+    /// <summary>Error code <c>SESSION_NOT_CLOSING</c> (session not closing); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SessionNotClosing = "SESSION_NOT_CLOSING";
+
+    /// <summary>Error code <c>NOT_DECLARED</c> (not declared); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string NotDeclared = "NOT_DECLARED";
+
+    /// <summary>Error code <c>INSUFFICIENT_CASH</c> (insufficient cash); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string InsufficientCash = "INSUFFICIENT_CASH";
+
+    /// <summary>Error code <c>SESSION_NOT_OPEN</c> (session not open); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SessionNotOpen = "SESSION_NOT_OPEN";
+
+    /// <summary>Error code <c>CUSTOMER_DUPLICATE</c> (customer duplicate); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CustomerDuplicate = "CUSTOMER_DUPLICATE";
+
+    /// <summary>Error code <c>SYSTEM_CUSTOMER_IMMUTABLE</c> (system customer immutable); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SystemCustomerImmutable = "SYSTEM_CUSTOMER_IMMUTABLE";
+
+    /// <summary>Error code <c>TAX_PROFILE_IN_USE</c> (tax profile in use); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string TaxProfileInUse = "TAX_PROFILE_IN_USE";
+
+    /// <summary>Error code <c>DEFAULT_PROFILE_REQUIRED</c> (default profile required); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string DefaultProfileRequired = "DEFAULT_PROFILE_REQUIRED";
+
+    /// <summary>Error code <c>BACKUP_IN_PROGRESS</c> (backup in progress); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string BackupInProgress = "BACKUP_IN_PROGRESS";
+
+    /// <summary>Error code <c>BACKUP_NEWER_THAN_CORE</c> (backup newer than core); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string BackupNewerThanCore = "BACKUP_NEWER_THAN_CORE";
+
+    /// <summary>Error code <c>IDEMPOTENCY_CONFLICT</c> (idempotency conflict); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string IdempotencyConflict = "IDEMPOTENCY_CONFLICT";
+
+    /// <summary>Error code <c>RECEIPT_TOKEN_EXPIRED</c> (receipt token expired); maps to <see cref="ErrorType.Gone"/>.</summary>
     public const string ReceiptTokenExpired = "RECEIPT_TOKEN_EXPIRED";
+
+    /// <summary>Error code <c>VERSION_MISMATCH</c> (version mismatch); maps to <see cref="ErrorType.PreconditionFailed"/>.</summary>
     public const string VersionMismatch = "VERSION_MISMATCH";
+
+    /// <summary>Error code <c>FILE_TOO_LARGE</c> (file too large); maps to <see cref="ErrorType.PayloadTooLarge"/>.</summary>
     public const string FileTooLarge = "FILE_TOO_LARGE";
+
+    /// <summary>Error code <c>INVALID_TAX_ID</c> (invalid tax id); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string InvalidTaxId = "INVALID_TAX_ID";
+
+    /// <summary>Error code <c>LOGO_TOO_LARGE</c> (logo too large); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string LogoTooLarge = "LOGO_TOO_LARGE";
+
+    /// <summary>Error code <c>LOGO_INVALID_TYPE</c> (logo invalid type); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string LogoInvalidType = "LOGO_INVALID_TYPE";
+
+    /// <summary>Error code <c>RATE_PERIOD_OVERLAP</c> (rate period overlap); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string RatePeriodOverlap = "RATE_PERIOD_OVERLAP";
+
+    /// <summary>Error code <c>BARCODE_CHECKSUM_INVALID</c> (barcode checksum invalid); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string BarcodeChecksumInvalid = "BARCODE_CHECKSUM_INVALID";
+
+    /// <summary>Error code <c>ZERO_PRICE_NOT_ALLOWED</c> (zero price not allowed); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string ZeroPriceNotAllowed = "ZERO_PRICE_NOT_ALLOWED";
+
+    /// <summary>Error code <c>CATEGORY_DEPTH_EXCEEDED</c> (category depth exceeded); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string CategoryDepthExceeded = "CATEGORY_DEPTH_EXCEEDED";
+
+    /// <summary>Error code <c>INVALID_ENCODING</c> (invalid encoding); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string InvalidEncoding = "INVALID_ENCODING";
+
+    /// <summary>Error code <c>MISSING_HEADER</c> (missing header); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string MissingHeader = "MISSING_HEADER";
+
+    /// <summary>Error code <c>REASON_REQUIRED</c> (reason required); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string ReasonRequired = "REASON_REQUIRED";
+
+    /// <summary>Error code <c>NOT_TRACKED</c> (not tracked); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string NotTracked = "NOT_TRACKED";
+
+    /// <summary>Error code <c>INVALID_QUANTITY</c> (invalid quantity); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string InvalidQuantity = "INVALID_QUANTITY";
+
+    /// <summary>Error code <c>VARIANT_INACTIVE</c> (variant inactive); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string VariantInactive = "VARIANT_INACTIVE";
+
+    /// <summary>Error code <c>LINE_LIMIT_EXCEEDED</c> (line limit exceeded); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string LineLimitExceeded = "LINE_LIMIT_EXCEEDED";
+
+    /// <summary>Error code <c>DISCOUNT_EXCEEDS_AMOUNT</c> (discount exceeds amount); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string DiscountExceedsAmount = "DISCOUNT_EXCEEDS_AMOUNT";
+
+    /// <summary>Error code <c>DISCOUNT_REASON_REQUIRED</c> (discount reason required); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string DiscountReasonRequired = "DISCOUNT_REASON_REQUIRED";
+
+    /// <summary>Error code <c>PRODUCT_NOT_DISCOUNTABLE</c> (product not discountable); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string ProductNotDiscountable = "PRODUCT_NOT_DISCOUNTABLE";
+
+    /// <summary>Error code <c>VOID_REASON_REQUIRED</c> (void reason required); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string VoidReasonRequired = "VOID_REASON_REQUIRED";
+
+    /// <summary>Error code <c>PAYMENT_INSUFFICIENT</c> (payment insufficient); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string PaymentInsufficient = "PAYMENT_INSUFFICIENT";
+
+    /// <summary>Error code <c>NON_CASH_OVERPAYMENT</c> (non cash overpayment); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string NonCashOverpayment = "NON_CASH_OVERPAYMENT";
+
+    /// <summary>Error code <c>REFERENCE_REQUIRED</c> (reference required); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string ReferenceRequired = "REFERENCE_REQUIRED";
+
+    /// <summary>Error code <c>TOO_MANY_PAYMENTS</c> (too many payments); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string TooManyPayments = "TOO_MANY_PAYMENTS";
+
+    /// <summary>Error code <c>EMPTY_SALE</c> (empty sale); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string EmptySale = "EMPTY_SALE";
+
+    /// <summary>Error code <c>TENDERED_LESS_THAN_AMOUNT</c> (tendered less than amount); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string TenderedLessThanAmount = "TENDERED_LESS_THAN_AMOUNT";
+
+    /// <summary>Error code <c>SENSITIVE_DATA_REJECTED</c> (sensitive data rejected); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string SensitiveDataRejected = "SENSITIVE_DATA_REJECTED";
+
+    /// <summary>Error code <c>BREAKDOWN_MISMATCH</c> (breakdown mismatch); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string BreakdownMismatch = "BREAKDOWN_MISMATCH";
+
+    /// <summary>Error code <c>OPENING_NOTE_REQUIRED</c> (opening note required); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string OpeningNoteRequired = "OPENING_NOTE_REQUIRED";
+
+    /// <summary>Error code <c>DATE_RANGE_TOO_LARGE</c> (date range too large); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string DateRangeTooLarge = "DATE_RANGE_TOO_LARGE";
+
+    /// <summary>Error code <c>INVALID_DOCUMENT</c> (invalid document); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string InvalidDocument = "INVALID_DOCUMENT";
+
+    /// <summary>Error code <c>TEMPLATE_INVALID</c> (template invalid); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string TemplateInvalid = "TEMPLATE_INVALID";
+
+    /// <summary>Error code <c>TOO_MANY_DIMENSIONS</c> (too many dimensions); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string TooManyDimensions = "TOO_MANY_DIMENSIONS";
+
+    /// <summary>Error code <c>INVALID_METRIC</c> (invalid metric); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string InvalidMetric = "INVALID_METRIC";
+
+    /// <summary>Error code <c>BACKUP_CHECKSUM_MISMATCH</c> (backup checksum mismatch); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string BackupChecksumMismatch = "BACKUP_CHECKSUM_MISMATCH";
+
+    /// <summary>Error code <c>DECRYPTION_FAILED</c> (decryption failed); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string DecryptionFailed = "DECRYPTION_FAILED";
+
+    /// <summary>Error code <c>PASSWORD_TOO_SHORT</c> (password too short); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string PasswordTooShort = "PASSWORD_TOO_SHORT";
+
+    /// <summary>Error code <c>PASSWORD_COMPROMISED</c> (password compromised); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string PasswordCompromised = "PASSWORD_COMPROMISED";
+
+    /// <summary>Error code <c>PASSWORD_CONTAINS_USERNAME</c> (password contains username); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string PasswordContainsUsername = "PASSWORD_CONTAINS_USERNAME";
+
+    /// <summary>Error code <c>SETUP_REQUIRED</c> (setup required); maps to <see cref="ErrorType.Locked"/>.</summary>
     public const string SetupRequired = "SETUP_REQUIRED";
+
+    /// <summary>Error code <c>ACCOUNT_LOCKED</c> (account locked); maps to <see cref="ErrorType.Locked"/>.</summary>
     public const string AccountLocked = "ACCOUNT_LOCKED";
+
+    /// <summary>Error code <c>PRECONDITION_REQUIRED</c> (precondition required); maps to <see cref="ErrorType.PreconditionRequired"/>.</summary>
     public const string PreconditionRequired = "PRECONDITION_REQUIRED";
+
+    /// <summary>Error code <c>RATE_LIMITED</c> (rate limited); maps to <see cref="ErrorType.TooManyRequests"/>.</summary>
     public const string RateLimited = "RATE_LIMITED";
+
+    /// <summary>Error code <c>PIN_LOCKED_ON_TERMINAL</c> (pin locked on terminal); maps to <see cref="ErrorType.TooManyRequests"/>.</summary>
     public const string PinLockedOnTerminal = "PIN_LOCKED_ON_TERMINAL";
+
+    /// <summary>Error code <c>PROVIDER_UNAVAILABLE</c> (provider unavailable); maps to <see cref="ErrorType.Unavailable"/>.</summary>
     public const string ProviderUnavailable = "PROVIDER_UNAVAILABLE";
+
+    /// <summary>Error code <c>PLUGIN_HOOK_TIMEOUT</c> (plugin hook timeout); maps to <see cref="ErrorType.GatewayTimeout"/>.</summary>
     public const string PluginHookTimeout = "PLUGIN_HOOK_TIMEOUT";
+
+    /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
     private static readonly Dictionary<string, ErrorType> Map = new(StringComparer.Ordinal)
@@ -219,7 +421,12 @@ public static class ErrorCodes
     public static IReadOnlyDictionary<string, ErrorType> All => Map;
 
     /// <summary>Returns the error type of a code, or <see cref="ErrorType.Failure"/> when the code is unknown.</summary>
+    /// <param name="code">Error code to look up.</param>
+    /// <returns>The error type mapped to the code.</returns>
     public static ErrorType TypeOf(string code) => Map.TryGetValue(code, out var type) ? type : ErrorType.Failure;
 
+    /// <summary>Returns true when <paramref name="code"/> belongs to the catalog.</summary>
+    /// <param name="code">Error code to look up.</param>
+    /// <returns>True when the code is known.</returns>
     public static bool IsKnown(string code) => Map.ContainsKey(code);
 }

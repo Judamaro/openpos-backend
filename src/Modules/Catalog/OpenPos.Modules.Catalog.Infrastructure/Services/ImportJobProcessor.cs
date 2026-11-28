@@ -1,14 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using OpenPos.Application.Abstractions.Jobs;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Application.Imports;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Services;
 

@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Cash.Contracts;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -24,8 +20,8 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
         // 11,900 paid with a 50,000 bill: 38,100 of change goes back, so the drawer grows by 11,900 (PAG-02 RN-2).
         await SellAsync(id, 11900m, tendered: 50000m, change: 38100m);
 
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(111900m);
-        (await ScalarAsync<decimal>("SELECT amount FROM cash.cash_session_entries WHERE session_id = @s AND type = 'SALE_PAYMENT'", ("s", id))).ShouldBe(11900m);
+        Assert.Equal(111900m, (await ExpectedViaApiAsync(admin, id)));
+        Assert.Equal(11900m, (await ScalarAsync<decimal>("SELECT amount FROM cash.cash_session_entries WHERE session_id = @s AND type = 'SALE_PAYMENT'", ("s", id))));
     }
 
     [Fact]
@@ -33,7 +29,7 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
     {
         var (_, id, admin) = await OpenFreshAsync();
 
-        var result = await WithLedgerAsync(l => l.RecordSalePaymentsAsync(
+        var result = await WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(
             id,
             Guid.CreateVersion7(),
             [
@@ -41,11 +37,11 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
                 new SalePaymentEntry(PaymentMethodIds.Card, PaymentMethodKind.Card, 15700m),
             ]));
 
-        result.IsSuccess.ShouldBeTrue();
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(120000m);
-        var card = (await GetSessionAsync(admin, id))["method_totals"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "card")!;
-        Dec(card["expected_amount"]).ShouldBe(15700m);
-        (await LedgerCountAsync(id, "SALE_PAYMENT")).ShouldBe(2);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(120000m, (await ExpectedViaApiAsync(admin, id)));
+        var card = (await GetSessionAsync(admin, id))["method_totals"]!.AsArray().Single(node => node!["code"]!.GetValue<string>() == "card")!;
+        Assert.Equal(15700m, Dec(card["expected_amount"]));
+        Assert.Equal(2, (await LedgerCountAsync(id, "SALE_PAYMENT")));
     }
 
     [Fact]
@@ -56,11 +52,11 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
 
         await SellAsync(id, 20000m, saleId: sale);
         await SellAsync(id, 20000m, saleId: sale);
-        var concurrent = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => WithLedgerAsync(l => l.RecordSalePaymentsAsync(id, sale, [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 20000m)]))));
+        var concurrent = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(id, sale, [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 20000m)]))));
 
-        (await LedgerCountAsync(id, "SALE_PAYMENT")).ShouldBe(1);
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(120000m);
-        concurrent.Count(r => r.IsSuccess).ShouldBeGreaterThanOrEqualTo(1);
+        Assert.Equal(1, (await LedgerCountAsync(id, "SALE_PAYMENT")));
+        Assert.Equal(120000m, (await ExpectedViaApiAsync(admin, id)));
+        Assert.True((concurrent.Count(outcome => outcome.IsSuccess)) >= 1);
     }
 
     [Fact]
@@ -68,11 +64,11 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
     {
         var (_, id, _) = await OpenFreshAsync();
 
-        var result = await WithLedgerAsync(l => l.RecordSalePaymentsAsync(id, Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 1000m, 1000m, 1000m)]));
+        var result = await WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(id, Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 1000m, 1000m, 1000m)]));
 
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("TENDERED_LESS_THAN_AMOUNT");
-        (await LedgerCountAsync(id)).ShouldBe(0);
+        Assert.True(result.IsFailure);
+        Assert.Equal("TENDERED_LESS_THAN_AMOUNT", result.Error.Code);
+        Assert.Equal(0, (await LedgerCountAsync(id)));
     }
 
     [Fact]
@@ -83,12 +79,12 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
         await WithScopeAsync(async sp =>
         {
             await using var transaction = await sp.GetRequiredService<IUnitOfWork>().BeginAsync();
-            (await sp.GetRequiredService<ICashLedger>().RecordSalePaymentsAsync(id, Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 5000m)])).IsSuccess.ShouldBeTrue();
+            Assert.True((await sp.GetRequiredService<ICashLedger>().RecordSalePaymentsAsync(id, Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 5000m)])).IsSuccess);
             await transaction.RollbackAsync();
         });
 
-        (await LedgerCountAsync(id)).ShouldBe(0);
-        (await TransactionIsOpenAsync()).ShouldBeFalse();
+        Assert.Equal(0, (await LedgerCountAsync(id)));
+        Assert.False((await TransactionIsOpenAsync()));
     }
 
     [Fact]
@@ -96,9 +92,9 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
     {
         await CompleteSetupAsync();
 
-        var result = await WithLedgerAsync(l => l.RecordSalePaymentsAsync(Guid.CreateVersion7(), Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 1000m)]));
+        var result = await WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(Guid.CreateVersion7(), Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 1000m)]));
 
-        result.Error.Code.ShouldBe("NO_OPEN_CASH_SESSION");
+        Assert.Equal("NO_OPEN_CASH_SESSION", result.Error.Code);
     }
 
     // ----- voids (POS-06 RN-3) ------------------------------------------------------------------------------------------------
@@ -110,11 +106,11 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
         var sale = Guid.CreateVersion7();
         await SellAsync(id, 7000m, saleId: sale);
 
-        var refund = await WithLedgerAsync(l => l.RecordSaleRefundAsync(id, sale, [new SaleRefundEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 7000m)]));
+        var refund = await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(id, sale, [new SaleRefundEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 7000m)]));
 
-        refund.IsSuccess.ShouldBeTrue();
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(100000m);
-        (await LedgerCountAsync(id, "SALE_REFUND")).ShouldBe(1);
+        Assert.True(refund.IsSuccess);
+        Assert.Equal(100000m, (await ExpectedViaApiAsync(admin, id)));
+        Assert.Equal(1, (await LedgerCountAsync(id, "SALE_REFUND")));
     }
 
     [Fact]
@@ -128,16 +124,16 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
         var second = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId, "130000.0000"));
         var closedExpected = Dec((await GetSessionAsync(admin, first))["expected_cash"]);
 
-        var refund = await WithLedgerAsync(l => l.RecordSaleRefundAsync(second, sale, [new SaleRefundEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 30000m)]));
-        var cardRefund = await WithLedgerAsync(l => l.RecordSaleRefundAsync(second, Guid.CreateVersion7(), [new SaleRefundEntry(PaymentMethodIds.Card, PaymentMethodKind.Card, 4000m)]));
+        var refund = await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(second, sale, [new SaleRefundEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 30000m)]));
+        var cardRefund = await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(second, Guid.CreateVersion7(), [new SaleRefundEntry(PaymentMethodIds.Card, PaymentMethodKind.Card, 4000m)]));
 
-        refund.IsSuccess.ShouldBeTrue();
-        cardRefund.IsSuccess.ShouldBeTrue();
-        (await ExpectedViaApiAsync(admin, second)).ShouldBe(100000m);
-        Dec((await GetSessionAsync(admin, first))["expected_cash"]).ShouldBe(closedExpected, "the closed session is untouched");
-        (await LedgerCountAsync(first, "SALE_REFUND")).ShouldBe(0);
-        var card = (await GetSessionAsync(admin, second))["method_totals"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "card")!;
-        Dec(card["expected_amount"]).ShouldBe(-4000m);
+        Assert.True(refund.IsSuccess);
+        Assert.True(cardRefund.IsSuccess);
+        Assert.Equal(100000m, (await ExpectedViaApiAsync(admin, second)));
+        Assert.True(closedExpected == (Dec((await GetSessionAsync(admin, first))["expected_cash"])), "the closed session is untouched");
+        Assert.Equal(0, (await LedgerCountAsync(first, "SALE_REFUND")));
+        var card = (await GetSessionAsync(admin, second))["method_totals"]!.AsArray().Single(node => node!["code"]!.GetValue<string>() == "card")!;
+        Assert.Equal(-4000m, Dec(card["expected_amount"]));
     }
 
     [Fact]
@@ -148,16 +144,16 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
         await SellAsync(id, 9000m, saleId: sale);
         var entries = new[] { new SaleRefundEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 9000m) };
 
-        (await WithLedgerAsync(l => l.RecordSaleRefundAsync(id, sale, entries))).IsSuccess.ShouldBeTrue();
-        (await WithLedgerAsync(l => l.RecordSaleRefundAsync(id, sale, entries))).IsSuccess.ShouldBeTrue();
+        Assert.True((await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(id, sale, entries))).IsSuccess);
+        Assert.True((await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(id, sale, entries))).IsSuccess);
 
-        (await LedgerCountAsync(id, "SALE_REFUND")).ShouldBe(1);
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(100000m);
+        Assert.Equal(1, (await LedgerCountAsync(id, "SALE_REFUND")));
+        Assert.Equal(100000m, (await ExpectedViaApiAsync(admin, id)));
 
         await StartClosingAsync(cashier.Client, id);
-        (await WithLedgerAsync(l => l.RecordSaleRefundAsync(id, Guid.CreateVersion7(), entries))).Error.Code.ShouldBe("CASH_SESSION_CLOSED");
-        (await WithLedgerAsync(l => l.RecordSaleRefundAsync(Guid.CreateVersion7(), Guid.CreateVersion7(), entries))).Error.Code.ShouldBe("NO_OPEN_CASH_SESSION");
-        (await WithLedgerAsync(l => l.RecordSaleRefundAsync(id, Guid.CreateVersion7(), [new SaleRefundEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 0m)]))).IsFailure.ShouldBeTrue();
+        Assert.Equal("CASH_SESSION_CLOSED", (await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(id, Guid.CreateVersion7(), entries))).Error.Code);
+        Assert.Equal("NO_OPEN_CASH_SESSION", (await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(Guid.CreateVersion7(), Guid.CreateVersion7(), entries))).Error.Code);
+        Assert.True((await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(id, Guid.CreateVersion7(), [new SaleRefundEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 0m)]))).IsFailure);
     }
 
     [Fact]
@@ -176,7 +172,7 @@ public sealed class CashLedgerTests(OpenPosFixture fixture) : CashTestBase(fixtu
             ("m", PaymentMethodIds.Cash),
             ("sale", sale));
 
-        (await Should.ThrowAsync<Npgsql.PostgresException>(duplicate)).SqlState.ShouldBe(Npgsql.PostgresErrorCodes.UniqueViolation);
-        (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'cash.cash_session_entries', 'UPDATE')")).ShouldBeFalse();
+        Assert.Equal(Npgsql.PostgresErrorCodes.UniqueViolation, (await Assert.ThrowsAsync<Npgsql.PostgresException>(duplicate)).SqlState);
+        Assert.False((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'cash.cash_session_entries', 'UPDATE')")));
     }
 }

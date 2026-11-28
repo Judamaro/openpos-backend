@@ -3,14 +3,12 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <OutputType>Exe</OutputType>
     <NoWarn>$(NoWarn);CA1707;CA1861;xUnit1051</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
-    <PackageReference Include="Shouldly" />
     <PackageReference Include="NSubstitute" />
-    <Using Include="Xunit" />
-    <Using Include="Shouldly" />
   </ItemGroup>
 </Project>

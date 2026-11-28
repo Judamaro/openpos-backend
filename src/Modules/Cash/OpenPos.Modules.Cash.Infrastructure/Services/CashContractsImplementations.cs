@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Cash.Contracts;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.Modules.Cash.Infrastructure.Persistence;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Cash.Infrastructure.Services;
 
@@ -164,7 +156,7 @@ internal sealed class CashLedgerService(CashDbContext db, IDbSession session) : 
     }
 
     private Task<bool> AlreadyRecordedAsync(Guid saleId, EntryType type, CancellationToken cancellationToken) =>
-        db.Entries.AsNoTracking().AnyAsync(e => e.SourceType == CashSessionEntry.SaleSource && e.SourceId == saleId && e.Type == type, cancellationToken);
+        db.Entries.AsNoTracking().AnyAsync(item => item.SourceType == CashSessionEntry.SaleSource && item.SourceId == saleId && item.Type == type, cancellationToken);
 
     private static PaymentKind ToDomain(PaymentMethodKind kind) => Enum.Parse<PaymentKind>(kind.ToString());
 }
@@ -180,31 +172,31 @@ internal sealed class PaymentMethodCatalog(CashDbContext db) : IPaymentMethodCat
             return [];
         }
 
-        var methods = await db.PaymentMethods.AsNoTracking().Where(m => list.Contains(m.Id)).ToListAsync(cancellationToken);
+        var methods = await db.PaymentMethods.AsNoTracking().Where(paymentMethod => list.Contains(paymentMethod.Id)).ToListAsync(cancellationToken);
         return [.. methods.Select(ToInfo)];
     }
 
     public async Task<IReadOnlyList<PaymentMethodInfo>> GetByCodesAsync(IEnumerable<string> codes, CancellationToken cancellationToken = default)
     {
-        var list = codes.Select(c => c.Trim().ToLowerInvariant()).Distinct().ToArray();
+        var list = codes.Select(code => code.Trim().ToLowerInvariant()).Distinct().ToArray();
         if (list.Length == 0)
         {
             return [];
         }
 
-        var methods = await db.PaymentMethods.AsNoTracking().Where(m => list.Contains(m.Code)).ToListAsync(cancellationToken);
+        var methods = await db.PaymentMethods.AsNoTracking().Where(paymentMethod => list.Contains(paymentMethod.Code)).ToListAsync(cancellationToken);
         return [.. methods.Select(ToInfo)];
     }
 
     public async Task<IReadOnlyList<PaymentMethodInfo>> ListActiveAsync(Guid? branchId = null, CancellationToken cancellationToken = default)
     {
-        var query = db.PaymentMethods.AsNoTracking().Where(m => m.Status == PaymentMethodStatus.Active);
+        var query = db.PaymentMethods.AsNoTracking().Where(paymentMethod => paymentMethod.Status == PaymentMethodStatus.Active);
         if (branchId is { } branch)
         {
-            query = query.Where(m => m.BranchIds == null || m.BranchIds.Contains(branch));
+            query = query.Where(item => item.BranchIds == null || item.BranchIds.Contains(branch));
         }
 
-        var methods = await query.OrderBy(m => m.SortOrder).ThenBy(m => m.Name).ToListAsync(cancellationToken);
+        var methods = await query.OrderBy(item => item.SortOrder).ThenBy(item => item.Name).ToListAsync(cancellationToken);
         return [.. methods.Select(ToInfo)];
     }
 

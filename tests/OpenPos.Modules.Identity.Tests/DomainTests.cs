@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.Modules.Identity.Tests;
 
@@ -14,8 +11,8 @@ public sealed class UserTests
     [Theory]
     [InlineData("Maria", "maria")]
     [InlineData("  MARIA.Lopez ", "maria.lopez")]
-    public void Usernames_are_stored_in_lower_case(string input, string expected) =>
-        User.NormalizeUsername(input).Value.ShouldBe(expected);
+    public void NormalizeUsername_WithMixedCase_ReturnsLowerCase(string input, string expected) =>
+        Assert.Equal(expected, User.NormalizeUsername(input).Value);
 
     [Theory]
     [InlineData("")]
@@ -23,167 +20,167 @@ public sealed class UserTests
     [InlineData("with space")]
     [InlineData("ñandu")]
     [InlineData("a@b")]
-    public void Invalid_usernames_are_rejected(string input) => User.NormalizeUsername(input).IsFailure.ShouldBeTrue();
+    public void NormalizeUsername_WithInvalidShape_ReturnsFailure(string input) => Assert.True(User.NormalizeUsername(input).IsFailure);
 
     [Fact]
-    public void Five_failures_lock_the_account_and_each_recurrence_doubles_the_lock()
+    public void RegisterFailedAttempt_AtThreshold_LocksAndDoublesOnRecurrence()
     {
         var user = NewUser();
 
-        user.RegisterFailedAttempt(4, 5, TimeSpan.FromMinutes(15), Now).ShouldBeNull();
-        user.IsLockedAt(Now).ShouldBeFalse();
+        Assert.Null(user.RegisterFailedAttempt(4, 5, TimeSpan.FromMinutes(15), Now));
+        Assert.False(user.IsLockedAt(Now));
 
         var first = user.RegisterFailedAttempt(5, 5, TimeSpan.FromMinutes(15), Now);
-        first.ShouldBe(Now.AddMinutes(15));
-        user.Status.ShouldBe(UserStatus.Locked);
-        user.IsLockedAt(Now.AddMinutes(14)).ShouldBeTrue();
-        user.IsLockedAt(Now.AddMinutes(15)).ShouldBeFalse();
+        Assert.Equal(Now.AddMinutes(15), first);
+        Assert.Equal(UserStatus.Locked, user.Status);
+        Assert.True(user.IsLockedAt(Now.AddMinutes(14)));
+        Assert.False(user.IsLockedAt(Now.AddMinutes(15)));
 
         var later = Now.AddMinutes(16);
-        user.RegisterFailedAttempt(5, 5, TimeSpan.FromMinutes(15), later).ShouldBe(later.AddMinutes(30));
-        user.LockoutCount.ShouldBe(2);
+        Assert.Equal(later.AddMinutes(30), user.RegisterFailedAttempt(5, 5, TimeSpan.FromMinutes(15), later));
+        Assert.Equal(2, user.LockoutCount);
     }
 
     [Fact]
-    public void A_successful_login_resets_the_counters_and_unlock_does_too()
+    public void RecordSuccessfulLogin_AfterLock_ResetsCountersAndUnlockDoesToo()
     {
         var user = NewUser();
         user.RegisterFailedAttempt(5, 5, TimeSpan.FromMinutes(15), Now);
 
         user.RecordSuccessfulLogin(Now.AddHours(1));
 
-        user.Status.ShouldBe(UserStatus.Active);
-        user.LockoutCount.ShouldBe(0);
-        user.FailedAttempts.ShouldBe(0);
-        user.LockedUntil.ShouldBeNull();
-        user.LastLoginAt.ShouldBe(Now.AddHours(1));
-        user.FailureBaselineAt.ShouldBe(Now.AddHours(1));
+        Assert.Equal(UserStatus.Active, user.Status);
+        Assert.Equal(0, user.LockoutCount);
+        Assert.Equal(0, user.FailedAttempts);
+        Assert.Null(user.LockedUntil);
+        Assert.Equal(Now.AddHours(1), user.LastLoginAt);
+        Assert.Equal(Now.AddHours(1), user.FailureBaselineAt);
 
         user.RegisterFailedAttempt(5, 5, TimeSpan.FromMinutes(15), Now);
         user.Unlock(Now.AddHours(2));
-        user.IsLockedAt(Now.AddHours(2)).ShouldBeFalse();
-        user.Status.ShouldBe(UserStatus.Active);
+        Assert.False(user.IsLockedAt(Now.AddHours(2)));
+        Assert.Equal(UserStatus.Active, user.Status);
     }
 
     [Fact]
-    public void Changing_assignments_bumps_the_perm_version_only_when_something_changes()
+    public void ReplaceRoles_WhenSetChanges_BumpsPermVersionOnlyOnChange()
     {
         var user = NewUser();
         var start = user.PermVersion;
         var cashier = SystemRoles.CashierId;
         var branch = Guid.NewGuid();
 
-        user.Assign(cashier, null).ShouldBeTrue();
-        user.PermVersion.ShouldBe(start + 1);
-        user.Assign(cashier, null).ShouldBeFalse(); // already assigned
-        user.PermVersion.ShouldBe(start + 1);
+        Assert.True(user.Assign(cashier, null));
+        Assert.Equal(start + 1, user.PermVersion);
+        Assert.False(user.Assign(cashier, null)); // already assigned
+        Assert.Equal(start + 1, user.PermVersion);
 
         var (added, removed) = user.ReplaceRoles([new RoleAssignment(cashier, null), new RoleAssignment(SystemRoles.SupervisorId, branch)]);
-        added.Count.ShouldBe(1);
-        removed.Count.ShouldBe(0);
-        user.PermVersion.ShouldBe(start + 2);
+        Assert.Single(added);
+        Assert.Empty(removed);
+        Assert.Equal(start + 2, user.PermVersion);
 
         user.ReplaceRoles([new RoleAssignment(cashier, null), new RoleAssignment(SystemRoles.SupervisorId, branch)]); // same set
-        user.PermVersion.ShouldBe(start + 2);
+        Assert.Equal(start + 2, user.PermVersion);
 
         user.ReplaceRoles([new RoleAssignment(SystemRoles.SupervisorId, branch)]);
-        user.HasRole(cashier).ShouldBeFalse();
-        user.PermVersion.ShouldBe(start + 3);
-        user.HasAssignmentFor(branch).ShouldBeTrue();
-        user.HasAssignmentFor(Guid.NewGuid()).ShouldBeFalse(); // supervisor only in that branch
+        Assert.False(user.HasRole(cashier));
+        Assert.Equal(start + 3, user.PermVersion);
+        Assert.True(user.HasAssignmentFor(branch));
+        Assert.False(user.HasAssignmentFor(Guid.NewGuid())); // supervisor only in that branch
     }
 
     [Fact]
-    public void Disabling_a_user_bumps_the_perm_version_and_enabling_clears_the_lock()
+    public void Disable_ThenEnable_BumpsPermVersionAndClearsLock()
     {
         var user = NewUser();
         user.RegisterFailedAttempt(5, 5, TimeSpan.FromMinutes(15), Now);
         var version = user.PermVersion;
 
         user.Disable();
-        user.IsDisabled.ShouldBeTrue();
-        user.PermVersion.ShouldBe(version + 1);
+        Assert.True(user.IsDisabled);
+        Assert.Equal(version + 1, user.PermVersion);
 
         user.Enable();
-        user.IsActive.ShouldBeTrue();
-        user.LockedUntil.ShouldBeNull();
+        Assert.True(user.IsActive);
+        Assert.Null(user.LockedUntil);
     }
 
     [Fact]
-    public void Profile_changes_report_what_changed_and_normalize_the_email()
+    public void ChangeProfile_WithNewValues_ReportsChangedFieldsAndNormalizesEmail()
     {
         var user = NewUser();
 
         var changed = user.ChangeProfile("Maria Perez", "Maria@Example.COM", null);
 
-        changed.Value.ShouldBe(["full_name", "email"]);
-        user.Email.ShouldBe("maria@example.com");
-        user.ChangeProfile("Maria Perez", null, null).Value.ShouldBeEmpty();
-        user.ChangeProfile(null, "", null).Value.ShouldBe(["email"]);
-        user.Email.ShouldBeNull();
-        user.ChangeProfile("", null, null).IsFailure.ShouldBeTrue();
-        user.ChangeProfile(null, "not-an-email", null).IsFailure.ShouldBeTrue();
+        Assert.Equal(new[] { "full_name", "email" }, changed.Value);
+        Assert.Equal("maria@example.com", user.Email);
+        Assert.Empty(user.ChangeProfile("Maria Perez", null, null).Value);
+        Assert.Equal(new[] { "email" }, user.ChangeProfile(null, "", null).Value);
+        Assert.Null(user.Email);
+        Assert.True(user.ChangeProfile("", null, null).IsFailure);
+        Assert.True(user.ChangeProfile(null, "not-an-email", null).IsFailure);
     }
 
     [Fact]
-    public void Setting_a_password_by_an_administrator_forces_a_change()
+    public void SetPassword_ByAdministrator_ForcesChange()
     {
         var user = NewUser();
 
         user.SetPassword("new-hash", mustChange: true, Now);
 
-        user.PasswordHash.ShouldBe("new-hash");
-        user.MustChangePassword.ShouldBeTrue();
+        Assert.Equal("new-hash", user.PasswordHash);
+        Assert.True(user.MustChangePassword);
         user.SetPassword("again", mustChange: false, Now);
-        user.MustChangePassword.ShouldBeFalse();
+        Assert.False(user.MustChangePassword);
     }
 }
 
 public sealed class RoleTests
 {
     [Fact]
-    public void Only_admin_is_immutable_and_every_system_role_is_undeletable()
+    public void EnsureEditableAndDeletable_ForSystemRoles_RejectOnlyWhatIsImmutable()
     {
         var admin = Role.CreateSystem(SystemRoles.Admin);
         var cashier = Role.CreateSystem(SystemRoles.Cashier);
         var custom = Role.Create("custom", "Custom", RoleLimitValues.Unlimited, []).Value;
 
-        admin.EnsureEditable().Error.Code.ShouldBe(ErrorCodes.SystemRoleImmutable);
-        cashier.EnsureEditable().IsSuccess.ShouldBeTrue();
-        custom.EnsureEditable().IsSuccess.ShouldBeTrue();
+        Assert.Equal(ErrorCodes.SystemRoleImmutable, admin.EnsureEditable().Error.Code);
+        Assert.True(cashier.EnsureEditable().IsSuccess);
+        Assert.True(custom.EnsureEditable().IsSuccess);
 
-        admin.EnsureDeletable().Error.Code.ShouldBe(ErrorCodes.SystemRoleImmutable);
-        cashier.EnsureDeletable().Error.Code.ShouldBe(ErrorCodes.SystemRoleImmutable);
-        custom.EnsureDeletable().IsSuccess.ShouldBeTrue();
+        Assert.Equal(ErrorCodes.SystemRoleImmutable, admin.EnsureDeletable().Error.Code);
+        Assert.Equal(ErrorCodes.SystemRoleImmutable, cashier.EnsureDeletable().Error.Code);
+        Assert.True(custom.EnsureDeletable().IsSuccess);
     }
 
     [Fact]
-    public void Cloning_copies_permissions_and_limits_into_a_custom_role()
+    public void Clone_OfSystemRole_CopiesPermissionsAndLimitsIntoCustomRole()
     {
         var cashier = Role.CreateSystem(SystemRoles.Cashier);
 
         var clone = cashier.Clone("cajero-senior", null).Value;
 
-        clone.IsSystem.ShouldBeFalse();
-        clone.Code.ShouldBe("cajero-senior");
-        clone.Name.ShouldBe("Cashier (copy)");
-        clone.PermissionCodes.ShouldBe(cashier.PermissionCodes, ignoreOrder: true);
-        clone.Limits.ShouldBe(new RoleLimitValues(5m, 0m));
-        clone.Id.ShouldNotBe(cashier.Id);
+        Assert.False(clone.IsSystem);
+        Assert.Equal("cajero-senior", clone.Code);
+        Assert.Equal("Cashier (copy)", clone.Name);
+        Assert.Equivalent(cashier.PermissionCodes, clone.PermissionCodes);
+        Assert.Equal(new RoleLimitValues(5m, 0m), clone.Limits);
+        Assert.NotEqual(cashier.Id, clone.Id);
     }
 
     [Fact]
-    public void Replacing_permissions_reports_the_difference()
+    public void ReplacePermissions_WithDifferentSet_ReportsAddedAndRemoved()
     {
         var role = Role.Create("rr", "Role", RoleLimitValues.Unlimited, ["sales.create", "catalog.read"]).Value;
 
         var (added, removed) = role.ReplacePermissions(["catalog.read", "sales.void"]);
 
-        added.ShouldBe(["sales.void"]);
-        removed.ShouldBe(["sales.create"]);
-        role.PermissionCodes.Order().ShouldBe(["catalog.read", "sales.void"]);
-        role.Grant("sales.void").ShouldBeFalse();
-        role.Revoke("nothing").ShouldBeFalse();
+        Assert.Equal(new[] { "sales.void" }, added);
+        Assert.Equal(new[] { "sales.create" }, removed);
+        Assert.Equal(new[] { "catalog.read", "sales.void" }, role.PermissionCodes.Order());
+        Assert.False(role.Grant("sales.void"));
+        Assert.False(role.Revoke("nothing"));
     }
 
     [Theory]
@@ -191,79 +188,79 @@ public sealed class RoleTests
     [InlineData("A", "Name")]
     [InlineData("has space", "Name")]
     [InlineData("ok-code", "")]
-    public void Invalid_codes_and_names_are_rejected(string code, string name) =>
-        Role.Create(code, name, RoleLimitValues.Unlimited, []).IsFailure.ShouldBeTrue();
+    public void Create_WithInvalidCodeOrName_ReturnsFailure(string code, string name) =>
+        Assert.True(Role.Create(code, name, RoleLimitValues.Unlimited, []).IsFailure);
 
     [Fact]
-    public void Limits_are_validated()
+    public void Create_WithOutOfRangeLimits_ReturnsFailure()
     {
-        Role.Create("rr", "Role", new RoleLimitValues(101m, null), []).IsFailure.ShouldBeTrue();
-        Role.Create("rr", "Role", new RoleLimitValues(-1m, null), []).IsFailure.ShouldBeTrue();
-        Role.Create("rr", "Role", new RoleLimitValues(10m, -5m), []).IsFailure.ShouldBeTrue();
-        Role.Create("rr", "Role", new RoleLimitValues(100m, 0m), []).IsSuccess.ShouldBeTrue();
+        Assert.True(Role.Create("rr", "Role", new RoleLimitValues(101m, null), []).IsFailure);
+        Assert.True(Role.Create("rr", "Role", new RoleLimitValues(-1m, null), []).IsFailure);
+        Assert.True(Role.Create("rr", "Role", new RoleLimitValues(10m, -5m), []).IsFailure);
+        Assert.True(Role.Create("rr", "Role", new RoleLimitValues(100m, 0m), []).IsSuccess);
     }
 }
 
 public sealed class SystemRoleDataTests
 {
     [Fact]
-    public void Admin_holds_every_permission_and_the_catalog_is_complete()
+    public void Admin_Always_HoldsEveryPermissionOfTheCompleteCatalog()
     {
-        SystemRoles.Admin.Permissions.ShouldBe(PermissionCodes.All, ignoreOrder: true);
-        PermissionCatalog.All.Count.ShouldBe(PermissionCodes.All.Count);
-        PermissionCatalog.All.Where(p => p.IsSensitive).Select(p => p.Code).ShouldBe(PermissionCodes.Sensitive, ignoreOrder: true);
-        PermissionCatalog.All.ShouldAllBe(p => p.Description.Length > 5 && p.Module.Length > 0);
+        Assert.Equivalent(PermissionCodes.All, SystemRoles.Admin.Permissions);
+        Assert.Equal(PermissionCodes.All.Count, PermissionCatalog.All.Count);
+        Assert.Equivalent(PermissionCodes.Sensitive, PermissionCatalog.All.Where(permission => permission.IsSensitive).Select(permission => permission.Code));
+        Assert.True(PermissionCatalog.All.All(permission => permission.Description.Length > 5 && permission.Module.Length > 0));
     }
 
     [Fact]
-    public void Default_limits_are_those_of_Annex_A()
+    public void Limits_OfSystemRoles_MatchAnnexA()
     {
-        SystemRoles.Cashier.Limits.ShouldBe(new RoleLimitValues(5m, 0m));
-        SystemRoles.Supervisor.Limits.ShouldBe(new RoleLimitValues(30m, null));
-        SystemRoles.Admin.Limits.ShouldBe(RoleLimitValues.Unlimited);
+        Assert.Equal(new RoleLimitValues(5m, 0m), SystemRoles.Cashier.Limits);
+        Assert.Equal(new RoleLimitValues(30m, null), SystemRoles.Supervisor.Limits);
+        Assert.Equal(RoleLimitValues.Unlimited, SystemRoles.Admin.Limits);
     }
 
     [Fact]
-    public void Supervisor_and_cashier_mappings_match_the_Annex_A_columns()
+    public void Permissions_OfSupervisorAndCashier_MatchAnnexAColumns()
     {
         var supervisor = SystemRoles.Supervisor.Permissions.ToHashSet();
         var cashier = SystemRoles.Cashier.Permissions.ToHashSet();
 
         // A cashier never holds a sensitive permission, and everything a cashier has a supervisor has too.
-        cashier.Where(PermissionCodes.IsSensitive).ShouldBeEmpty();
-        cashier.IsSubsetOf(supervisor).ShouldBeTrue();
+        Assert.DoesNotContain(cashier, PermissionCodes.IsSensitive);
+        Assert.True(cashier.IsSubsetOf(supervisor));
 
         // Supervisors hold "todos" of catalog, inventory, sales, cash, purchasing; none of the admin-only ones.
         foreach (var module in new[] { "catalog", "inventory", "sales", "cash", "purchasing" })
         {
-            PermissionCatalog.All.Where(p => p.Module == module).Select(p => p.Code).ShouldBeSubsetOf(supervisor);
+            Assert.True(PermissionCatalog.All.Where(permission => permission.Module == module).Select(permission => permission.Code).ToHashSet().IsSubsetOf(supervisor));
         }
 
-        supervisor.ShouldNotContain(PermissionCodes.CustomersDelete);
-        supervisor.ShouldNotContain(PermissionCodes.ReportsMarginRead);
-        supervisor.ShouldContain(PermissionCodes.ReportsExport);
-        supervisor.ShouldContain(PermissionCodes.MarketingCouponsManage);
-        supervisor.Where(p => p.StartsWith("settings.", StringComparison.Ordinal)).ShouldBe([PermissionCodes.SettingsBusinessRead]);
-        supervisor.Where(p => p.StartsWith("fiscal.", StringComparison.Ordinal)).ShouldBe([PermissionCodes.FiscalRead]);
-        supervisor.Where(p => p.StartsWith("audit.", StringComparison.Ordinal) || p.StartsWith("system.", StringComparison.Ordinal)).ShouldBe([PermissionCodes.AuditRead]);
-        SystemRoles.All.Select(r => r.Id).Distinct().Count().ShouldBe(3);
+        Assert.DoesNotContain(PermissionCodes.CustomersDelete, supervisor);
+        Assert.DoesNotContain(PermissionCodes.ReportsMarginRead, supervisor);
+        Assert.Contains(PermissionCodes.ReportsExport, supervisor);
+        Assert.Contains(PermissionCodes.MarketingCouponsManage, supervisor);
+        Assert.Equal(new[] { PermissionCodes.SettingsBusinessRead }, supervisor.Where(code => code.StartsWith("settings.", StringComparison.Ordinal)));
+        Assert.Equal(new[] { PermissionCodes.FiscalRead }, supervisor.Where(code => code.StartsWith("fiscal.", StringComparison.Ordinal)));
+        Assert.Equal(new[] { PermissionCodes.AuditRead }, supervisor.Where(code => code.StartsWith("audit.", StringComparison.Ordinal) || code.StartsWith("system.", StringComparison.Ordinal)));
+        Assert.Equal(3, SystemRoles.All.Select(role => role.Id).Distinct().Count());
     }
 }
 
 public sealed class ApiKeyAndJsonTests
 {
     [Fact]
-    public void Keys_have_the_documented_shape_and_round_trip()
+    public void FormatKey_ThenTryParse_RoundTripsWithDocumentedShape()
     {
         var id = Guid.CreateVersion7();
 
         var key = ApiKey.FormatKey(id, "se_cret-with_underscores");
         var parsed = ApiKey.TryParse(key);
 
-        key.ShouldBe($"pos_sk_{id:N}_se_cret-with_underscores");
-        parsed.ShouldNotBeNull();
-        parsed.Value.Id.ShouldBe(id);
-        parsed.Value.Secret.ShouldBe("se_cret-with_underscores");
+        Assert.Equal($"pos_sk_{id:N}_se_cret-with_underscores", key);
+        Assert.NotNull(parsed);
+        Assert.Equal(id, parsed.Value.Id);
+        Assert.Equal("se_cret-with_underscores", parsed.Value.Secret);
     }
 
     [Theory]
@@ -274,51 +271,51 @@ public sealed class ApiKeyAndJsonTests
     [InlineData("pos_sk_0123456789abcdef0123456789abcdef")]
     [InlineData("pos_sk_0123456789abcdef0123456789abcdef_")]
     [InlineData("xyz_sk_0123456789abcdef0123456789abcdef_secret")]
-    public void Malformed_keys_do_not_parse(string? key) => ApiKey.TryParse(key).ShouldBeNull();
+    public void TryParse_WithMalformedKey_ReturnsNull(string? key) => Assert.Null(ApiKey.TryParse(key));
 
     [Fact]
-    public void Issuing_validates_name_and_expiry_and_keeps_only_a_displayable_prefix()
+    public void Issue_WithInvalidNameOrExpiry_ReturnsFailureAndKeepsDisplayablePrefix()
     {
         var now = DateTimeOffset.UtcNow;
         var id = Guid.CreateVersion7();
 
         var key = ApiKey.Issue(id, "ERP", Guid.NewGuid(), "hash", ["b", "a", "a"], now.AddDays(1), now).Value;
 
-        key.KeyPrefix.ShouldBe($"pos_sk_{id:N}"[..15]);
-        key.Scopes.ShouldBe(["a", "b"]);
-        key.IsExpiredAt(now.AddDays(2)).ShouldBeTrue();
-        ApiKey.Issue(id, "", Guid.NewGuid(), "hash", [], null, now).IsFailure.ShouldBeTrue();
-        ApiKey.Issue(id, "x", Guid.NewGuid(), "hash", [], now.AddMinutes(-1), now).IsFailure.ShouldBeTrue();
-        key.Revoke(now).ShouldBeTrue();
-        key.Revoke(now).ShouldBeFalse();
+        Assert.Equal($"pos_sk_{id:N}"[..15], key.KeyPrefix);
+        Assert.Equal(new[] { "a", "b" }, key.Scopes);
+        Assert.True(key.IsExpiredAt(now.AddDays(2)));
+        Assert.True(ApiKey.Issue(id, "", Guid.NewGuid(), "hash", [], null, now).IsFailure);
+        Assert.True(ApiKey.Issue(id, "x", Guid.NewGuid(), "hash", [], now.AddMinutes(-1), now).IsFailure);
+        Assert.True(key.Revoke(now));
+        Assert.False(key.Revoke(now));
     }
 
     [Fact]
-    public void Role_limits_serialize_money_as_a_string_and_unlimited_as_null()
+    public void Serialize_RoleLimits_WritesMoneyAsStringAndUnlimitedAsNull()
     {
-        JsonSerializer.Serialize(new RoleLimitValues(5m, 0m)).ShouldBe("{\"max_discount_percent\":5,\"max_void_amount\":\"0.0000\"}");
-        JsonSerializer.Serialize(new RoleLimitValues(30m, null)).ShouldBe("{\"max_discount_percent\":30,\"max_void_amount\":null}");
-        JsonSerializer.Deserialize<RoleLimitValues>("{\"max_discount_percent\":\"12.5\",\"max_void_amount\":1000}").ShouldBe(new RoleLimitValues(12.5m, 1000m));
-        JsonSerializer.Deserialize<RoleLimitValues>("{}").ShouldBe(RoleLimitValues.Unlimited);
-        JsonSerializer.Deserialize<RoleLimitValues>("null").ShouldBeNull(); // the repositories map null to Unlimited
+        Assert.Equal("{\"max_discount_percent\":5,\"max_void_amount\":\"0.0000\"}", JsonSerializer.Serialize(new RoleLimitValues(5m, 0m)));
+        Assert.Equal("{\"max_discount_percent\":30,\"max_void_amount\":null}", JsonSerializer.Serialize(new RoleLimitValues(30m, null)));
+        Assert.Equal(new RoleLimitValues(12.5m, 1000m), JsonSerializer.Deserialize<RoleLimitValues>("{\"max_discount_percent\":\"12.5\",\"max_void_amount\":1000}"));
+        Assert.Equal(RoleLimitValues.Unlimited, JsonSerializer.Deserialize<RoleLimitValues>("{}"));
+        Assert.Null(JsonSerializer.Deserialize<RoleLimitValues>("null")); // the repositories map null to Unlimited
     }
 
     [Fact]
-    public void Security_settings_validate_their_ranges()
+    public void Update_WithOutOfRangeValues_ReturnsFailureAndKeepsState()
     {
         var settings = SecuritySettings.CreateDefault();
 
-        settings.Update(14, 3, 10, 20, true).IsSuccess.ShouldBeTrue();
-        settings.MinLength.ShouldBe(14);
-        settings.LockoutDuration.ShouldBe(TimeSpan.FromMinutes(20));
-        settings.Update(9, 5, 15, 15, false).IsFailure.ShouldBeTrue();
-        settings.Update(10, 2, 15, 15, false).IsFailure.ShouldBeTrue();
-        settings.Update(10, 5, 0, 15, false).IsFailure.ShouldBeTrue();
-        settings.MinLength.ShouldBe(14); // unchanged by the failed updates
+        Assert.True(settings.Update(14, 3, 10, 20, true).IsSuccess);
+        Assert.Equal(14, settings.MinLength);
+        Assert.Equal(TimeSpan.FromMinutes(20), settings.LockoutDuration);
+        Assert.True(settings.Update(9, 5, 15, 15, false).IsFailure);
+        Assert.True(settings.Update(10, 2, 15, 15, false).IsFailure);
+        Assert.True(settings.Update(10, 5, 0, 15, false).IsFailure);
+        Assert.Equal(14, settings.MinLength); // unchanged by the failed updates
     }
 
     [Fact]
-    public void Auth_sessions_chain_in_one_family_and_live_12_hours_on_terminals_and_7_days_on_the_web()
+    public void Next_OnTerminalAndWeb_ChainsFamilyWithDocumentedLifetimes()
     {
         var now = DateTimeOffset.UtcNow;
         var terminal = Guid.NewGuid();
@@ -327,11 +324,11 @@ public sealed class ApiKeyAndJsonTests
         var next = web.Next("h2", now.AddHours(1), null, null);
         var onTerminal = AuthSession.Start(Guid.NewGuid(), terminal, Guid.NewGuid(), Guid.NewGuid(), "h3", now, null, null);
 
-        web.ExpiresAt.ShouldBe(now.AddDays(7));
-        onTerminal.ExpiresAt.ShouldBe(now.AddHours(12));
-        next.FamilyId.ShouldBe(web.FamilyId);
-        next.Id.ShouldNotBe(web.Id);
-        next.UserId.ShouldBe(web.UserId);
-        web.IsExpired(now.AddDays(7)).ShouldBeTrue();
+        Assert.Equal(now.AddDays(7), web.ExpiresAt);
+        Assert.Equal(now.AddHours(12), onTerminal.ExpiresAt);
+        Assert.Equal(web.FamilyId, next.FamilyId);
+        Assert.NotEqual(web.Id, next.Id);
+        Assert.Equal(web.UserId, next.UserId);
+        Assert.True(web.IsExpired(now.AddDays(7)));
     }
 }

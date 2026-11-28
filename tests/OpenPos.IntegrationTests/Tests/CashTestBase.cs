@@ -1,13 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Cash.Contracts;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -63,7 +54,7 @@ public abstract class CashTestBase(OpenPosFixture fixture) : CatalogTestBase(fix
 
     protected async Task<JsonNode> OkAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK)
     {
-        response.StatusCode.ShouldBe(expected, await response.Content.ReadAsStringAsync());
+        Assert.True(expected == response.StatusCode, await response.Content.ReadAsStringAsync());
         return await ReadAsync(response);
     }
 
@@ -98,7 +89,7 @@ public abstract class CashTestBase(OpenPosFixture fixture) : CatalogTestBase(fix
     /// <summary>start-closing, declare and close in one go; the closing must succeed.</summary>
     protected async Task<JsonNode> CloseSessionAsync(HttpClient client, Guid sessionId, string counted, string floatLeft = "50000.0000", string? note = null, string? overrideToken = null, object? methodCounts = null)
     {
-        (await StartClosingAsync(client, sessionId)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await StartClosingAsync(client, sessionId)).StatusCode);
         await OkAsync(await DeclareAsync(client, sessionId, counted, floatLeft, methodCounts));
         return await OkAsync(await CloseAsync(client, sessionId, note, overrideToken));
     }
@@ -115,14 +106,14 @@ public abstract class CashTestBase(OpenPosFixture fixture) : CatalogTestBase(fix
 
     protected async Task SellAsync(Guid sessionId, decimal amount, decimal? tendered = null, decimal change = 0m, Guid? saleId = null)
     {
-        var result = await WithLedgerAsync(l => l.RecordSalePaymentsAsync(sessionId, saleId ?? Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, amount, tendered, change)]));
-        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Error.Code : string.Empty);
+        var result = await WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(sessionId, saleId ?? Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, amount, tendered, change)]));
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : string.Empty);
     }
 
     protected async Task SellByCardAsync(Guid sessionId, decimal amount, Guid? saleId = null)
     {
-        var result = await WithLedgerAsync(l => l.RecordSalePaymentsAsync(sessionId, saleId ?? Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Card, PaymentMethodKind.Card, amount)]));
-        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Error.Code : string.Empty);
+        var result = await WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(sessionId, saleId ?? Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Card, PaymentMethodKind.Card, amount)]));
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : string.Empty);
     }
 
     protected Task<Result<CashSessionInfo>> EnsureCanSellAsync(Guid sessionId, Guid cashierId, bool canUseShared = false) =>
@@ -135,7 +126,7 @@ public abstract class CashTestBase(OpenPosFixture fixture) : CatalogTestBase(fix
 
     // ----- direct reads -------------------------------------------------------------------------------------------------------
 
-    protected Task<decimal> ExpectedViaApiAsync(HttpClient admin, Guid sessionId) => GetSessionAsync(admin, sessionId).ContinueWith(t => Dec(t.Result["summary"]!["expected_cash"]));
+    protected Task<decimal> ExpectedViaApiAsync(HttpClient admin, Guid sessionId) => GetSessionAsync(admin, sessionId).ContinueWith(task => Dec(task.Result["summary"]!["expected_cash"]));
 
     protected Task<long> LedgerCountAsync(Guid sessionId, string? type = null) =>
         ScalarAsync<long>("SELECT count(*) FROM cash.cash_session_entries WHERE session_id = @s AND (@t::text IS NULL OR type = @t)", ("s", sessionId), ("t", type));

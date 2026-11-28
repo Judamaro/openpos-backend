@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Cronos;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using Npgsql;
-using OpenPos.Application.Abstractions.Jobs;
 
 namespace OpenPos.Infrastructure.Background;
 
@@ -12,24 +6,33 @@ namespace OpenPos.Infrastructure.Background;
 /// Runs every registered <see cref="IScheduledJob"/> on its schedule. A session-level advisory lock per job name
 /// guarantees that only one worker replica executes a given job at a time.
 /// </summary>
-public sealed class ScheduledJobRunner(
+/// <param name="scopeFactory">Creates the scope in which each job run resolves its <see cref="IScheduledJob"/>.</param>
+/// <param name="dataSource">Source of the connection that holds the per-job advisory lock.</param>
+/// <param name="timeProvider">Clock used to compute and wait for the next occurrence.</param>
+/// <param name="logger">Logger of the runner.</param>
+internal sealed class ScheduledJobRunner(
     IServiceScopeFactory scopeFactory,
     NpgsqlDataSource dataSource,
     TimeProvider timeProvider,
     ILogger<ScheduledJobRunner> logger) : BackgroundService
 {
+    /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         List<(string Name, JobSchedule Schedule)> jobs;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
-            jobs = scope.ServiceProvider.GetServices<IScheduledJob>().Select(j => (j.Name, j.Schedule)).ToList();
+            jobs = scope.ServiceProvider.GetServices<IScheduledJob>().Select(job => (job.Name, job.Schedule)).ToList();
         }
 
         logger.LogInformation("Scheduled job runner started with {Count} job(s)", jobs.Count);
-        await Task.WhenAll(jobs.Select(j => RunLoopAsync(j.Name, j.Schedule, stoppingToken)));
+        await Task.WhenAll(jobs.Select(job => RunLoopAsync(job.Name, job.Schedule, stoppingToken)));
     }
 
+    /// <summary>Time to wait before the next run of a schedule.</summary>
+    /// <param name="schedule">Fixed interval or cron expression (evaluated in UTC).</param>
+    /// <param name="now">Current instant.</param>
+    /// <returns>The delay, or <see langword="null"/> when a cron expression has no further occurrence.</returns>
     internal static TimeSpan? NextDelay(JobSchedule schedule, DateTimeOffset now)
     {
         if (schedule.Interval is { } interval)
@@ -60,9 +63,9 @@ public sealed class ScheduledJobRunner(
             {
                 return;
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                logger.LogError(ex, "Scheduled job {Job} failed", name);
+                logger.LogError(exception, "Scheduled job {Job} failed", name);
             }
         }
     }
@@ -81,7 +84,7 @@ public sealed class ScheduledJobRunner(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var job = scope.ServiceProvider.GetServices<IScheduledJob>().First(j => j.Name == name);
+            var job = scope.ServiceProvider.GetServices<IScheduledJob>().First(candidate => candidate.Name == name);
             logger.LogInformation("Running scheduled job {Job}", name);
             await job.ExecuteAsync(cancellationToken);
         }

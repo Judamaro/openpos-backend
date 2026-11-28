@@ -1,19 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Contracts.Events;
-using OpenPos.Modules.Identity.Application.Services;
-using OpenPos.Modules.Identity.Contracts;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.Modules.Identity.Domain.Security;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Identity.Application.Provisioning;
 
 /// <summary>Public contract used by the setup wizard: creates the first administrator inside the caller's transaction.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="passwordPolicy">Applies the password policy.</param>
+/// <param name="hasher">Hashes the password and PIN.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class IdentityProvisioningService(
     IUserRepository users,
     IIdentityUnitOfWork unitOfWork,
@@ -22,17 +17,18 @@ internal sealed class IdentityProvisioningService(
     IAuditLog audit,
     IEventBus events) : IIdentityProvisioning
 {
+    /// <inheritdoc />
     public async Task<Result<ProvisionedUser>> CreateInitialAdminAsync(CreateInitialAdminRequest request, CancellationToken cancellationToken = default)
     {
         if (await users.AnyActiveAdminAsync(cancellationToken))
         {
-            return Error.From(ErrorCodes.SetupAlreadyCompleted, detail: "An administrator already exists");
+            return UserErrors.AdministratorAlreadyExists();
         }
 
         var username = User.NormalizeUsername(request.Username);
         if (username.IsFailure)
         {
-            return Error.Validation("admin.username", "must be 3 to 64 characters: lowercase letters, digits, dot, dash or underscore", "invalid_username");
+            return UserErrors.InvalidAdminUsername();
         }
 
         var policy = await passwordPolicy.ValidateAsync(request.Password, username.Value, request.BusinessNames, cancellationToken);
@@ -46,7 +42,7 @@ internal sealed class IdentityProvisioningService(
             var pin = PinPolicy.Validate(request.Pin);
             if (pin.IsFailure)
             {
-                return Error.Validation("admin.pin", "must be 4 to 6 digits and not trivial", "invalid_pin");
+                return UserErrors.InvalidAdminPin();
             }
         }
 

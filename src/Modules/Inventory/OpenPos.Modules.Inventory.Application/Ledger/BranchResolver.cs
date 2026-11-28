@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Inventory.Application.Ledger;
 
+/// <summary>Resolves the branch an inventory request refers to.</summary>
 internal static class BranchResolver
 {
     /// <summary>The requested branch, else the branch of the caller's token; a validation error when neither exists.</summary>
+    /// <param name="requested">The branch named in the request, if any.</param>
+    /// <param name="actor">The current caller.</param>
+    /// <returns>The branch id, or VALIDATION_FAILED on <c>branch_id</c>.</returns>
     public static Result<Guid> Resolve(Guid? requested, ICurrentActor actor)
     {
         var branch = requested ?? actor.BranchId;
@@ -15,6 +17,6 @@ internal static class BranchResolver
             return id;
         }
 
-        return Error.Validation("branch_id", "branch_id is required (the token carries no branch)", "required");
+        return StockLevelErrors.BranchRequired();
     }
 }

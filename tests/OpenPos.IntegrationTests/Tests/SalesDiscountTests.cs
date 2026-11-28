@@ -91,7 +91,7 @@ public sealed class SalesDiscountTests(OpenPosFixture fixture) : SalesTestBase(f
 
         var discounted = await OkAsync(await TryDocumentDiscountAsync(till.Client, sale, "AMOUNT", "100"));
 
-        Assert.Equal([34m, 33m, 33m], discounted["lines"]!.AsArray().Select(l => Dec(l!["document_discount_share"])));
+        Assert.Equal(new[] { 34m, 33m, 33m }, discounted["lines"]!.AsArray().Select(node => Dec(node!["document_discount_share"])));
         Assert.Equal(2900m, Total(discounted));
     }
 
@@ -326,8 +326,7 @@ public sealed class SalesDiscountTests(OpenPosFixture fixture) : SalesTestBase(f
 
         var body = await OkAsync(await GetAsync(till.Client, "/api/v1/discount-reasons"));
 
-        Assert.Equal(["CUSTOMER_LOYALTY", "DAMAGED_ITEM", "PROMOTION", "MANAGER_COURTESY", "OTHER"], body["data"]!.AsArray().Select(r => r!["code"]!.GetValue<string>())
-            );
+        Assert.Equal(new[] { "CUSTOMER_LOYALTY", "DAMAGED_ITEM", "PROMOTION", "MANAGER_COURTESY", "OTHER" }, body["data"]!.AsArray().Select(node => node!["code"]!.GetValue<string>()));
     }
 
     [Fact]

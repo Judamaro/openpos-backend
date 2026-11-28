@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Modules.Identity.Domain.Security;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.Modules.Identity.Tests;
 
@@ -11,11 +9,11 @@ public sealed class PinPolicyTests
     [InlineData("73915")]
     [InlineData("928461")]
     [InlineData("1357")]
-    public void Good_pins_pass(string pin)
+    public void Validate_WithGoodPin_Succeeds(string pin)
     {
         // 1357 is in the blacklist, the others are fine.
         var result = PinPolicy.Validate(pin);
-        result.IsSuccess.ShouldBe(pin != "1357");
+        Assert.Equal(pin != "1357", result.IsSuccess);
     }
 
     [Theory]
@@ -26,12 +24,12 @@ public sealed class PinPolicyTests
     [InlineData("12a4")]
     [InlineData("12 34")]
     [InlineData("١٢٣٤")]
-    public void Wrong_shapes_are_invalid(string? pin)
+    public void Validate_WithWrongShape_ReturnsInvalidPin(string? pin)
     {
         var result = PinPolicy.Validate(pin);
 
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Errors!.Single().Code.ShouldBe("invalid_pin");
+        Assert.True(result.IsFailure);
+        Assert.Equal("invalid_pin", result.Error.Errors!.Single().Code);
     }
 
     [Theory]
@@ -60,53 +58,53 @@ public sealed class PinPolicyTests
     [InlineData("7890")]
     [InlineData("000000")]
     [InlineData("2024")]
-    public void Trivial_pins_are_rejected(string pin)
+    public void Validate_WithTrivialPin_ReturnsTrivialPin(string pin)
     {
         var result = PinPolicy.Validate(pin);
 
-        result.IsFailure.ShouldBeTrue(pin);
-        result.Error.Errors!.Single().Code.ShouldBe("trivial_pin");
+        Assert.True(result.IsFailure, pin);
+        Assert.Equal("trivial_pin", result.Error.Errors!.Single().Code);
     }
 
     [Theory]
     [InlineData("4827")]
     [InlineData("9153")]
     [InlineData("620481")]
-    public void Pins_that_are_not_trivial_are_accepted(string pin) => PinPolicy.IsTrivial(pin).ShouldBeFalse();
+    public void IsTrivial_WithNonTrivialPin_ReturnsFalse(string pin) => Assert.False(PinPolicy.IsTrivial(pin));
 }
 
 public sealed class PasswordPolicyTests
 {
     private static PasswordPolicyInput Input(string password, string? username = "maria", string[]? business = null, int min = 10, Func<string, bool>? compromised = null) =>
-        new(password, username, business ?? ["Tienda de Prueba SAS", "La Tienda"], min, compromised ?? (p => p == "password1234"));
+        new(password, username, business ?? ["Tienda de Prueba SAS", "La Tienda"], min, compromised ?? (candidate => candidate == "password1234"));
 
     [Fact]
-    public void A_long_passphrase_without_composition_rules_is_accepted() =>
-        PasswordPolicy.Validate(Input("correct horse battery staple")).IsSuccess.ShouldBeTrue();
+    public void Validate_WithLongPassphrase_Succeeds() =>
+        Assert.True(PasswordPolicy.Validate(Input("correct horse battery staple")).IsSuccess);
 
     [Fact]
-    public void Shorter_than_the_minimum_is_PASSWORD_TOO_SHORT()
+    public void Validate_ShorterThanMinimum_ReturnsPasswordTooShort()
     {
-        PasswordPolicy.Validate(Input("short")).Error.Code.ShouldBe(ErrorCodes.PasswordTooShort);
-        PasswordPolicy.Validate(Input("exactly-10")).IsSuccess.ShouldBeTrue();
-        PasswordPolicy.Validate(Input("nine-char", min: 5)).Error.Code.ShouldBe(ErrorCodes.PasswordTooShort); // the absolute minimum is 10
-        PasswordPolicy.Validate(Input("twelve-chars", min: 14)).Error.Code.ShouldBe(ErrorCodes.PasswordTooShort);
+        Assert.Equal(ErrorCodes.PasswordTooShort, PasswordPolicy.Validate(Input("short")).Error.Code);
+        Assert.True(PasswordPolicy.Validate(Input("exactly-10")).IsSuccess);
+        Assert.Equal(ErrorCodes.PasswordTooShort, PasswordPolicy.Validate(Input("nine-char", min: 5)).Error.Code); // the absolute minimum is 10
+        Assert.Equal(ErrorCodes.PasswordTooShort, PasswordPolicy.Validate(Input("twelve-chars", min: 14)).Error.Code);
     }
 
     [Fact]
-    public void The_length_counts_characters_not_bytes_and_the_maximum_is_128()
+    public void Validate_CountsCharactersNotBytes_AndRejectsMoreThan128()
     {
-        PasswordPolicy.Validate(Input("ñandú-ñandú")).IsSuccess.ShouldBeTrue(); // 11 characters, 15 bytes
-        PasswordPolicy.Validate(Input("éééééééééé")).IsSuccess.ShouldBeTrue(); // exactly 10 characters
-        PasswordPolicy.Validate(Input(new string('a', 128))).IsSuccess.ShouldBeTrue();
-        PasswordPolicy.Validate(Input(new string('a', 129))).IsFailure.ShouldBeTrue();
+        Assert.True(PasswordPolicy.Validate(Input("ñandú-ñandú")).IsSuccess); // 11 characters, 15 bytes
+        Assert.True(PasswordPolicy.Validate(Input("éééééééééé")).IsSuccess); // exactly 10 characters
+        Assert.True(PasswordPolicy.Validate(Input(new string('a', 128))).IsSuccess);
+        Assert.True(PasswordPolicy.Validate(Input(new string('a', 129))).IsFailure);
     }
 
     [Fact]
-    public void Compromised_passwords_are_rejected_ignoring_nothing_but_what_the_list_decides()
+    public void Validate_WithCompromisedPassword_ReturnsPasswordCompromised()
     {
-        PasswordPolicy.Validate(Input("password1234")).Error.Code.ShouldBe(ErrorCodes.PasswordCompromised);
-        PasswordPolicy.Validate(Input("password12345")).IsSuccess.ShouldBeTrue();
+        Assert.Equal(ErrorCodes.PasswordCompromised, PasswordPolicy.Validate(Input("password1234")).Error.Code);
+        Assert.True(PasswordPolicy.Validate(Input("password12345")).IsSuccess);
     }
 
     [Theory]
@@ -116,18 +114,18 @@ public sealed class PasswordPolicyTests
     [InlineData("LaTienda-Segura-1")]
     [InlineData("tienda DE prueba sas!")]
     [InlineData("MI-tienda-de-prueba-SAS")]
-    public void Passwords_containing_the_username_or_the_business_name_are_rejected(string password) =>
-        PasswordPolicy.Validate(Input(password)).Error.Code.ShouldBe(ErrorCodes.PasswordContainsUsername);
+    public void Validate_ContainingUsernameOrBusinessName_ReturnsPasswordContainsUsername(string password) =>
+        Assert.Equal(ErrorCodes.PasswordContainsUsername, PasswordPolicy.Validate(Input(password)).Error.Code);
 
     [Fact]
-    public void Very_short_names_are_not_searched_for()
+    public void Validate_WithVeryShortNames_DoesNotSearchForThem()
     {
-        PasswordPolicy.Validate(Input("a-quite-long-secret-xy", username: "xy", business: ["ab"])).IsSuccess.ShouldBeTrue();
+        Assert.True(PasswordPolicy.Validate(Input("a-quite-long-secret-xy", username: "xy", business: ["ab"])).IsSuccess);
     }
 
     [Fact]
-    public void Without_a_username_or_business_only_length_and_the_list_apply() =>
-        PasswordPolicy.Validate(Input("maria-and-the-farm", username: null, business: [])).IsSuccess.ShouldBeTrue();
+    public void Validate_WithoutUsernameOrBusiness_AppliesOnlyLengthAndList() =>
+        Assert.True(PasswordPolicy.Validate(Input("maria-and-the-farm", username: null, business: [])).IsSuccess);
 }
 
 public sealed class LockoutPolicyTests
@@ -145,22 +143,22 @@ public sealed class LockoutPolicyTests
     [InlineData(8, 1440)] // 1920 would exceed 24 h
     [InlineData(9, 1440)]
     [InlineData(40, 1440)]
-    public void The_lock_doubles_with_every_recurrence_up_to_24_hours(int lockoutCount, int expectedMinutes) =>
-        LockoutPolicy.LockDuration(lockoutCount, Base).ShouldBe(TimeSpan.FromMinutes(expectedMinutes));
+    public void LockDuration_WithRecurrences_DoublesUpTo24Hours(int lockoutCount, int expectedMinutes) =>
+        Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), LockoutPolicy.LockDuration(lockoutCount, Base));
 
     [Fact]
-    public void No_lock_before_the_first_one() => LockoutPolicy.LockDuration(0, Base).ShouldBe(TimeSpan.Zero);
+    public void LockDuration_BeforeFirstLock_ReturnsZero() => Assert.Equal(TimeSpan.Zero, LockoutPolicy.LockDuration(0, Base));
 
     [Fact]
-    public void The_base_duration_is_configurable() => LockoutPolicy.LockDuration(3, TimeSpan.FromMinutes(1)).ShouldBe(TimeSpan.FromMinutes(4));
+    public void LockDuration_WithCustomBase_ScalesFromThatBase() => Assert.Equal(TimeSpan.FromMinutes(4), LockoutPolicy.LockDuration(3, TimeSpan.FromMinutes(1)));
 
     [Fact]
-    public void Documented_limits()
+    public void Limits_OfPolicy_MatchTheDocumentedValues()
     {
-        LockoutPolicy.IpFailureThreshold.ShouldBe(20);
-        LockoutPolicy.IpWindow.ShouldBe(TimeSpan.FromMinutes(15));
-        LockoutPolicy.PinFailureThreshold.ShouldBe(5);
-        LockoutPolicy.PinWindow.ShouldBe(TimeSpan.FromMinutes(5));
-        LockoutPolicy.PinLockDuration.ShouldBe(TimeSpan.FromMinutes(5));
+        Assert.Equal(20, LockoutPolicy.IpFailureThreshold);
+        Assert.Equal(TimeSpan.FromMinutes(15), LockoutPolicy.IpWindow);
+        Assert.Equal(5, LockoutPolicy.PinFailureThreshold);
+        Assert.Equal(TimeSpan.FromMinutes(5), LockoutPolicy.PinWindow);
+        Assert.Equal(TimeSpan.FromMinutes(5), LockoutPolicy.PinLockDuration);
     }
 }

@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Collections;
-using System.Collections.Concurrent;
-using System.Reflection;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.SharedKernel.Security;
 
 namespace OpenPos.Infrastructure.Messaging;
 
@@ -81,12 +76,12 @@ internal static class SensitiveDataScanner
             return null;
         }
 
-        foreach (var property in PropertyCache.GetOrAdd(type, static t => t
+        foreach (var property in PropertyCache.GetOrAdd(type, static ownerType => ownerType
                      .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                     .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<SensitiveDataExemptAttribute>() is null && !IsIdempotencyKey(t, p))
+                     .Where(candidate => candidate.CanRead && candidate.GetIndexParameters().Length == 0 && candidate.GetCustomAttribute<SensitiveDataExemptAttribute>() is null && !IsIdempotencyKey(ownerType, candidate))
                      .ToArray()))
         {
-            var childPath = path.Length == 0 ? Json.NamingHelper.ToSnakeCase(property.Name) : $"{path}.{Json.NamingHelper.ToSnakeCase(property.Name)}";
+            var childPath = path.Length == 0 ? NamingHelper.ToSnakeCase(property.Name) : $"{path}.{NamingHelper.ToSnakeCase(property.Name)}";
             var found = Walk(property.GetValue(value), childPath, depth + 1);
             if (found is not null)
             {

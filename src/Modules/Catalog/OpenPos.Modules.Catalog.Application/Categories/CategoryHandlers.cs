@@ -1,30 +1,61 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Catalog.Application.Categories;
 
+/// <summary>A category as the API returns it.</summary>
+/// <param name="Id">The category.</param>
+/// <param name="ParentId">The parent category, or null for a root.</param>
+/// <param name="Name">The name.</param>
+/// <param name="CodePrefix">The prefix of the SKUs generated for its products.</param>
+/// <param name="TaxProfileId">The tax profile, or null to inherit.</param>
+/// <param name="SortOrder">The position among its siblings.</param>
+/// <param name="Color">The display color, or null.</param>
+/// <param name="Status">The lifecycle status.</param>
+/// <param name="Depth">The level in the tree, starting at 1.</param>
+/// <param name="Version">The version (ETag).</param>
 public sealed record CategoryDto(Guid Id, Guid? ParentId, string Name, string CodePrefix, Guid? TaxProfileId, int SortOrder, string? Color, ItemStatus Status, int Depth, int Version) : IVersioned
 {
-    public static CategoryDto From(Category c, int depth) => new(c.Id, c.ParentId, c.Name, c.CodePrefix, c.TaxProfileId, c.SortOrder, c.Color, c.Status, depth, c.Version);
+    /// <summary>Maps a category.</summary>
+    /// <param name="category">The category.</param>
+    /// <param name="depth">The level of the category in the tree.</param>
+    /// <returns>The DTO.</returns>
+    public static CategoryDto From(Category category, int depth) =>
+        new(category.Id, category.ParentId, category.Name, category.CodePrefix, category.TaxProfileId, category.SortOrder, category.Color, category.Status, depth, category.Version);
 }
 
+/// <summary>Lists the categories of the tree.</summary>
 public sealed record ListCategoriesQuery : IQuery<IReadOnlyList<CategoryDto>>;
 
+/// <summary>Gets a category.</summary>
+/// <param name="Id">The category.</param>
 public sealed record GetCategoryQuery(Guid Id) : IQuery<CategoryDto>;
 
+/// <summary>Creates a category.</summary>
+/// <param name="Id">A client-supplied id, or null to generate one.</param>
+/// <param name="Name">The name.</param>
+/// <param name="ParentId">The parent category, or null for a root.</param>
+/// <param name="CodePrefix">The SKU prefix; derived from the name when blank.</param>
+/// <param name="TaxProfileId">The tax profile, or null to inherit.</param>
+/// <param name="SortOrder">The position among its siblings; 0 when null.</param>
+/// <param name="Color">The display color, or null.</param>
 public sealed record CreateCategoryCommand(Guid? Id, string Name, Guid? ParentId, string? CodePrefix, Guid? TaxProfileId, int? SortOrder, string? Color) : ICommand<CategoryDto>;
 
+/// <summary>Updates a category.</summary>
+/// <param name="Id">The category.</param>
+/// <param name="ExpectedVersion">The version the client saw (<c>If-Match</c>).</param>
+/// <param name="Patch">The fields to change.</param>
 public sealed record UpdateCategoryCommand(Guid Id, int ExpectedVersion, CategoryPatch Patch) : ICommand<CategoryDto>;
 
+/// <summary>Deletes a category that has no subcategories or active products.</summary>
+/// <param name="Id">The category.</param>
 public sealed record DeleteCategoryCommand(Guid Id) : ICommand;
 
+/// <summary>Handles the category queries and commands (CAT-01).</summary>
+/// <param name="categories">The category repository.</param>
+/// <param name="taxProfiles">The tax profile repository.</param>
+/// <param name="unitOfWork">The unit of work.</param>
+/// <param name="clock">The clock.</param>
+/// <param name="audit">The audit log.</param>
 internal sealed class CategoryHandlers(
     ICategoryRepository categories,
     ITaxProfileRepository taxProfiles,
@@ -37,19 +68,22 @@ internal sealed class CategoryHandlers(
     ICommandHandler<UpdateCategoryCommand, CategoryDto>,
     ICommandHandler<DeleteCategoryCommand, Unit>
 {
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<CategoryDto>>> Handle(ListCategoriesQuery query, CancellationToken cancellationToken)
     {
         var all = await categories.ListAsync(cancellationToken);
-        var tree = new CategoryTree(all.Select(c => new CategoryRef(c.Id, c.ParentId, c.Name)));
-        return Result<IReadOnlyList<CategoryDto>>.Success(all.OrderBy(c => c.SortOrder).ThenBy(c => c.Name).Select(c => CategoryDto.From(c, tree.DepthOf(c.Id))).ToList());
+        var tree = new CategoryTree(all.Select(category => new CategoryRef(category.Id, category.ParentId, category.Name)));
+        return Result<IReadOnlyList<CategoryDto>>.Success(all.OrderBy(category => category.SortOrder).ThenBy(category => category.Name).Select(category => CategoryDto.From(category, tree.DepthOf(category.Id))).ToList());
     }
 
+    /// <inheritdoc />
     public async Task<Result<CategoryDto>> Handle(GetCategoryQuery query, CancellationToken cancellationToken)
     {
         var tree = await LoadTree(cancellationToken);
-        return await categories.GetAsync(query.Id, cancellationToken) is { } c ? CategoryDto.From(c, tree.DepthOf(c.Id)) : Error.NotFound("Category not found");
+        return await categories.GetAsync(query.Id, cancellationToken) is { } category ? CategoryDto.From(category, tree.DepthOf(category.Id)) : CategoryErrors.NotFound();
     }
 
+    /// <inheritdoc />
     public async Task<Result<CategoryDto>> Handle(CreateCategoryCommand command, CancellationToken cancellationToken)
     {
         var tree = await LoadTree(cancellationToken);
@@ -61,7 +95,7 @@ internal sealed class CategoryHandlers(
 
         if (command.TaxProfileId is { } profile && !await taxProfiles.IsActiveAsync(profile, cancellationToken))
         {
-            return Error.Validation("tax_profile_id", "the tax profile does not exist or is inactive", "unknown_tax_profile");
+            return TaxProfileErrors.UnknownProfile();
         }
 
         var created = Category.Create(command.Name, command.ParentId, command.CodePrefix, command.TaxProfileId, command.SortOrder ?? 0, command.Color, command.Id);
@@ -72,17 +106,18 @@ internal sealed class CategoryHandlers(
 
         categories.Add(created.Value);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        var dto = CategoryDto.From(created.Value, (command.ParentId is { } p ? tree.DepthOf(p) : 0) + 1);
+        var dto = CategoryDto.From(created.Value, (command.ParentId is { } parentId ? tree.DepthOf(parentId) : 0) + 1);
         await audit.RecordAsync(new AuditEntry("catalog.category.created", "category", dto.Id.ToString(), After: dto), cancellationToken);
         return dto;
     }
 
+    /// <inheritdoc />
     public async Task<Result<CategoryDto>> Handle(UpdateCategoryCommand command, CancellationToken cancellationToken)
     {
         var category = await categories.GetAsync(command.Id, cancellationToken);
         if (category is null)
         {
-            return Error.NotFound("Category not found");
+            return CategoryErrors.NotFound();
         }
 
         var version = category.EnsureVersion(command.ExpectedVersion);
@@ -103,7 +138,7 @@ internal sealed class CategoryHandlers(
 
         if (command.Patch.TaxProfileId is { IsSet: true, Value: { } profile } && !await taxProfiles.IsActiveAsync(profile, cancellationToken))
         {
-            return Error.Validation("tax_profile_id", "the tax profile does not exist or is inactive", "unknown_tax_profile");
+            return TaxProfileErrors.UnknownProfile();
         }
 
         var before = CategoryDto.From(category, tree.DepthOf(category.Id));
@@ -129,17 +164,18 @@ internal sealed class CategoryHandlers(
         return dto;
     }
 
+    /// <inheritdoc />
     public async Task<Result<Unit>> Handle(DeleteCategoryCommand command, CancellationToken cancellationToken)
     {
         var category = await categories.GetAsync(command.Id, cancellationToken);
         if (category is null)
         {
-            return Error.NotFound("Category not found");
+            return CategoryErrors.NotFound();
         }
 
         if (await categories.HasChildrenAsync(category.Id, cancellationToken) || await categories.HasActiveProductsAsync(category.Id, cancellationToken))
         {
-            return Error.From(ErrorCodes.CategoryNotEmpty, detail: "The category has subcategories or active products");
+            return CategoryErrors.NotEmpty();
         }
 
         category.SoftDelete(clock.UtcNow);
@@ -149,5 +185,5 @@ internal sealed class CategoryHandlers(
     }
 
     private async Task<CategoryTree> LoadTree(CancellationToken cancellationToken) =>
-        new((await categories.ListAsync(cancellationToken)).Select(c => new CategoryRef(c.Id, c.ParentId, c.Name)));
+        new((await categories.ListAsync(cancellationToken)).Select(category => new CategoryRef(category.Id, category.ParentId, category.Name)));
 }

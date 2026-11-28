@@ -1,19 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Npgsql;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Jobs;
-using OpenPos.Application.Abstractions.Messaging;
-using Microsoft.Extensions.Configuration;
-using OpenPos.Infrastructure;
-using OpenPos.Infrastructure.Background;
-using OpenPos.Web.Modules;
-using OpenPos.Infrastructure.Options;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.IntegrationTests.Probe;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -37,7 +22,7 @@ public sealed class WorkerServicesTests(OpenPosFixture fixture) : ApiTestBase(fi
                 await Task.Delay(50);
             }
 
-            Events.Handled.ShouldBe(["background"]);
+            Assert.Equal(new[] { "background" }, Events.Handled);
         }
         finally
         {
@@ -56,7 +41,7 @@ public sealed class WorkerServicesTests(OpenPosFixture fixture) : ApiTestBase(fi
 
         await runner.StartAsync(CancellationToken.None);
         await Task.Delay(300);
-        runner.ExecuteTask!.IsFaulted.ShouldBeFalse();
+        Assert.False(runner.ExecuteTask!.IsFaulted);
         await runner.StopAsync(CancellationToken.None);
     }
 
@@ -66,7 +51,7 @@ public sealed class WorkerServicesTests(OpenPosFixture fixture) : ApiTestBase(fi
         await WithScopeAsync(async sp =>
         {
             var jobs = sp.GetServices<IScheduledJob>().ToList();
-            jobs.Select(j => j.Name).ShouldBe(["platform.audit-chain-verification", "platform.audit-partitions", "catalog.import-jobs", "sales.draft-purge"], ignoreOrder: true);
+            Assert.Equivalent(new[] { "platform.audit-chain-verification", "platform.audit-partitions", "catalog.import-jobs", "sales.draft-purge" }, jobs.Select(job => job.Name));
             foreach (var job in jobs)
             {
                 await job.ExecuteAsync(CancellationToken.None);
@@ -79,9 +64,9 @@ public sealed class WorkerServicesTests(OpenPosFixture fixture) : ApiTestBase(fi
     {
         var now = new DateTimeOffset(2026, 11, 26, 10, 0, 0, TimeSpan.Zero);
 
-        ScheduledJobRunner.NextDelay(JobSchedule.Every(TimeSpan.FromMinutes(5)), now).ShouldBe(TimeSpan.FromMinutes(5));
-        ScheduledJobRunner.NextDelay(JobSchedule.Cron("0 3 * * *"), now).ShouldBe(TimeSpan.FromHours(17));
-        ScheduledJobRunner.NextDelay(JobSchedule.Cron("*/15 * * * *"), now).ShouldBe(TimeSpan.FromMinutes(15));
+        Assert.Equal(TimeSpan.FromMinutes(5), ScheduledJobRunner.NextDelay(JobSchedule.Every(TimeSpan.FromMinutes(5)), now));
+        Assert.Equal(TimeSpan.FromHours(17), ScheduledJobRunner.NextDelay(JobSchedule.Cron("0 3 * * *"), now));
+        Assert.Equal(TimeSpan.FromMinutes(15), ScheduledJobRunner.NextDelay(JobSchedule.Cron("*/15 * * * *"), now));
     }
 }
 
@@ -108,6 +93,6 @@ public sealed class WorkerCompositionTests
         builder.Services.AddOpenPosBackgroundServices();
         builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
 
-        Should.NotThrow(() => builder.Build().Dispose());
+        Assert.Null(Record.Exception(() => builder.Build().Dispose()));
     }
 }

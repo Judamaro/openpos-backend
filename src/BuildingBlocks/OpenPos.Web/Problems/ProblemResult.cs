@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Json;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Web.Problems;
 
 /// <summary>Writes an <see cref="Error"/> as <c>application/problem+json</c>.</summary>
+/// <param name="error">The error to write.</param>
 public sealed class ProblemResult(Error error) : IResult
 {
+    /// <summary>Gets the error written by this result.</summary>
     public Error Error { get; } = error;
 
+    /// <summary>Writes an error as Problem Details directly to the response.</summary>
+    /// <param name="context">The HTTP context to write to.</param>
+    /// <param name="error">The error to write.</param>
+    /// <returns>A task that completes when the body has been written.</returns>
     public static Task WriteAsync(HttpContext context, Error error) => new ProblemResult(error).ExecuteAsync(context);
 
+    /// <inheritdoc />
     public async Task ExecuteAsync(HttpContext httpContext)
     {
         var factory = httpContext.RequestServices.GetRequiredService<OpenPosProblemFactory>();
-        var json = httpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
+        var json = httpContext.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
         var problem = factory.Create(httpContext, Error);
 
         var response = httpContext.Response;

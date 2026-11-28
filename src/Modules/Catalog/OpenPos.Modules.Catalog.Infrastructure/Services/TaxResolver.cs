@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Contracts;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.Modules.Organization.Contracts;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Services;
 
@@ -36,7 +30,7 @@ internal sealed class TaxResolver(IDbSession session, IBusinessSettingsReader se
 
         var nodes = (await session.QueryAsync<(Guid Id, Guid? ParentId, Guid? TaxProfileId)>(
             "SELECT id AS Id, parent_id AS ParentId, tax_profile_id AS TaxProfileId FROM catalog.categories",
-            cancellationToken: cancellationToken)).ToDictionary(n => n.Id, n => new TaxCategoryNode(n.Id, n.ParentId, n.TaxProfileId));
+            cancellationToken: cancellationToken)).ToDictionary(item => item.Id, item => new TaxCategoryNode(item.Id, item.ParentId, item.TaxProfileId));
         var defaultId = await session.ExecuteScalarAsync<Guid?>("SELECT id FROM catalog.tax_profiles WHERE is_default LIMIT 1", cancellationToken: cancellationToken);
         var timezone = (await settings.GetAsync(cancellationToken))?.Timezone ?? "UTC";
         var localDate = BusinessCalendar.LocalDate(instantUtc, timezone);
@@ -61,8 +55,8 @@ internal sealed class TaxResolver(IDbSession session, IBusinessSettingsReader se
             cancellationToken);
 
         var rates = rows
-            .Where(r => new TaxPeriod(ToDate(r.ValidFrom), ToDate(r.ValidTo)).Contains(localDate))
-            .Select(r => new ResolvedTaxRate(r.RateId, r.Name, r.Type == "FIXED_PER_UNIT" ? OpenPos.SharedKernel.ValueObjects.TaxRateType.FixedPerUnit : OpenPos.SharedKernel.ValueObjects.TaxRateType.Percent, r.Rate, r.IsCompound, r.FiscalCode, r.Sequence))
+            .Where(row => new TaxPeriod(ToDate(row.ValidFrom), ToDate(row.ValidTo)).Contains(localDate))
+            .Select(row => new ResolvedTaxRate(row.RateId, row.Name, row.Type == "FIXED_PER_UNIT" ? OpenPos.SharedKernel.ValueObjects.TaxRateType.FixedPerUnit : OpenPos.SharedKernel.ValueObjects.TaxRateType.Percent, row.Rate, row.IsCompound, row.FiscalCode, row.Sequence))
             .ToList();
         return new EffectiveTaxResult(localDate, new ResolvedTaxProfile(profileId, profileName, source, rates));
     }

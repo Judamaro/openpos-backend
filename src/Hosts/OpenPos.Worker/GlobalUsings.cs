@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+global using OpenPos.Infrastructure;
+global using OpenPos.Infrastructure.Logging;
+global using OpenPos.Infrastructure.Migrations;
+global using OpenPos.Modules.Cash.Infrastructure;
+global using OpenPos.Modules.Catalog.Infrastructure;
+global using OpenPos.Modules.Customers.Infrastructure;
+global using OpenPos.Modules.Identity.Infrastructure;
+global using OpenPos.Modules.Inventory.Infrastructure;
+global using OpenPos.Modules.Organization.Infrastructure;
+global using OpenPos.Modules.Platform.Infrastructure;
+global using OpenPos.Modules.Sales.Infrastructure;
+global using OpenPos.Web.Modules;

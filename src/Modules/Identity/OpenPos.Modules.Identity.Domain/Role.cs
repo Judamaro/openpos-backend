@@ -1,48 +1,44 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.RegularExpressions;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Identity.Domain;
-
-public sealed class RolePermission
-{
-    private RolePermission()
-    {
-    }
-
-    public Guid RoleId { get; private set; }
-
-    public string PermissionCode { get; private set; } = string.Empty;
-
-    internal static RolePermission Create(Guid roleId, string code) => new() { RoleId = roleId, PermissionCode = code };
-}
 
 /// <summary>Group of permissions with numeric limits (spec CFG-02). System roles cannot be deleted; <c>admin</c> cannot be edited either.</summary>
 public sealed partial class Role : AggregateRoot<Guid>
 {
     private readonly List<RolePermission> _permissions = [];
 
+    /// <summary>Required by Entity Framework Core.</summary>
     private Role()
     {
     }
 
+    /// <summary>Gets the unique code of the role (lowercase letters, digits, dash or underscore).</summary>
     public string Code { get; private set; } = string.Empty;
 
+    /// <summary>Gets the display name of the role.</summary>
     public string Name { get; private set; } = string.Empty;
 
+    /// <summary>Gets a value indicating whether the role is one of the system roles of spec Annex A.</summary>
     public bool IsSystem { get; private set; }
 
+    /// <summary>Gets the numeric limits of the role (spec CFG-02 RN-7).</summary>
     public RoleLimitValues Limits { get; private set; } = RoleLimitValues.Unlimited;
 
+    /// <summary>Gets the permissions granted to the role.</summary>
     public IReadOnlyCollection<RolePermission> Permissions => _permissions;
 
-    public IReadOnlySet<string> PermissionCodes => _permissions.Select(p => p.PermissionCode).ToHashSet(StringComparer.Ordinal);
+    /// <summary>Gets the codes of the permissions granted to the role.</summary>
+    public IReadOnlySet<string> PermissionCodes => _permissions.Select(permission => permission.PermissionCode).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>True for the role nobody may edit: <c>admin</c> always holds every permission.</summary>
     public bool IsImmutable => IsSystem && Code == SystemRoles.AdminCode;
 
+    /// <summary>Creates a custom role after validating its code, name and limits.</summary>
+    /// <param name="code">The role code; trimmed and lowercased.</param>
+    /// <param name="name">The display name; trimmed.</param>
+    /// <param name="limits">The numeric limits of the role.</param>
+    /// <param name="permissions">The permission codes to grant; duplicates are ignored.</param>
+    /// <returns>The new role, or a validation error.</returns>
     public static Result<Role> Create(string code, string name, RoleLimitValues limits, IEnumerable<string> permissions)
     {
         var errors = Validate(code, name, limits);
@@ -61,6 +57,8 @@ public sealed partial class Role : AggregateRoot<Guid>
     }
 
     /// <summary>Creates a system role (seeder only).</summary>
+    /// <param name="definition">The system role as data.</param>
+    /// <returns>The new system role.</returns>
     public static Role CreateSystem(SystemRoleDefinition definition)
     {
         var role = new Role { Id = definition.Id, Code = definition.Code, Name = definition.Name, IsSystem = true, Limits = definition.Limits };
@@ -73,30 +71,43 @@ public sealed partial class Role : AggregateRoot<Guid>
     }
 
     /// <summary>Clones this role into a new, non-system role with the same permissions and limits (spec CFG-02 RN-2).</summary>
+    /// <param name="code">The code of the clone.</param>
+    /// <param name="name">The name of the clone, or null to derive it from this role.</param>
+    /// <returns>The cloned role, or a validation error.</returns>
     public Result<Role> Clone(string code, string? name) =>
         Create(code, string.IsNullOrWhiteSpace(name) ? $"{Name} (copy)" : name, Limits, PermissionCodes);
 
+    /// <summary>Checks that the role may be edited.</summary>
+    /// <returns>Success, or SYSTEM_ROLE_IMMUTABLE for the admin role.</returns>
     public Result EnsureEditable() =>
         IsImmutable
-            ? Error.From(ErrorCodes.SystemRoleImmutable, detail: "The admin role cannot be modified")
+            ? RoleErrors.AdminImmutable()
             : Result.Success();
 
+    /// <summary>Checks that the role may be deleted.</summary>
+    /// <returns>Success, or SYSTEM_ROLE_IMMUTABLE for a system role.</returns>
     public Result EnsureDeletable() =>
         IsSystem
-            ? Error.From(ErrorCodes.SystemRoleImmutable, detail: "System roles cannot be deleted")
+            ? RoleErrors.SystemRoleNotDeletable()
             : Result.Success();
 
+    /// <summary>Changes the display name.</summary>
+    /// <param name="name">The new name; trimmed.</param>
+    /// <returns>Success, or a validation error.</returns>
     public Result Rename(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100)
         {
-            return Error.Validation("name", "is required and at most 100 characters");
+            return RoleErrors.InvalidName();
         }
 
         Name = name.Trim();
         return Result.Success();
     }
 
+    /// <summary>Replaces the numeric limits.</summary>
+    /// <param name="limits">The new limits.</param>
+    /// <returns>Success, or a validation error.</returns>
     public Result SetLimits(RoleLimitValues limits)
     {
         var errors = Validate(Code, Name, limits);
@@ -109,9 +120,12 @@ public sealed partial class Role : AggregateRoot<Guid>
         return Result.Success();
     }
 
+    /// <summary>Grants a permission to the role.</summary>
+    /// <param name="permissionCode">The permission code.</param>
+    /// <returns>True when it was added; false when the role already held it.</returns>
     public bool Grant(string permissionCode)
     {
-        if (_permissions.Any(p => p.PermissionCode == permissionCode))
+        if (_permissions.Any(permission => permission.PermissionCode == permissionCode))
         {
             return false;
         }
@@ -120,18 +134,23 @@ public sealed partial class Role : AggregateRoot<Guid>
         return true;
     }
 
+    /// <summary>Revokes a permission from the role.</summary>
+    /// <param name="permissionCode">The permission code.</param>
+    /// <returns>True when it was removed; false when the role did not hold it.</returns>
     public bool Revoke(string permissionCode)
     {
-        var existing = _permissions.FirstOrDefault(p => p.PermissionCode == permissionCode);
+        var existing = _permissions.FirstOrDefault(permission => permission.PermissionCode == permissionCode);
         return existing is not null && _permissions.Remove(existing);
     }
 
     /// <summary>Makes the permission set equal to <paramref name="codes"/> and returns what was added and removed.</summary>
+    /// <param name="codes">The wanted permission codes.</param>
+    /// <returns>The codes that were added and the codes that were removed.</returns>
     public (IReadOnlyList<string> Added, IReadOnlyList<string> Removed) ReplacePermissions(IEnumerable<string> codes)
     {
         var wanted = codes.Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-        var removed = _permissions.Where(p => !wanted.Contains(p.PermissionCode)).Select(p => p.PermissionCode).Order().ToList();
-        var added = wanted.Where(c => !_permissions.Any(p => p.PermissionCode == c)).Order().ToList();
+        var removed = _permissions.Where(permission => !wanted.Contains(permission.PermissionCode)).Select(permission => permission.PermissionCode).Order().ToList();
+        var added = wanted.Where(code => !_permissions.Any(permission => permission.PermissionCode == code)).Order().ToList();
         removed.ForEach(code => Revoke(code));
         added.ForEach(code => Grant(code));
         return (added, removed);

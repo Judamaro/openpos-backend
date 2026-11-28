@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Identity.Application;
-using OpenPos.Modules.Identity.Application.Roles;
-using OpenPos.Modules.Identity.Application.Users;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Identity.Infrastructure.Endpoints;
 
+/// <summary>Body of <c>POST /users</c>.</summary>
+/// <param name="Username">The username.</param>
+/// <param name="FullName">The full name.</param>
+/// <param name="Email">The email address, or null.</param>
+/// <param name="Password">The initial password; optional for service accounts.</param>
+/// <param name="Pin">The optional PIN.</param>
+/// <param name="IsServiceAccount">Whether the user is a service account; false when null.</param>
+/// <param name="MustChangePassword">Whether the user must change the password at the first login.</param>
+/// <param name="Roles">The initial role assignments.</param>
 public sealed record CreateUserRequest(
     string Username,
     string FullName,
@@ -21,22 +21,48 @@ public sealed record CreateUserRequest(
     bool? MustChangePassword,
     IReadOnlyList<RoleAssignmentInput>? Roles);
 
+/// <summary>Body of <c>PATCH /users/{id}</c>.</summary>
+/// <param name="FullName">The new full name, or null to keep it.</param>
+/// <param name="Email">The new email, or null to keep it.</param>
+/// <param name="AvatarUrl">The new avatar URL, or null to keep it.</param>
 public sealed record UpdateUserRequest(string? FullName, string? Email, string? AvatarUrl);
 
+/// <summary>Body of <c>POST /users/{id}/reset-password</c>.</summary>
+/// <param name="Password">The new password, or null to generate a temporary one.</param>
 public sealed record ResetPasswordRequest(string? Password);
 
+/// <summary>Body of <c>POST /users/{id}/reset-pin</c>.</summary>
+/// <param name="Pin">The new PIN, or null to clear it.</param>
 public sealed record ResetPinRequest(string? Pin);
 
+/// <summary>Body of <c>PUT /users/{id}/roles</c>.</summary>
+/// <param name="Roles">The complete new set of role assignments.</param>
 public sealed record SetUserRolesRequest(IReadOnlyList<RoleAssignmentInput> Roles);
 
+/// <summary>Body of <c>POST /me/password</c>.</summary>
+/// <param name="Current">The current password.</param>
+/// <param name="New">The new password.</param>
 public sealed record ChangePasswordRequest(string Current, string New);
 
+/// <summary>Body of <c>POST /roles</c>.</summary>
+/// <param name="Code">The code of the new role.</param>
+/// <param name="Name">The display name; optional when cloning.</param>
+/// <param name="Limits">The numeric limits, or null for the defaults.</param>
+/// <param name="Permissions">The permission codes to grant; ignored when cloning.</param>
+/// <param name="CloneFrom">The identifier or code of the role to clone, or null.</param>
 public sealed record CreateRoleRequest(string Code, string? Name, RoleLimitValues? Limits, IReadOnlyList<string>? Permissions, string? CloneFrom);
 
+/// <summary>Body of <c>PATCH /roles/{id}</c>.</summary>
+/// <param name="Name">The new name, or null to keep it.</param>
+/// <param name="Limits">The new limits, or null to keep them.</param>
+/// <param name="Permissions">The complete new permission set, or null to keep it.</param>
 public sealed record UpdateRoleRequest(string? Name, RoleLimitValues? Limits, IReadOnlyList<string>? Permissions);
 
+/// <summary>Endpoints of users, roles, permissions and the caller's own permissions and password.</summary>
 internal static class UserEndpoints
 {
+    /// <summary>Maps the user, role and permission endpoints.</summary>
+    /// <param name="endpoints">The route builder of the API.</param>
     public static void MapUserEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var users = endpoints.MapGroup("/users").WithTags("Users");

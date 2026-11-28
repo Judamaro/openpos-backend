@@ -1,7 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\OpenPos.Modules.Sales.Domain\OpenPos.Modules.Sales.Domain.csproj" />
     <ProjectReference Include="..\OpenPos.Modules.Sales.Application\OpenPos.Modules.Sales.Application.csproj" />

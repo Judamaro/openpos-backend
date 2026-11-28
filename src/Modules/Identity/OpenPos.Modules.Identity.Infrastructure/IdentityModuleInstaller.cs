@@ -1,33 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Errors;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure;
-using OpenPos.Modules.Identity.Application;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Application.Auth;
-using OpenPos.Modules.Identity.Application.Provisioning;
-using OpenPos.Modules.Identity.Application.Services;
-using OpenPos.Modules.Identity.Application.Users;
-using OpenPos.Modules.Identity.Contracts;
-using OpenPos.Modules.Identity.Infrastructure.Endpoints;
-using OpenPos.Modules.Identity.Infrastructure.Persistence;
-using OpenPos.Modules.Identity.Infrastructure.Persistence.Repositories;
-using OpenPos.Modules.Identity.Infrastructure.Seed;
-using OpenPos.Modules.Identity.Infrastructure.Services;
-using OpenPos.Web.Modules;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Identity.Infrastructure;
 
 /// <summary>Installer of the Identity module (schema <c>identity</c>): users, roles, authentication, overrides, API keys.</summary>
 public sealed class IdentityModuleInstaller : IModuleInstaller
 {
+    /// <inheritdoc />
     public string Name => "Identity";
 
+    /// <inheritdoc />
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddModuleDbContext<IdentityDbContext>(IdentityDbContext.SchemaName);
@@ -56,8 +37,8 @@ public sealed class IdentityModuleInstaller : IModuleInstaller
         // Permissions are resolved from the database, cached by (user, branch, perm_version).
         services.AddSingleton<PermissionCache>();
         services.AddScoped<PermissionResolver>();
-        services.AddScoped<IPermissionResolver>(sp => sp.GetRequiredService<PermissionResolver>());
-        services.AddScoped<IActorAuthorizationResolver>(sp => sp.GetRequiredService<PermissionResolver>());
+        services.AddScoped<IPermissionResolver>(provider => provider.GetRequiredService<PermissionResolver>());
+        services.AddScoped<IActorAuthorizationResolver>(provider => provider.GetRequiredService<PermissionResolver>());
         services.AddScoped<IOverrideTokenConsumer, OverrideTokenConsumer>();
 
         // Public contracts.
@@ -71,9 +52,11 @@ public sealed class IdentityModuleInstaller : IModuleInstaller
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(OpenPosAuthSchemes.ApiKey, _ => { });
     }
 
+    /// <inheritdoc />
     public void RegisterMigrators(IServiceCollection services) =>
         services.AddSingleton<IModuleMigrator>(new IdentityModuleMigrator());
 
+    /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         endpoints.MapAuthEndpoints();

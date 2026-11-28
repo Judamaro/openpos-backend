@@ -1,14 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Idempotency;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.IntegrationTests.Probe;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -22,19 +12,19 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
             var store = sp.GetRequiredService<IIdempotencyStore>();
             var key = Guid.NewGuid().ToString();
 
-            (await store.CheckAsync(key, "hash-a")).Outcome.ShouldBe(IdempotencyOutcome.New);
+            Assert.Equal(IdempotencyOutcome.New, (await store.CheckAsync(key, "hash-a")).Outcome);
 
             await store.SaveAsync(key, "hash-a", 200, """{"ok":true}""");
             var replay = await store.CheckAsync(key, "hash-a");
-            replay.Outcome.ShouldBe(IdempotencyOutcome.Replay);
-            replay.Record!.StatusCode.ShouldBe(200);
-            replay.Record.ResponseBody.ShouldBe("""{"ok":true}""");
+            Assert.Equal(IdempotencyOutcome.Replay, replay.Outcome);
+            Assert.Equal(200, replay.Record!.StatusCode);
+            Assert.Equal("""{"ok":true}""", replay.Record.ResponseBody);
 
-            (await store.CheckAsync(key, "hash-b")).Outcome.ShouldBe(IdempotencyOutcome.Conflict);
+            Assert.Equal(IdempotencyOutcome.Conflict, (await store.CheckAsync(key, "hash-b")).Outcome);
 
             // First writer wins: a duplicate save is ignored.
             await store.SaveAsync(key, "hash-b", 201, """{"other":1}""");
-            (await store.CheckAsync(key, "hash-a")).Record!.ResponseBody.ShouldBe("""{"ok":true}""");
+            Assert.Equal("""{"ok":true}""", (await store.CheckAsync(key, "hash-a")).Record!.ResponseBody);
         });
     }
 
@@ -46,10 +36,10 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
         var first = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", key)));
         var second = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", key)));
 
-        first.IsSuccess.ShouldBeTrue();
-        second.IsSuccess.ShouldBeTrue();
-        second.Value.ShouldBe(first.Value);
-        Counter.Count.ShouldBe(1);
+        Assert.True(first.IsSuccess);
+        Assert.True(second.IsSuccess);
+        Assert.Equal(first.Value, second.Value);
+        Assert.Equal(1, Counter.Count);
     }
 
     [Fact]
@@ -60,9 +50,9 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
 
         var conflict = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("luis", key)));
 
-        conflict.IsFailure.ShouldBeTrue();
-        conflict.Error.Code.ShouldBe(ErrorCodes.IdempotencyConflict);
-        Counter.Count.ShouldBe(1);
+        Assert.True(conflict.IsFailure);
+        Assert.Equal(ErrorCodes.IdempotencyConflict, conflict.Error.Code);
+        Assert.Equal(1, Counter.Count);
     }
 
     [Fact]
@@ -71,8 +61,8 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
         await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", null)));
         await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", null)));
 
-        Counter.Count.ShouldBe(2);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.idempotency_keys")).ShouldBe(0);
+        Assert.Equal(2, Counter.Count);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.idempotency_keys")));
     }
 
     [Fact]
@@ -83,10 +73,10 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
         var first = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new FailingIdempotentCommand(key)));
         var second = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new FailingIdempotentCommand(key)));
 
-        first.Error.Code.ShouldBe(ErrorCodes.InsufficientStock);
-        second.Error.Code.ShouldBe(ErrorCodes.InsufficientStock);
-        Counter.Count.ShouldBe(2);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.idempotency_keys")).ShouldBe(0);
+        Assert.Equal(ErrorCodes.InsufficientStock, first.Error.Code);
+        Assert.Equal(ErrorCodes.InsufficientStock, second.Error.Code);
+        Assert.Equal(2, Counter.Count);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.idempotency_keys")));
     }
 
     [Fact]
@@ -95,14 +85,14 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
         // The dashes of a UUID are digit separators for the PAN detector: about one random UUID in 460 holds a Luhn-valid run of 13 to
         // 19 digits. That made unrelated tests (and real clients) fail at random with SENSITIVE_DATA_REJECTED.
         var key = FindUuidThatLooksLikeACardNumber();
-        OpenPos.SharedKernel.Security.SensitiveDataDetector.ContainsPan(key).ShouldBeTrue("the fixture key must trip the detector");
+        Assert.True(OpenPos.SharedKernel.Security.SensitiveDataDetector.ContainsPan(key), "the fixture key must trip the detector");
 
         var first = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("pan-like-key", key)));
         var replay = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("pan-like-key", key)));
 
-        first.IsSuccess.ShouldBeTrue(first.IsFailure ? first.Error.Code : string.Empty);
-        replay.IsSuccess.ShouldBeTrue();
-        Counter.Count.ShouldBe(1);
+        Assert.True(first.IsSuccess, first.IsFailure ? first.Error.Code : string.Empty);
+        Assert.True(replay.IsSuccess);
+        Assert.Equal(1, Counter.Count);
     }
 
     [Fact]
@@ -110,7 +100,7 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
     {
         var result = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("4111 1111 1111 1111", Guid.NewGuid().ToString())));
 
-        result.Error.Code.ShouldBe(ErrorCodes.SensitiveDataRejected);
+        Assert.Equal(ErrorCodes.SensitiveDataRejected, result.Error.Code);
     }
 
     private static string FindUuidThatLooksLikeACardNumber()
@@ -138,9 +128,9 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
         var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
             WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("race", key)))));
 
-        results.ShouldAllBe(r => r.IsSuccess);
-        results.Select(r => r.Value.Executions).Distinct().Count().ShouldBe(1);
-        Counter.Count.ShouldBe(1);
+        Assert.True(results.All(outcome => outcome.IsSuccess));
+        Assert.Single(results.Select(result => result.Value.Executions).Distinct());
+        Assert.Equal(1, Counter.Count);
     }
 
     [Fact]
@@ -161,22 +151,22 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
         var second = await Post("ana");
         var third = await Post("luis");
 
-        first.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await second.Content.ReadAsStringAsync()).ShouldBe(await first.Content.ReadAsStringAsync());
-        third.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        JsonDocument.Parse(await third.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString().ShouldBe("IDEMPOTENCY_CONFLICT");
-        Counter.Count.ShouldBe(1);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(await first.Content.ReadAsStringAsync(), (await second.Content.ReadAsStringAsync()));
+        Assert.Equal(HttpStatusCode.Conflict, third.StatusCode);
+        Assert.Equal("IDEMPOTENCY_CONFLICT", JsonDocument.Parse(await third.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString());
+        Assert.Equal(1, Counter.Count);
 
         using var invalid = new HttpRequestMessage(HttpMethod.Post, "/api/v1/_probe/idempotent") { Content = JsonContent.Create(new { name = "x" }) };
         invalid.Headers.Add("Idempotency-Key", "not-a-uuid");
-        (await client.SendAsync(invalid)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(invalid)).StatusCode);
     }
 
     [Fact]
     public async Task Queries_run_through_the_pipeline()
     {
         var result = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Query(new EchoQuery("hello")));
-        result.Value.ShouldBe("hello");
+        Assert.Equal("hello", result.Value);
     }
 
     [Fact]
@@ -187,13 +177,13 @@ public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiT
             var uow = sp.GetRequiredService<IUnitOfWork>();
             await using (var outer = await uow.BeginAsync())
             {
-                outer.IsOwner.ShouldBeTrue();
+                Assert.True(outer.IsOwner);
                 await using var inner = await uow.BeginAsync();
-                inner.IsOwner.ShouldBeFalse();
-                uow.IsActive.ShouldBeTrue();
+                Assert.False(inner.IsOwner);
+                Assert.True(uow.IsActive);
             }
 
-            uow.IsActive.ShouldBeFalse();
+            Assert.False(uow.IsActive);
         });
     }
 }

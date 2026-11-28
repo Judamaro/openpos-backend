@@ -7,7 +7,7 @@ public sealed class PricingGoldenTests
 {
     private static readonly Lazy<PricingCaseFile> File = new(Load);
 
-    public static IEnumerable<object[]> CaseNames() => File.Value.Cases.Select(c => new object[] { c.Name });
+    public static IEnumerable<object[]> CaseNames() => File.Value.Cases.Select(pricingCase => new object[] { pricingCase.Name });
 
     private static string GoldenPath => Path.Combine(AppContext.BaseDirectory, "Pricing", "pricing-cases.json");
 
@@ -42,15 +42,15 @@ public sealed class PricingGoldenTests
     {
         var cases = File.Value.Cases;
         Assert.True(cases.Count >= 220);
-        Assert.Equal(cases.Count, cases.Select(c => c.Name).Distinct().Count());
-        Assert.Equal(["COP", "KWD", "USD"], cases.Select(c => c.Currency).Distinct().Order());
-        Assert.Contains(cases, c => c.PricesIncludeTax);
-        Assert.Contains(cases, c => !c.PricesIncludeTax);
-        Assert.Contains(cases, c => c.RoundingMode == "HALF_EVEN");
-        Assert.Contains(cases.SelectMany(c => c.Lines).SelectMany(l => l.Taxes), t => t.Compound);
-        Assert.Contains(cases.SelectMany(c => c.Lines).SelectMany(l => l.Taxes), t => t.Type == "FIXED_PER_UNIT");
-        Assert.Contains(cases, c => c.DocumentDiscount is not null);
-        Assert.Contains(cases, c => c.CashRoundingIncrement is not null);
+        Assert.Equal(cases.Count, cases.Select(pricingCase => pricingCase.Name).Distinct().Count());
+        Assert.Equal(new[] { "COP", "KWD", "USD" }, cases.Select(pricingCase => pricingCase.Currency).Distinct().Order());
+        Assert.Contains(cases, pricingCase => pricingCase.PricesIncludeTax);
+        Assert.Contains(cases, pricingCase => !pricingCase.PricesIncludeTax);
+        Assert.Contains(cases, pricingCase => pricingCase.RoundingMode == "HALF_EVEN");
+        Assert.Contains(cases.SelectMany(pricingCase => pricingCase.Lines).SelectMany(line => line.Taxes), tax => tax.Compound);
+        Assert.Contains(cases.SelectMany(pricingCase => pricingCase.Lines).SelectMany(line => line.Taxes), tax => tax.Type == "FIXED_PER_UNIT");
+        Assert.Contains(cases, pricingCase => pricingCase.DocumentDiscount is not null);
+        Assert.Contains(cases, pricingCase => pricingCase.CashRoundingIncrement is not null);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class PricingGoldenTests
     [MemberData(nameof(CaseNames))]
     public void Calculate_WithGoldenCase_ProducesExpectedTotals(string name)
     {
-        var c = File.Value.Cases.Single(x => x.Name == name);
+        var c = File.Value.Cases.Single(pricingCase => pricingCase.Name == name);
         var result = PricingEngine.Calculate(ToRequest(c));
         var actual = FromResult(c, result);
         AssertSame(c.Name, c.Expected, actual, strictLines: true);
@@ -89,13 +89,13 @@ public sealed class PricingGoldenTests
     }
 
     internal static PricingRequest ToRequest(PricingCase c) => new(
-        [.. c.Lines.Select(l => new PricingLineInput(
-            l.Key,
-            Dec(l.UnitPrice),
-            Dec(l.Quantity),
-            l.Discountable,
-            ToDiscount(l.Discount),
-            [.. l.Taxes.Select(t => new TaxRuleInput(Guid.Empty, t.Name, t.Type == "FIXED_PER_UNIT" ? TaxRateType.FixedPerUnit : TaxRateType.Percent, Dec(t.Rate), t.Compound, t.FiscalCode))]))],
+        [.. c.Lines.Select(line => new PricingLineInput(
+            line.Key,
+            Dec(line.UnitPrice),
+            Dec(line.Quantity),
+            line.Discountable,
+            ToDiscount(line.Discount),
+            [.. line.Taxes.Select(tax => new TaxRuleInput(Guid.Empty, tax.Name, tax.Type == "FIXED_PER_UNIT" ? TaxRateType.FixedPerUnit : TaxRateType.Percent, Dec(tax.Rate), tax.Compound, tax.FiscalCode))]))],
         ToDiscount(c.DocumentDiscount),
         c.PricesIncludeTax,
         c.MinorUnits,
@@ -110,25 +110,25 @@ public sealed class PricingGoldenTests
         DiscountTotal = r.DiscountTotal.ToString(CultureInfo.InvariantCulture),
         TaxTotal = r.TaxTotal.ToString(CultureInfo.InvariantCulture),
         Total = r.Total.ToString(CultureInfo.InvariantCulture),
-        Lines = [.. r.Lines.Select(l => new ExpectedLine
+        Lines = [.. r.Lines.Select(line => new ExpectedLine
         {
-            Key = l.LineKey,
-            Gross = l.Gross.ToString(CultureInfo.InvariantCulture),
-            LineDiscount = l.LineDiscount.ToString(CultureInfo.InvariantCulture),
-            DocumentDiscountShare = l.DocumentDiscountShare.ToString(CultureInfo.InvariantCulture),
-            Net = l.Net.ToString(CultureInfo.InvariantCulture),
-            Tax = l.TaxAmount.ToString(CultureInfo.InvariantCulture),
-            Total = l.Total.ToString(CultureInfo.InvariantCulture),
-            Taxes = [.. l.Taxes.Select(t => new ExpectedTax { Name = t.Rule.Name, Base = t.Base.ToString(CultureInfo.InvariantCulture), Amount = t.Amount.ToString(CultureInfo.InvariantCulture) })],
+            Key = line.LineKey,
+            Gross = line.Gross.ToString(CultureInfo.InvariantCulture),
+            LineDiscount = line.LineDiscount.ToString(CultureInfo.InvariantCulture),
+            DocumentDiscountShare = line.DocumentDiscountShare.ToString(CultureInfo.InvariantCulture),
+            Net = line.Net.ToString(CultureInfo.InvariantCulture),
+            Tax = line.TaxAmount.ToString(CultureInfo.InvariantCulture),
+            Total = line.Total.ToString(CultureInfo.InvariantCulture),
+            Taxes = [.. line.Taxes.Select(tax => new ExpectedTax { Name = tax.Rule.Name, Base = tax.Base.ToString(CultureInfo.InvariantCulture), Amount = tax.Amount.ToString(CultureInfo.InvariantCulture) })],
         })],
-        Breakdown = [.. r.Breakdown.Select(b => new ExpectedBreakdown
+        Breakdown = [.. r.Breakdown.Select(breakdownEntry => new ExpectedBreakdown
         {
-            Name = b.Name,
-            Type = b.Type == TaxRateType.FixedPerUnit ? "FIXED_PER_UNIT" : "PERCENT",
-            Rate = b.Rate.ToString(CultureInfo.InvariantCulture),
-            FiscalCode = b.FiscalCode,
-            TaxableBase = b.TaxableBase.ToString(CultureInfo.InvariantCulture),
-            TaxAmount = b.TaxAmount.ToString(CultureInfo.InvariantCulture),
+            Name = breakdownEntry.Name,
+            Type = breakdownEntry.Type == TaxRateType.FixedPerUnit ? "FIXED_PER_UNIT" : "PERCENT",
+            Rate = breakdownEntry.Rate.ToString(CultureInfo.InvariantCulture),
+            FiscalCode = breakdownEntry.FiscalCode,
+            TaxableBase = breakdownEntry.TaxableBase.ToString(CultureInfo.InvariantCulture),
+            TaxAmount = breakdownEntry.TaxAmount.ToString(CultureInfo.InvariantCulture),
         })],
     };
 

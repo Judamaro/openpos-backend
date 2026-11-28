@@ -9,5 +9,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="OpenPos.Modules.Customers.Tests" />
+    <InternalsVisibleTo Include="OpenPos.Modules.Customers.Infrastructure" />
   </ItemGroup>
 </Project>

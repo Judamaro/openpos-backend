@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
-using OpenPos.Application.Abstractions.Errors;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
-using OpenPos.Web.Problems;
 
 namespace OpenPos.Web.Http;
 
 /// <summary>Turns exceptions into Problem Details. Unknown exceptions become <c>500 INTERNAL_ERROR</c> without leaking details.</summary>
-public sealed class ExceptionHandlingMiddleware(RequestDelegate next, IEnumerable<IExceptionMapper> mappers, ILogger<ExceptionHandlingMiddleware> logger)
+/// <param name="next">The next middleware in the pipeline.</param>
+/// <param name="mappers">Module-provided mappers from exceptions to errors.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class ExceptionHandlingMiddleware(RequestDelegate next, IEnumerable<IExceptionMapper> mappers, ILogger<ExceptionHandlingMiddleware> logger)
 {
     private readonly IExceptionMapper[] _mappers = mappers.ToArray();
 
+    /// <summary>Runs the rest of the pipeline and renders any exception as Problem Details.</summary>
+    /// <param name="context">The HTTP context.</param>
+    /// <returns>A task that completes when the request has been handled.</returns>
     public async Task InvokeAsync(HttpContext context)
     {
         try

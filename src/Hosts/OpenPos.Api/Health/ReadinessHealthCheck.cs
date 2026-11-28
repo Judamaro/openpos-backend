@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Npgsql;
-using OpenPos.Infrastructure.Migrations;
 
 namespace OpenPos.Api.Health;
 
 /// <summary>Ready when the database answers and every module has applied all its migrations (OSS-01).</summary>
+/// <param name="dataSource">The shared PostgreSQL data source.</param>
+/// <param name="migrations">Reports whether every module has applied its migrations.</param>
 internal sealed class ReadinessHealthCheck(NpgsqlDataSource dataSource, MigrationRunner migrations) : IHealthCheck
 {
+    /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
         try

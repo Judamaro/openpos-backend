@@ -1,46 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Cash.Domain;
-
-public enum SessionStatus
-{
-    Open,
-    Closing,
-    Closed,
-}
-
-/// <summary>What the cashier counted for a non-cash payment method (the total of the vouchers).</summary>
-public sealed record MethodCount(Guid MethodId, decimal Amount);
-
-/// <summary>Outcome of comparing a count with the expected cash.</summary>
-public sealed record CashDifference(decimal ExpectedCash, decimal CountedCash, decimal Difference, decimal Tolerance)
-{
-    public bool OutOfTolerance => CashDifferencePolicy.IsOutOfTolerance(Difference, Tolerance);
-}
-
-/// <summary>Method total written when the session closes (<c>cash_session_method_totals</c>).</summary>
-public sealed class CashSessionMethodTotal
-{
-    private CashSessionMethodTotal()
-    {
-    }
-
-    public Guid SessionId { get; private set; }
-
-    public Guid PaymentMethodId { get; private set; }
-
-    public decimal ExpectedAmount { get; private set; }
-
-    public decimal CountedAmount { get; private set; }
-
-    public decimal Difference { get; private set; }
-
-    public static CashSessionMethodTotal Create(Guid sessionId, Guid methodId, decimal expected, decimal counted) =>
-        new() { SessionId = sessionId, PaymentMethodId = methodId, ExpectedAmount = expected, CountedAmount = counted, Difference = counted - expected };
-}
 
 /// <summary>
 /// A cash session (shift) of a register: OPEN, then CLOSING while the cashier counts, then CLOSED, which is immutable (CAJ-02 RN-6).
@@ -48,73 +8,111 @@ public sealed class CashSessionMethodTotal
 /// </summary>
 public sealed class CashSession : AggregateRoot<Guid>
 {
+    /// <summary>Required by Entity Framework Core.</summary>
     private CashSession()
     {
     }
 
+    /// <summary>Gets the register.</summary>
     public Guid RegisterId { get; private set; }
 
+    /// <summary>Gets the branch.</summary>
     public Guid BranchId { get; private set; }
 
-    /// <summary>Sequential per register.</summary>
+        /// <summary>Gets the number, sequential per register.</summary>
     public long Number { get; private set; }
 
+    /// <summary>Gets the status.</summary>
     public SessionStatus Status { get; private set; }
 
+    /// <summary>Gets the user that opened the session.</summary>
     public Guid OpenedBy { get; private set; }
 
+    /// <summary>Gets when the session was opened.</summary>
     public DateTimeOffset OpenedAt { get; private set; }
 
+    /// <summary>Gets the float the session opened with.</summary>
     public decimal OpeningFloat { get; private set; }
 
+    /// <summary>Gets the opening float by denomination.</summary>
     public CashBreakdown? OpeningBreakdown { get; private set; }
 
+    /// <summary>Gets the float that was suggested when opening.</summary>
     public decimal? SuggestedFloat { get; private set; }
 
+    /// <summary>Gets the note that explains a float that differs from the suggested one.</summary>
     public string? OpeningNote { get; private set; }
 
-    /// <summary>Snapshot of the register setting when the session was opened: other cashiers may sell in it.</summary>
+    /// <summary>Gets the snapshot of the register setting when the session was opened: other cashiers may sell in it.</summary>
     public bool AllowShared { get; private set; }
 
-    /// <summary>Snapshot: expected amounts stay hidden from cashiers until the session is closed.</summary>
+    /// <summary>Gets the snapshot: expected amounts stay hidden from cashiers until the session is closed.</summary>
     public bool BlindClose { get; private set; }
 
-    /// <summary>Snapshot of the closing tolerance.</summary>
+    /// <summary>Gets the snapshot of the closing tolerance.</summary>
     public decimal ClosingTolerance { get; private set; }
 
+    /// <summary>Gets when the closing started.</summary>
     public DateTimeOffset? ClosingStartedAt { get; private set; }
 
+    /// <summary>Gets the user that started the closing.</summary>
     public Guid? ClosingStartedBy { get; private set; }
 
+    /// <summary>Gets when the count was declared.</summary>
     public DateTimeOffset? DeclaredAt { get; private set; }
 
+    /// <summary>Gets the user that declared the count.</summary>
     public Guid? DeclaredBy { get; private set; }
 
+    /// <summary>Gets the cash the cashier counted.</summary>
     public decimal? CountedCash { get; private set; }
 
+    /// <summary>Gets the counted cash by denomination.</summary>
     public CashBreakdown? ClosingBreakdown { get; private set; }
 
+    /// <summary>Gets the float left in the drawer for the next session.</summary>
     public decimal? FloatLeft { get; private set; }
 
+    /// <summary>Gets what the cashier counted for each non-cash method.</summary>
     public IReadOnlyList<MethodCount> DeclaredMethodCounts { get; private set; } = [];
 
+    /// <summary>Gets the user that closed the session.</summary>
     public Guid? ClosedBy { get; private set; }
 
+    /// <summary>Gets when the session was closed.</summary>
     public DateTimeOffset? ClosedAt { get; private set; }
 
+    /// <summary>Gets the expected cash recorded at closing.</summary>
     public decimal? ExpectedCash { get; private set; }
 
+    /// <summary>Gets the closing difference (counted minus expected).</summary>
     public decimal? CashDifference { get; private set; }
 
+    /// <summary>Gets the note that explains the closing difference.</summary>
     public string? ClosingNote { get; private set; }
 
+    /// <summary>Gets the user that approved a difference beyond the tolerance.</summary>
     public Guid? ApprovedBy { get; private set; }
 
+    /// <summary>Gets whether a count was declared.</summary>
     public bool IsDeclared => CountedCash is not null;
 
-    /// <summary>Open (or closing) sessions accept ledger effects of their own; only OPEN ones accept sales and movements.</summary>
+    /// <summary>Gets whether the session is OPEN: open (or closing) sessions accept ledger effects of their own, but only OPEN ones accept sales and movements.</summary>
     public bool IsOpen => Status == SessionStatus.Open;
 
+    /// <summary>Opens a session.</summary>
+    /// <param name="id">The requested id, or <c>null</c> to generate one.</param>
+    /// <param name="registerId">The register.</param>
+    /// <param name="branchId">The branch of the register.</param>
+    /// <param name="number">The sequential number of the session in the register.</param>
+    /// <param name="openedBy">The user that opens the session.</param>
+    /// <param name="now">The current instant.</param>
+    /// <param name="openingFloat">The float counted by the cashier.</param>
+    /// <param name="breakdown">The float by denomination, or <c>null</c>.</param>
+    /// <param name="suggestedFloat">The suggested float, or <c>null</c>.</param>
+    /// <param name="note">The note that explains a float that differs from the suggested one.</param>
+    /// <param name="settings">The settings of the register, snapshotted by the session.</param>
+    /// <returns>The session, or a validation error.</returns>
     public static Result<CashSession> Open(
         Guid? id,
         Guid registerId,
@@ -130,7 +128,7 @@ public sealed class CashSession : AggregateRoot<Guid>
     {
         if (openingFloat < 0 || decimal.Round(openingFloat, 4) != openingFloat)
         {
-            return Error.Validation("opening_float", "must not be negative", "invalid_amount");
+            return CashSessionErrors.InvalidOpeningFloat();
         }
 
         if (breakdown is not null)
@@ -145,16 +143,14 @@ public sealed class CashSession : AggregateRoot<Guid>
         var trimmedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (trimmedNote is { Length: > 500 })
         {
-            return Error.Validation("note", "must not exceed 500 characters", "too_long");
+            return CashSessionErrors.NoteTooLong();
         }
 
         if (suggestedFloat is { } suggested
             && Math.Abs(openingFloat - suggested) > settings.OpeningDifferenceThreshold
             && trimmedNote is null)
         {
-            return Error.From(
-                ErrorCodes.OpeningNoteRequired,
-                detail: $"The float {openingFloat:0.####} differs from the suggested {suggested:0.####}: explain it in the note");
+            return CashSessionErrors.OpeningNoteRequired(openingFloat, suggested);
         }
 
         return new CashSession
@@ -177,11 +173,14 @@ public sealed class CashSession : AggregateRoot<Guid>
     }
 
     /// <summary>OPEN to CLOSING: from now on <c>ICashSessionGateway</c> rejects new sales.</summary>
+    /// <param name="by">The user that starts the closing.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or SESSION_NOT_OPEN.</returns>
     public Result StartClosing(Guid by, DateTimeOffset now)
     {
         if (Status != SessionStatus.Open)
         {
-            return Error.From(ErrorCodes.SessionNotOpen, detail: $"The session is {Status.ToString().ToUpperInvariant()}");
+            return CashSessionErrors.NotOpen(Status);
         }
 
         Status = SessionStatus.Closing;
@@ -191,11 +190,12 @@ public sealed class CashSession : AggregateRoot<Guid>
     }
 
     /// <summary>CLOSING back to OPEN; the declaration is discarded.</summary>
+    /// <returns>Success, or SESSION_NOT_CLOSING.</returns>
     public Result CancelClosing()
     {
         if (Status != SessionStatus.Closing)
         {
-            return Error.From(ErrorCodes.SessionNotClosing, detail: $"The session is {Status.ToString().ToUpperInvariant()}");
+            return CashSessionErrors.NotClosing(Status);
         }
 
         Status = SessionStatus.Open;
@@ -206,6 +206,14 @@ public sealed class CashSession : AggregateRoot<Guid>
     }
 
     /// <summary>Records the count (it can be redone while CLOSING) and returns the difference against <paramref name="expectedCash"/>.</summary>
+    /// <param name="by">The user that declares the count.</param>
+    /// <param name="now">The current instant.</param>
+    /// <param name="countedCash">The cash counted.</param>
+    /// <param name="breakdown">The counted cash by denomination, or <c>null</c>.</param>
+    /// <param name="methodCounts">What was counted for each non-cash method.</param>
+    /// <param name="floatLeft">The float left in the drawer.</param>
+    /// <param name="expectedCash">The expected cash, computed from the ledger by the caller.</param>
+    /// <returns>The difference, or a validation error.</returns>
     public Result<CashDifference> Declare(
         Guid by,
         DateTimeOffset now,
@@ -217,12 +225,12 @@ public sealed class CashSession : AggregateRoot<Guid>
     {
         if (Status != SessionStatus.Closing)
         {
-            return Error.From(ErrorCodes.SessionNotClosing, detail: $"The session is {Status.ToString().ToUpperInvariant()}: start the closing first");
+            return CashSessionErrors.NotClosingStartFirst(Status);
         }
 
         if (countedCash < 0 || decimal.Round(countedCash, 4) != countedCash)
         {
-            return Error.Validation("counted_cash", "must not be negative", "invalid_amount");
+            return CashSessionErrors.InvalidCountedCash();
         }
 
         if (breakdown is not null)
@@ -236,17 +244,17 @@ public sealed class CashSession : AggregateRoot<Guid>
 
         if (floatLeft < 0 || floatLeft > countedCash)
         {
-            return Error.Validation("float_left", "must be between zero and the counted cash", "invalid_amount");
+            return CashSessionErrors.InvalidFloatLeft();
         }
 
-        if (methodCounts.Any(m => m.Amount < 0))
+        if (methodCounts.Any(count => count.Amount < 0))
         {
-            return Error.Validation("method_counts", "amounts must not be negative", "invalid_amount");
+            return CashSessionErrors.NegativeMethodCount();
         }
 
-        if (methodCounts.GroupBy(m => m.MethodId).Any(g => g.Count() > 1))
+        if (methodCounts.GroupBy(count => count.MethodId).Any(group => group.Count() > 1))
         {
-            return Error.Validation("method_counts", "a method can only appear once", "duplicate");
+            return CashSessionErrors.DuplicateMethodCount();
         }
 
         CountedCash = countedCash;
@@ -262,16 +270,18 @@ public sealed class CashSession : AggregateRoot<Guid>
     /// The difference the session would close with, from the declared count and the current expected cash; fails with NOT_DECLARED when
     /// nothing was declared and SESSION_NOT_CLOSING outside CLOSING.
     /// </summary>
+    /// <param name="expectedCash">The expected cash, computed from the ledger by the caller.</param>
+    /// <returns>The difference, or NOT_DECLARED / SESSION_NOT_CLOSING.</returns>
     public Result<CashDifference> CurrentDifference(decimal expectedCash)
     {
         if (Status != SessionStatus.Closing)
         {
-            return Error.From(ErrorCodes.SessionNotClosing, detail: $"The session is {Status.ToString().ToUpperInvariant()}");
+            return CashSessionErrors.NotClosing(Status);
         }
 
         if (CountedCash is not { } counted)
         {
-            return Error.From(ErrorCodes.NotDeclared, detail: "Declare the count before closing");
+            return CashSessionErrors.NotDeclared();
         }
 
         return new CashDifference(expectedCash, counted, CashDifferencePolicy.Difference(counted, expectedCash), ClosingTolerance);
@@ -281,6 +291,12 @@ public sealed class CashSession : AggregateRoot<Guid>
     /// CLOSING to CLOSED. Beyond the tolerance an approver (DIFFERENCE_APPROVAL_REQUIRED) and a note (REASON_REQUIRED) are needed.
     /// A closed session is immutable.
     /// </summary>
+    /// <param name="by">The user that closes the session.</param>
+    /// <param name="now">The current instant.</param>
+    /// <param name="expectedCash">The expected cash, computed from the ledger by the caller.</param>
+    /// <param name="note">The note that explains the difference.</param>
+    /// <param name="approvedBy">The user that approves a difference beyond the tolerance, or <c>null</c>.</param>
+    /// <returns>The difference, or the error that prevents the closing.</returns>
     public Result<CashDifference> Close(Guid by, DateTimeOffset now, decimal expectedCash, string? note, Guid? approvedBy)
     {
         var difference = CurrentDifference(expectedCash);
@@ -292,19 +308,19 @@ public sealed class CashSession : AggregateRoot<Guid>
         var trimmedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (trimmedNote is { Length: > 500 })
         {
-            return Error.Validation("note", "must not exceed 500 characters", "too_long");
+            return CashSessionErrors.NoteTooLong();
         }
 
         if (difference.Value.OutOfTolerance)
         {
             if (approvedBy is null)
             {
-                return Error.From(ErrorCodes.DifferenceApprovalRequired, detail: $"The difference of {difference.Value.Difference:0.####} is beyond the tolerance of {ClosingTolerance:0.####}");
+                return CashSessionErrors.DifferenceApprovalRequired(difference.Value.Difference, ClosingTolerance);
             }
 
             if (trimmedNote is null)
             {
-                return Error.From(ErrorCodes.ReasonRequired, detail: "The difference is beyond the tolerance: explain it in the note");
+                return CashSessionErrors.DifferenceNoteRequired();
             }
         }
 
@@ -319,10 +335,11 @@ public sealed class CashSession : AggregateRoot<Guid>
     }
 
     /// <summary>Open sessions only: the guard of the operations that need an OPEN session (movements).</summary>
+    /// <returns>Success, or SESSION_NOT_OPEN.</returns>
     public Result EnsureOpen() =>
         Status == SessionStatus.Open
             ? Result.Success()
-            : Error.From(ErrorCodes.SessionNotOpen, detail: $"The session is {Status.ToString().ToUpperInvariant()}");
+            : CashSessionErrors.NotOpen(Status);
 
     private void ClearDeclaration()
     {

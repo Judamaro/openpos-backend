@@ -34,7 +34,7 @@ public sealed record UpdateSaleLineCommand(Guid SaleId, Guid LineId, int Expecte
 public sealed record RemoveSaleLineCommand(Guid SaleId, Guid LineId, int ExpectedVersion) : ICommand<SaleDto>;
 
 /// <summary>Validates the add sale line command.</summary>
-public sealed class AddSaleLineCommandValidator : AbstractValidator<AddSaleLineCommand>
+internal sealed class AddSaleLineCommandValidator : AbstractValidator<AddSaleLineCommand>
 {
     /// <summary>Add sale line command validator.</summary>
     /// <returns>The result.</returns>
@@ -48,7 +48,7 @@ public sealed class AddSaleLineCommandValidator : AbstractValidator<AddSaleLineC
 }
 
 /// <summary>Validates the update sale line command.</summary>
-public sealed class UpdateSaleLineCommandValidator : AbstractValidator<UpdateSaleLineCommand>
+internal sealed class UpdateSaleLineCommandValidator : AbstractValidator<UpdateSaleLineCommand>
 {
     /// <summary>Update sale line command validator.</summary>
     /// <returns>The result.</returns>

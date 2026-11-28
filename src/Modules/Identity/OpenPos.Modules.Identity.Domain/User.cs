@@ -1,62 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.RegularExpressions;
-using OpenPos.Modules.Identity.Domain.Security;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Identity.Domain;
-
-/// <summary>Assignment of a role to a user, optionally restricted to one branch (null = all branches). Spec CFG-02 RN-1.</summary>
-public sealed class UserRole
-{
-    private UserRole()
-    {
-    }
-
-    public Guid Id { get; private set; }
-
-    public Guid UserId { get; private set; }
-
-    public Guid RoleId { get; private set; }
-
-    public Guid? BranchId { get; private set; }
-
-    internal static UserRole Create(Guid userId, Guid roleId, Guid? branchId) =>
-        new() { Id = Guid.CreateVersion7(), UserId = userId, RoleId = roleId, BranchId = branchId };
-
-    public bool Is(Guid roleId, Guid? branchId) => RoleId == roleId && BranchId == branchId;
-}
-
-/// <summary>A role assignment as requested by a client: the pair that identifies it.</summary>
-public readonly record struct RoleAssignment(Guid RoleId, Guid? BranchId);
 
 /// <summary>A person (or service account) that can authenticate. Behaviour of CFG-02, CFG-03 and SEG-03 lives here.</summary>
 public sealed partial class User : AggregateRoot<Guid>
 {
     private readonly List<UserRole> _roles = [];
 
+    /// <summary>Required by Entity Framework Core.</summary>
     private User()
     {
     }
 
+    /// <summary>Gets the unique, normalized username.</summary>
     public string Username { get; private set; } = string.Empty;
 
+    /// <summary>Gets the full display name.</summary>
     public string FullName { get; private set; } = string.Empty;
 
+    /// <summary>Gets the normalized email address, or null.</summary>
     public string? Email { get; private set; }
 
+    /// <summary>Gets the avatar URL, or null.</summary>
     public string? AvatarUrl { get; private set; }
 
+    /// <summary>Gets the Argon2 hash of the password.</summary>
     public string PasswordHash { get; private set; } = string.Empty;
 
+    /// <summary>Gets the hash of the PIN, or null when the user has none.</summary>
     public string? PinHash { get; private set; }
 
+    /// <summary>Gets the lifecycle state of the account.</summary>
     public UserStatus Status { get; private set; } = UserStatus.Active;
 
     /// <summary>Failed password attempts since the last success or reset (informational; the lockout counts rows of the attempts table).</summary>
     public int FailedAttempts { get; private set; }
 
+    /// <summary>Gets the instant until which the account is locked, or null.</summary>
     public DateTimeOffset? LockedUntil { get; private set; }
 
     /// <summary>How many times in a row the account was locked; drives the doubling lock duration.</summary>
@@ -65,8 +45,10 @@ public sealed partial class User : AggregateRoot<Guid>
     /// <summary>Failures recorded before this instant do not count towards the next lockout (set on success, unlock and password reset).</summary>
     public DateTimeOffset? FailureBaselineAt { get; private set; }
 
+    /// <summary>Gets the instant of the last successful login, or null.</summary>
     public DateTimeOffset? LastLoginAt { get; private set; }
 
+    /// <summary>Gets a value indicating whether the user must change the password at the next login.</summary>
     public bool MustChangePassword { get; private set; }
 
     /// <summary>Incremented on every change of roles, permissions or assignments; older access tokens are rejected as TOKEN_STALE.</summary>
@@ -75,22 +57,39 @@ public sealed partial class User : AggregateRoot<Guid>
     /// <summary>Service accounts own API keys and can never log in with a password or PIN.</summary>
     public bool IsServiceAccount { get; private set; }
 
+    /// <summary>Gets the role assignments of the user.</summary>
     public IReadOnlyCollection<UserRole> Roles => _roles;
 
+    /// <summary>Gets a value indicating whether the account is disabled.</summary>
     public bool IsDisabled => Status == UserStatus.Disabled;
 
+    /// <summary>Gets a value indicating whether the account is not disabled.</summary>
     public bool IsActive => Status != UserStatus.Disabled;
 
+    /// <summary>Checks whether the account is locked at a given instant.</summary>
+    /// <param name="now">The instant to check.</param>
+    /// <returns>True while <see cref="LockedUntil"/> is later than <paramref name="now"/>.</returns>
     public bool IsLockedAt(DateTimeOffset now) => LockedUntil is { } until && until > now;
 
+    /// <summary>Normalizes a username (trimmed, lowercase) and validates its shape.</summary>
+    /// <param name="username">The raw username.</param>
+    /// <returns>The normalized username, or a validation error on <c>username</c>.</returns>
     public static Result<string> NormalizeUsername(string? username)
     {
         var normalized = username?.Trim().ToLowerInvariant() ?? string.Empty;
         return UsernameRegex().IsMatch(normalized)
             ? normalized
-            : Error.Validation("username", "must be 3 to 64 characters: lowercase letters, digits, dot, dash or underscore", "invalid_username");
+            : UserErrors.InvalidUsername();
     }
 
+    /// <summary>Creates a user after validating the username, full name and email.</summary>
+    /// <param name="username">The raw username.</param>
+    /// <param name="fullName">The full display name.</param>
+    /// <param name="email">The email address, or null.</param>
+    /// <param name="passwordHash">The hash of the initial password.</param>
+    /// <param name="isServiceAccount">Whether the user is a service account.</param>
+    /// <param name="mustChangePassword">Whether the user must change the password at the first login.</param>
+    /// <returns>The new user, or a validation error.</returns>
     public static Result<User> Create(string username, string fullName, string? email, string passwordHash, bool isServiceAccount, bool mustChangePassword)
     {
         var name = NormalizeUsername(username);
@@ -124,6 +123,10 @@ public sealed partial class User : AggregateRoot<Guid>
     }
 
     /// <summary>Applies a profile change and returns the names of the fields that changed.</summary>
+    /// <param name="fullName">The new full name, or null to keep it.</param>
+    /// <param name="email">The new email, or null to keep it (an empty value clears it).</param>
+    /// <param name="avatarUrl">The new avatar URL, or null to keep it (an empty value clears it).</param>
+    /// <returns>The names of the changed fields, or a validation error.</returns>
     public Result<IReadOnlyList<string>> ChangeProfile(string? fullName, string? email, string? avatarUrl)
     {
         var errors = new List<FieldError>();
@@ -173,12 +176,14 @@ public sealed partial class User : AggregateRoot<Guid>
         return changed;
     }
 
+    /// <summary>Disables the account and invalidates its access tokens.</summary>
     public void Disable()
     {
         Status = UserStatus.Disabled;
         PermVersion++;
     }
 
+    /// <summary>Re-enables the account and clears the lockout.</summary>
     public void Enable()
     {
         Status = UserStatus.Active;
@@ -188,6 +193,9 @@ public sealed partial class User : AggregateRoot<Guid>
     }
 
     /// <summary>Replaces the password. <paramref name="mustChange"/> is true after an administrator reset (SEG-03 RN-5).</summary>
+    /// <param name="passwordHash">The hash of the new password.</param>
+    /// <param name="mustChange">Whether the user must change it at the next login.</param>
+    /// <param name="now">The current instant; earlier failures stop counting.</param>
     public void SetPassword(string passwordHash, bool mustChange, DateTimeOffset now)
     {
         PasswordHash = passwordHash;
@@ -196,13 +204,18 @@ public sealed partial class User : AggregateRoot<Guid>
     }
 
     /// <summary>Stores a better hash of the same password (Argon2 parameters changed). No other effect.</summary>
+    /// <param name="passwordHash">The new hash.</param>
     public void Rehash(string passwordHash) => PasswordHash = passwordHash;
 
+    /// <summary>Sets the PIN.</summary>
+    /// <param name="pinHash">The hash of the PIN.</param>
     public void SetPin(string pinHash) => PinHash = pinHash;
 
+    /// <summary>Removes the PIN.</summary>
     public void ClearPin() => PinHash = null;
 
     /// <summary>Administrator unlock (SEG-03 RN-3).</summary>
+    /// <param name="now">The current instant; earlier failures stop counting.</param>
     public void Unlock(DateTimeOffset now)
     {
         if (Status == UserStatus.Locked)
@@ -213,6 +226,8 @@ public sealed partial class User : AggregateRoot<Guid>
         ClearFailures(now);
     }
 
+    /// <summary>Records a successful login and clears the failure counters.</summary>
+    /// <param name="now">The instant of the login.</param>
     public void RecordSuccessfulLogin(DateTimeOffset now)
     {
         LastLoginAt = now;
@@ -227,6 +242,11 @@ public sealed partial class User : AggregateRoot<Guid>
     /// Registers a failed password attempt. <paramref name="failuresInWindow"/> counts the failures (this one included) since the
     /// baseline within the lockout window. Returns the instant until which the account is now locked, or null when it is not.
     /// </summary>
+    /// <param name="failuresInWindow">The failures in the window, this one included.</param>
+    /// <param name="threshold">The number of failures that locks the account.</param>
+    /// <param name="baseLockDuration">The duration of the first lock.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>The instant until which the account is locked, or null.</returns>
     public DateTimeOffset? RegisterFailedAttempt(int failuresInWindow, int threshold, TimeSpan baseLockDuration, DateTimeOffset now)
     {
         FailedAttempts = failuresInWindow;
@@ -243,15 +263,23 @@ public sealed partial class User : AggregateRoot<Guid>
 
     // --- role assignments ---------------------------------------------------------------------------------------------
 
-    public bool HasRole(Guid roleId) => _roles.Any(r => r.RoleId == roleId);
+    /// <summary>Checks whether the user holds a role in any branch.</summary>
+    /// <param name="roleId">The role identifier.</param>
+    /// <returns>True when assigned.</returns>
+    public bool HasRole(Guid roleId) => _roles.Any(role => role.RoleId == roleId);
 
     /// <summary>True when the user may act in the branch: some assignment is global or for that branch.</summary>
-    public bool HasAssignmentFor(Guid branchId) => _roles.Any(r => r.BranchId is null || r.BranchId == branchId);
+    /// <param name="branchId">The branch identifier.</param>
+    /// <returns>True when an assignment covers the branch.</returns>
+    public bool HasAssignmentFor(Guid branchId) => _roles.Any(role => role.BranchId is null || role.BranchId == branchId);
 
     /// <summary>Adds an assignment; bumps <see cref="PermVersion"/>. Returns false when it already existed.</summary>
+    /// <param name="roleId">The role identifier.</param>
+    /// <param name="branchId">The branch identifier, or null for all branches.</param>
+    /// <returns>True when the assignment was added.</returns>
     public bool Assign(Guid roleId, Guid? branchId)
     {
-        if (_roles.Any(r => r.Is(roleId, branchId)))
+        if (_roles.Any(role => role.Is(roleId, branchId)))
         {
             return false;
         }
@@ -262,11 +290,13 @@ public sealed partial class User : AggregateRoot<Guid>
     }
 
     /// <summary>Replaces the whole set of assignments and reports what was added and removed. Bumps <see cref="PermVersion"/> on change.</summary>
+    /// <param name="assignments">The wanted assignments.</param>
+    /// <returns>The assignments that were added and those that were removed.</returns>
     public (IReadOnlyList<RoleAssignment> Added, IReadOnlyList<RoleAssignment> Removed) ReplaceRoles(IEnumerable<RoleAssignment> assignments)
     {
         var wanted = assignments.Distinct().ToList();
-        var removed = _roles.Where(r => !wanted.Contains(new RoleAssignment(r.RoleId, r.BranchId))).ToList();
-        var added = wanted.Where(w => !_roles.Any(r => r.Is(w.RoleId, w.BranchId))).ToList();
+        var removed = _roles.Where(role => !wanted.Contains(new RoleAssignment(role.RoleId, role.BranchId))).ToList();
+        var added = wanted.Where(wantedAssignment => !_roles.Any(role => role.Is(wantedAssignment.RoleId, wantedAssignment.BranchId))).ToList();
 
         foreach (var role in removed)
         {
@@ -283,9 +313,10 @@ public sealed partial class User : AggregateRoot<Guid>
             PermVersion++;
         }
 
-        return (added, removed.Select(r => new RoleAssignment(r.RoleId, r.BranchId)).ToList());
+        return (added, removed.Select(role => new RoleAssignment(role.RoleId, role.BranchId)).ToList());
     }
 
+    /// <summary>Increments <see cref="PermVersion"/> so access tokens issued earlier become stale.</summary>
     public void BumpPermVersion() => PermVersion++;
 
     private void ClearFailures(DateTimeOffset now)

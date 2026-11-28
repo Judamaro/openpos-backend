@@ -1,13 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Inventory.Contracts;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -62,7 +53,7 @@ public abstract class InventoryTestBase(OpenPosFixture fixture) : CatalogTestBas
     protected async Task ReceiveAsync(HttpClient client, Guid branchId, Guid variantId, string quantity, string? unitCost = "1000.0000")
     {
         var response = await AdjustAsync(client, branchId, "CORRECTION", [Line(variantId, quantity, unitCost)]);
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
     /// <summary>Initial stock through the CSV import (the INITIAL movement).</summary>
@@ -93,7 +84,7 @@ public abstract class InventoryTestBase(OpenPosFixture fixture) : CatalogTestBas
     protected Task<T> WithLedgerAsync<T>(Func<IInventoryLedger, Task<T>> action) => WithScopeAsync(sp => action(sp.GetRequiredService<IInventoryLedger>()));
 
     protected Task<OpenPos.SharedKernel.Results.Result<IReadOnlyList<SaleStockLine>>> SellAsync(Guid branchId, Guid saleId, bool offline, params (Guid VariantId, decimal Quantity)[] lines) =>
-        WithLedgerAsync(ledger => ledger.RecordSaleAsync(new SaleStockRequest(branchId, saleId, offline, [.. lines.Select(l => new SaleStockLineRequest(l.VariantId, l.Quantity))])));
+        WithLedgerAsync(ledger => ledger.RecordSaleAsync(new SaleStockRequest(branchId, saleId, offline, [.. lines.Select(line => new SaleStockLineRequest(line.VariantId, line.Quantity))])));
 
     protected static async Task<(string Code, JsonNode Body)> ProblemAsync(HttpResponseMessage response)
     {

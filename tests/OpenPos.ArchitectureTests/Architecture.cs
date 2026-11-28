@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Reflection;
-using System.Text.RegularExpressions;
 
 namespace OpenPos.ArchitectureTests;
 
@@ -33,7 +31,7 @@ public static partial class Architecture
 
     public static IReadOnlyList<ModuleAssembly> Modules { get; } = LoadModules();
 
-    public static IEnumerable<string> ModuleNames => Modules.Select(m => m.Module).Distinct().Order();
+    public static IEnumerable<string> ModuleNames => Modules.Select(moduleAssembly => moduleAssembly.Module).Distinct().Order();
 
     public static IReadOnlyList<Assembly> BuildingBlocks { get; } =
         new[] { SharedKernel, Abstractions, InfrastructureBlock, WebBlock }.Select(Load).ToList();
@@ -42,18 +40,18 @@ public static partial class Architecture
         new[] { "OpenPos.Api", "OpenPos.Worker", "pos" }.Select(Load).ToList();
 
     public static IReadOnlyList<Assembly> AllOpenPosAssemblies { get; } =
-        BuildingBlocks.Concat(Modules.Select(m => m.Assembly)).Concat(Hosts).ToList();
+        BuildingBlocks.Concat(Modules.Select(moduleAssembly => moduleAssembly.Assembly)).Concat(Hosts).ToList();
 
     public static IEnumerable<object[]> ModuleLayerData(Layer layer) =>
-        Modules.Where(m => m.Layer == layer).Select(m => new object[] { m.Module });
+        Modules.Where(moduleAssembly => moduleAssembly.Layer == layer).Select(moduleAssembly => new object[] { moduleAssembly.Module });
 
-    public static ModuleAssembly Get(string module, Layer layer) => Modules.Single(m => m.Module == module && m.Layer == layer);
+    public static ModuleAssembly Get(string module, Layer layer) => Modules.Single(moduleAssembly => moduleAssembly.Module == module && moduleAssembly.Layer == layer);
 
     public static IEnumerable<string> OpenPosReferences(Assembly assembly) =>
-        assembly.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("OpenPos", StringComparison.Ordinal) || n == "pos");
+        assembly.GetReferencedAssemblies().Select(assembly => assembly.Name!).Where(name => name.StartsWith("OpenPos", StringComparison.Ordinal) || name == "pos");
 
     public static IEnumerable<string> ReferencesWithPrefix(Assembly assembly, params string[] prefixes) =>
-        assembly.GetReferencedAssemblies().Select(a => a.Name!).Where(n => prefixes.Any(p => n.StartsWith(p, StringComparison.Ordinal)));
+        assembly.GetReferencedAssemblies().Select(assembly => assembly.Name!).Where(name => prefixes.Any(permission => name.StartsWith(permission, StringComparison.Ordinal)));
 
     public static IEnumerable<Type> SafeTypes(Assembly assembly)
     {
@@ -63,7 +61,7 @@ public static partial class Architecture
         }
         catch (ReflectionTypeLoadException ex)
         {
-            return ex.Types.Where(t => t is not null)!;
+            return ex.Types.Where(type => type is not null)!;
         }
     }
 

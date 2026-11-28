@@ -1,35 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Inventory.Domain;
-
-/// <summary>Whether a movement moved <c>on_hand</c> across the low-stock threshold (INV-03 RN-2).</summary>
-public enum ThresholdCrossing
-{
-    None,
-
-    /// <summary>on_hand went from above the threshold to at or below it.</summary>
-    BecameLow,
-
-    /// <summary>on_hand went from at or below the threshold back above it.</summary>
-    Replenished,
-}
-
-/// <summary>What the caller asks the ledger to apply. <paramref name="Threshold"/> is the effective threshold (null or 0: alerts disabled).</summary>
-public sealed record MovementInput(MovementType Type, decimal Quantity, decimal? UnitCost, bool AllowNegative, decimal? Threshold);
-
-/// <summary>What happened when a movement was applied.</summary>
-public sealed record AppliedMovement(
-    MovementType Type,
-    decimal Quantity,
-    decimal UnitCost,
-    decimal PreviousOnHand,
-    decimal BalanceAfter,
-    decimal AvgCostAfter,
-    ThresholdCrossing Crossing,
-    decimal NegativeShortfall);
 
 /// <summary>
 /// The stock of one variant in one branch (INV-01..03): the projection of its movements and the <b>only</b> way to change
@@ -38,80 +9,108 @@ public sealed record AppliedMovement(
 /// </summary>
 public sealed class StockLevel : IVersioned
 {
+    /// <summary>Required by Entity Framework Core.</summary>
     private StockLevel()
     {
     }
 
+    /// <summary>Gets the branch that holds the stock.</summary>
     public Guid BranchId { get; private set; }
 
+    /// <summary>Gets the variant the stock belongs to.</summary>
     public Guid VariantId { get; private set; }
 
+    /// <summary>Gets the quantity physically in the branch.</summary>
     public decimal OnHand { get; private set; }
 
+    /// <summary>Gets the quantity reserved and therefore not sellable.</summary>
     public decimal Reserved { get; private set; }
 
+    /// <summary>Gets the weighted average unit cost of the stock on hand.</summary>
     public decimal AvgCost { get; private set; }
 
-    /// <summary>Per-branch override of the variant's threshold. Null: use the variant's. 0: alerts disabled in this branch.</summary>
+    /// <summary>Gets the per-branch override of the variant's threshold. Null: use the variant's. 0: alerts disabled in this branch.</summary>
     public decimal? LowStockThreshold { get; private set; }
 
-    /// <summary>Incremented by the persistence layer on every update.</summary>
+    /// <summary>Gets the optimistic-concurrency version, incremented by the persistence layer on every update.</summary>
     public int Version { get; private set; }
 
+    /// <summary>Gets the instant of the last change.</summary>
     public DateTimeOffset UpdatedAt { get; private set; }
 
-    /// <summary>What can still be sold: on_hand minus what is reserved.</summary>
+    /// <summary>Gets what can still be sold: on_hand minus what is reserved.</summary>
     public decimal Available => OnHand - Reserved;
 
+    /// <summary>Creates an empty stock level.</summary>
+    /// <param name="branchId">Branch that holds the stock.</param>
+    /// <param name="variantId">Variant the stock belongs to.</param>
+    /// <param name="now">Current instant.</param>
+    /// <returns>A level with zero on hand and zero cost.</returns>
     public static StockLevel Empty(Guid branchId, Guid variantId, DateTimeOffset now) =>
         new() { BranchId = branchId, VariantId = variantId, UpdatedAt = now };
 
     /// <summary>The threshold in force: the branch override when set, else the variant's. Null or not positive means disabled.</summary>
+    /// <param name="branchOverride">The branch-level override, if any.</param>
+    /// <param name="variantThreshold">The threshold of the variant, if any.</param>
+    /// <returns>The positive threshold in force, or null when alerts are disabled.</returns>
     public static decimal? EffectiveThreshold(decimal? branchOverride, decimal? variantThreshold)
     {
         var value = branchOverride ?? variantThreshold;
         return value is > 0 ? value : null;
     }
 
-    /// <summary>True when on_hand is at or below the effective threshold (the stock list filter and the reorder list).</summary>
-    public bool IsLow(decimal? variantThreshold) => EffectiveThreshold(LowStockThreshold, variantThreshold) is { } t && OnHand <= t;
-
     /// <summary>Weighted average cost after an entry (INV-01 RN-4). With on_hand at or below zero the new average is the entry cost.</summary>
+    /// <param name="onHand">on_hand before the entry.</param>
+    /// <param name="avgCost">Average cost before the entry.</param>
+    /// <param name="quantity">Quantity entering.</param>
+    /// <param name="unitCost">Unit cost of the entry.</param>
+    /// <returns>The new average cost, rounded to four decimals.</returns>
     public static decimal WeightedAverage(decimal onHand, decimal avgCost, decimal quantity, decimal unitCost) =>
         onHand <= 0
             ? Round4(unitCost)
             : Round4(((onHand * avgCost) + (quantity * unitCost)) / (onHand + quantity));
 
+    /// <summary>Rounds a monetary value to four decimals, away from zero.</summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
     public static decimal Round4(decimal value) => decimal.Round(value, 4, MidpointRounding.AwayFromZero);
+
+    /// <summary>True when on_hand is at or below the effective threshold (the stock list filter and the reorder list).</summary>
+    /// <param name="variantThreshold">The threshold of the variant, if any.</param>
+    /// <returns>True when the level is low.</returns>
+    public bool IsLow(decimal? variantThreshold) =>
+        EffectiveThreshold(LowStockThreshold, variantThreshold) is { } threshold && OnHand <= threshold;
 
     /// <summary>
     /// Applies a movement. Fails with INVALID_QUANTITY (zero, more than 3 decimals, sign not allowed for the type), a validation
     /// error (entry without a valid cost) or INSUFFICIENT_STOCK (D-05: it would leave the available quantity below zero and negative
     /// stock is not allowed). A failed call changes nothing.
     /// </summary>
+    /// <param name="input">The movement to apply.</param>
+    /// <param name="now">Current instant.</param>
+    /// <returns>What was applied, or the reason it was rejected.</returns>
     public Result<AppliedMovement> Apply(MovementInput input, DateTimeOffset now)
     {
         var quantity = input.Quantity;
         if (quantity == 0 || decimal.Round(quantity, 3) != quantity)
         {
-            return Error.From(ErrorCodes.InvalidQuantity, detail: "the quantity must be non-zero with at most 3 decimals");
+            return StockLevelErrors.InvalidQuantity();
         }
 
         if (!MovementTypes.AllowsSign(input.Type, quantity))
         {
-            return Error.From(ErrorCodes.InvalidQuantity, detail: $"a {input.Type} movement cannot have the sign of {quantity}");
+            return StockLevelErrors.SignNotAllowed(input.Type, quantity);
         }
 
         var previous = OnHand;
         var after = previous + quantity;
         decimal unitCost;
         var avgAfter = AvgCost;
-
         if (quantity > 0)
         {
             if (input.UnitCost is null or < 0)
             {
-                return Error.Validation("unit_cost", "an entry needs a unit cost of zero or more");
+                return StockLevelErrors.UnitCostRequired();
             }
 
             unitCost = Round4(input.UnitCost.Value);
@@ -121,7 +120,7 @@ public sealed class StockLevel : IVersioned
         {
             if (!input.AllowNegative && Available + quantity < 0)
             {
-                return Error.From(ErrorCodes.InsufficientStock, detail: $"requested {-quantity}, available {Available}");
+                return StockLevelErrors.InsufficientStock(-quantity, Available);
             }
 
             unitCost = AvgCost;
@@ -143,17 +142,19 @@ public sealed class StockLevel : IVersioned
         OnHand = after;
         AvgCost = avgAfter;
         UpdatedAt = now;
-
         var shortfall = quantity < 0 && after < 0 ? Math.Min(-quantity, -after) : 0m;
         return new AppliedMovement(input.Type, quantity, unitCost, previous, after, avgAfter, crossing, shortfall);
     }
 
     /// <summary>Sets or clears the branch override (INV-03). A negative value is rejected.</summary>
+    /// <param name="threshold">The new override, or null to clear it; 0 disables alerts.</param>
+    /// <param name="now">Current instant.</param>
+    /// <returns>Success, or a validation error for a negative value or more than three decimals.</returns>
     public Result SetThresholdOverride(decimal? threshold, DateTimeOffset now)
     {
-        if (threshold is < 0 || (threshold is { } t && decimal.Round(t, 3) != t))
+        if (threshold is < 0 || (threshold is { } value && decimal.Round(value, 3) != value))
         {
-            return Error.Validation("low_stock_threshold", "must be zero or more with at most 3 decimals");
+            return StockLevelErrors.InvalidThreshold();
         }
 
         LowStockThreshold = threshold;

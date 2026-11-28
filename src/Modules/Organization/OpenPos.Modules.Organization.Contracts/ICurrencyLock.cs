@@ -8,5 +8,7 @@ public interface ICurrencyLock
     /// Sets <c>currency_locked_at</c> if it is still null. Sales calls this inside the transaction that completes a sale,
     /// so the lock and the first sale commit (or roll back) together. Idempotent.
     /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the lock is recorded.</returns>
     Task LockOnFirstSaleAsync(CancellationToken cancellationToken = default);
 }

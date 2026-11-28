@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Security.Cryptography;
-using System.Text;
-using Konscious.Security.Cryptography;
-using Microsoft.Extensions.Options;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure.Options;
 
 namespace OpenPos.Infrastructure.Security;
 
 /// <summary>Argon2id with PHC string encoding: <c>$argon2id$v=19$m=19456,t=2,p=1$salt$hash</c>.</summary>
+/// <param name="options">Argon2id cost parameters for new hashes.</param>
 internal sealed class PasswordHasher(IOptions<PasswordHashingOptions> options) : IPasswordHasher
 {
     private const int SaltSize = 16;
     private const int HashSize = 32;
 
+    /// <inheritdoc />
     public string Hash(string secret)
     {
         ArgumentNullException.ThrowIfNull(secret);
@@ -23,6 +19,7 @@ internal sealed class PasswordHasher(IOptions<PasswordHashingOptions> options) :
         return $"$argon2id$v=19$m={settings.MemoryKiB},t={settings.Iterations},p={settings.Parallelism}${Convert.ToBase64String(salt).TrimEnd('=')}${Convert.ToBase64String(hash).TrimEnd('=')}";
     }
 
+    /// <inheritdoc />
     public bool Verify(string secret, string encodedHash)
     {
         if (secret is null || !TryParse(encodedHash, out var parsed))
@@ -34,6 +31,7 @@ internal sealed class PasswordHasher(IOptions<PasswordHashingOptions> options) :
         return CryptographicOperations.FixedTimeEquals(actual, parsed.Hash);
     }
 
+    /// <inheritdoc />
     public bool NeedsRehash(string encodedHash)
     {
         if (!TryParse(encodedHash, out var parsed))
@@ -66,27 +64,27 @@ internal sealed class PasswordHasher(IOptions<PasswordHashingOptions> options) :
             return false;
         }
 
-        int m = 0, t = 0, p = 0;
+        int memory = 0, iterations = 0, parallelism = 0;
         foreach (var pair in parts[3].Split(','))
         {
-            var kv = pair.Split('=');
-            if (kv.Length != 2 || !int.TryParse(kv[1], out var value))
+            var keyValue = pair.Split('=');
+            if (keyValue.Length != 2 || !int.TryParse(keyValue[1], out var value))
             {
                 return false;
             }
 
-            switch (kv[0])
+            switch (keyValue[0])
             {
-                case "m": m = value; break;
-                case "t": t = value; break;
-                case "p": p = value; break;
+                case "m": memory = value; break;
+                case "t": iterations = value; break;
+                case "p": parallelism = value; break;
             }
         }
 
         try
         {
-            parsed = (m, t, p, FromBase64(parts[4]), FromBase64(parts[5]));
-            return m > 0 && t > 0 && p > 0 && parsed.Salt.Length > 0 && parsed.Hash.Length > 0;
+            parsed = (memory, iterations, parallelism, FromBase64(parts[4]), FromBase64(parts[5]));
+            return memory > 0 && iterations > 0 && parallelism > 0 && parsed.Salt.Length > 0 && parsed.Hash.Length > 0;
         }
         catch (FormatException)
         {

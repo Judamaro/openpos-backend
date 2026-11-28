@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Text.Json.Nodes;
-using System.Net.Http.Json;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -26,7 +22,7 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
 
     private async Task<HttpClient> CashierAsync() => (await CreateCashierClientAsync()).Client;
 
-    private static IEnumerable<string> Names(JsonNode response) => response["data"]!.AsArray().Select(p => p!["display_name"]!.GetValue<string>());
+    private static IEnumerable<string> Names(JsonNode response) => response["data"]!.AsArray().Select(node => node!["display_name"]!.GetValue<string>());
 
     [Fact]
     public async Task A_barcode_resolves_to_its_variant()
@@ -37,13 +33,13 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
 
         var response = await cashier.GetAsync($"/api/v1/pos/lookup?code={Gaseosa}");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var body = await ReadAsync(response);
-        body["matched_by"]!.GetValue<string>().ShouldBe("BARCODE");
-        body["variant"]!["id"]!.GetValue<Guid>().ShouldBe(product["variant"]!["id"]!.GetValue<Guid>());
-        body["variant"]!["sku"]!.GetValue<string>().ShouldBe("BEB-0042");
-        body["variant"]!["price"]!.GetValue<string>().ShouldBe("3500.0000");
-        body["embedded_quantity"].ShouldBeNull();
+        Assert.Equal("BARCODE", body["matched_by"]!.GetValue<string>());
+        Assert.Equal(product["variant"]!["id"]!.GetValue<Guid>(), body["variant"]!["id"]!.GetValue<Guid>());
+        Assert.Equal("BEB-0042", body["variant"]!["sku"]!.GetValue<string>());
+        Assert.Equal("3500.0000", body["variant"]!["price"]!.GetValue<string>());
+        Assert.Null(body["embedded_quantity"]);
     }
 
     [Fact]
@@ -55,7 +51,7 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
 
         var body = await ReadAsync(await cashier.GetAsync("/api/v1/pos/lookup?code=beb-0042"));
 
-        body["matched_by"]!.GetValue<string>().ShouldBe("SKU");
+        Assert.Equal("SKU", body["matched_by"]!.GetValue<string>());
     }
 
     [Fact]
@@ -67,15 +63,15 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
         var cashier = await CashierAsync();
 
         var weight = await ReadAsync(await cashier.GetAsync($"/api/v1/pos/lookup?code={WithCheckDigit("251234501250")}"));
-        weight["matched_by"]!.GetValue<string>().ShouldBe("SCALE");
-        weight["embedded_quantity"]!.GetValue<string>().ShouldBe("1.250");
-        weight["embedded_price"].ShouldBeNull();
-        weight["variant"]!["id"]!.GetValue<Guid>().ShouldBe(queso["variant"]!["id"]!.GetValue<Guid>());
+        Assert.Equal("SCALE", weight["matched_by"]!.GetValue<string>());
+        Assert.Equal("1.250", weight["embedded_quantity"]!.GetValue<string>());
+        Assert.Null(weight["embedded_price"]);
+        Assert.Equal(queso["variant"]!["id"]!.GetValue<Guid>(), weight["variant"]!["id"]!.GetValue<Guid>());
 
         var price = await ReadAsync(await cashier.GetAsync($"/api/v1/pos/lookup?code={WithCheckDigit("205432100850")}"));
-        price["matched_by"]!.GetValue<string>().ShouldBe("SCALE");
-        price["embedded_price"]!.GetValue<string>().ShouldBe("850.0000");
-        price["embedded_quantity"].ShouldBeNull();
+        Assert.Equal("SCALE", price["matched_by"]!.GetValue<string>());
+        Assert.Equal("850.0000", price["embedded_price"]!.GetValue<string>());
+        Assert.Null(price["embedded_quantity"]);
     }
 
     private async Task<JsonNode> CreateCreatedWithInternalCodeAsync(HttpClient admin, string name, string code, string sellBy)
@@ -84,7 +80,7 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
             "/api/v1/products",
             new { name, sell_by = sellBy, variant = new { price = "30000", barcodes = new[] { new { code, symbology = "INTERNAL" } } } },
             Json);
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
         return await ReadAsync(response);
     }
 
@@ -95,9 +91,9 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
         var cashier = await CashierAsync();
 
         var missing = await cashier.GetAsync("/api/v1/pos/lookup?code=000");
-        missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await CodeOf(missing)).ShouldBe("CODE_NOT_FOUND");
-        (await cashier.GetAsync("/api/v1/pos/lookup?code=")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("CODE_NOT_FOUND", (await CodeOf(missing)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await cashier.GetAsync("/api/v1/pos/lookup?code=")).StatusCode);
     }
 
     [Fact]
@@ -110,8 +106,8 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
 
         var response = await cashier.GetAsync($"/api/v1/pos/lookup?code={Gaseosa}");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(response)).ShouldBe("CODE_AMBIGUOUS");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("CODE_AMBIGUOUS", (await CodeOf(response)));
     }
 
     [Fact]
@@ -122,9 +118,9 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
         await CreateProductAsync(admin, "Té verde");
         var cashier = await CashierAsync();
 
-        (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=cafe"))).Pipe(Names).ShouldBe(["Café molido 500 g"]);
-        (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=CAFÉ"))).Pipe(Names).ShouldBe(["Café molido 500 g"]);
-        (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=te"))).Pipe(Names).ShouldBe(["Té verde"]);
+        Assert.Equal(new[] { "Café molido 500 g" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=cafe"))).Pipe(Names));
+        Assert.Equal(new[] { "Café molido 500 g" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=CAFÉ"))).Pipe(Names));
+        Assert.Equal(new[] { "Té verde" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=te"))).Pipe(Names));
     }
 
     [Fact]
@@ -132,17 +128,17 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
     {
         var admin = await CreateAdminClientAsync();
         var response = await admin.PostAsJsonAsync("/api/v1/products", new { name = "Café molido 500 g", brand = "Juan Valdez", variant = new { sku = "CAF-0007", price = "9000" } }, Json);
-        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         await CreateProductAsync(admin, "Azúcar blanca");
         var cashier = await CashierAsync();
 
         foreach (var query in new[] { "mol caf", "valdez", "juan", "caf-00", "molid", "olido", "500 g" })
         {
-            (await ReadAsync(await cashier.GetAsync($"/api/v1/pos/search?q={Uri.EscapeDataString(query)}"))).Pipe(Names).ShouldBe(["Café molido 500 g"], $"query '{query}'");
+            Assert.Equal(new[] { "Café molido 500 g" }, (await ReadAsync(await cashier.GetAsync($"/api/v1/pos/search?q={Uri.EscapeDataString(query)}"))).Pipe(Names));
         }
 
-        (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=zzz"))).Pipe(Names).ShouldBeEmpty();
-        (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=%25_%27"))).Pipe(Names).ShouldBeEmpty(); // LIKE wildcards and quotes are plain text
+        Assert.Empty((await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=zzz"))).Pipe(Names));
+        Assert.Empty((await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=%25_%27"))).Pipe(Names)); // LIKE wildcards and quotes are plain text
     }
 
     [Fact]
@@ -159,7 +155,7 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
 
         var names = Names(await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=leche"))).ToList();
 
-        names.ShouldBe(["Leche", "Leche deslactosada", "Leche entera"]);
+        Assert.Equal(new[] { "Leche", "Leche deslactosada", "Leche entera" }, names);
     }
 
     [Fact]
@@ -174,9 +170,9 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
         await admin.PostAsync($"/api/v1/products/{queso1["id"]!.GetValue<Guid>()}/archive", null);
         var cashier = await CashierAsync();
 
-        (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=queso"))).Pipe(Names).ShouldBe(["Queso costeño", "Queso de juguete"]);
-        (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=queso&limit=1")))["data"]!.AsArray().Count.ShouldBe(1);
-        (await ReadAsync(await cashier.GetAsync($"/api/v1/pos/search?q=queso&category_id={lacteos["id"]!.GetValue<Guid>()}"))).Pipe(Names).ShouldBe(["Queso costeño"]);
+        Assert.Equal(new[] { "Queso costeño", "Queso de juguete" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=queso"))).Pipe(Names));
+        Assert.Single((await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=queso&limit=1")))["data"]!.AsArray());
+        Assert.Equal(new[] { "Queso costeño" }, (await ReadAsync(await cashier.GetAsync($"/api/v1/pos/search?q=queso&category_id={lacteos["id"]!.GetValue<Guid>()}"))).Pipe(Names));
     }
 
     [Fact]
@@ -191,11 +187,11 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
 
         var item = (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=gaseosa")))["data"]![0]!;
 
-        item["sku"]!.GetValue<string>().ShouldBe("BEB-1");
-        item["price"]!.GetValue<string>().ShouldBe("3500.0000");
-        item["tax_profile_id"]!.GetValue<Guid>().ShouldBe(profile["id"]!.GetValue<Guid>()); // effective: inherited from the category
-        item["stock_available"].ShouldBeNull(); // no stock row yet: nothing is known about this variant
-        item.AsObject().ContainsKey("image_url").ShouldBeTrue();
+        Assert.Equal("BEB-1", item["sku"]!.GetValue<string>());
+        Assert.Equal("3500.0000", item["price"]!.GetValue<string>());
+        Assert.Equal(profile["id"]!.GetValue<Guid>(), item["tax_profile_id"]!.GetValue<Guid>()); // effective: inherited from the category
+        Assert.Null(item["stock_available"]); // no stock row yet: nothing is known about this variant
+        Assert.True(item.AsObject().ContainsKey("image_url"));
     }
 
     [Fact]
@@ -203,13 +199,13 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
     {
         var anonymous = NewClient();
         await CompleteSetupAsync();
-        (await anonymous.GetAsync("/api/v1/pos/search?q=a")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/pos/search?q=a")).StatusCode);
 
         var noPermission = CreateAuthenticatedClient("catalog.read");
-        (await noPermission.GetAsync("/api/v1/pos/search?q=a")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await noPermission.GetAsync("/api/v1/pos/lookup?code=a")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await noPermission.GetAsync("/api/v1/pos/catalog-snapshot")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await CreateAuthenticatedClient("pos.catalog.read").GetAsync("/api/v1/pos/search?q=a")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.Forbidden, (await noPermission.GetAsync("/api/v1/pos/search?q=a")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await noPermission.GetAsync("/api/v1/pos/lookup?code=a")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await noPermission.GetAsync("/api/v1/pos/catalog-snapshot")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await CreateAuthenticatedClient("pos.catalog.read").GetAsync("/api/v1/pos/search?q=a")).StatusCode);
     }
 
     [Fact]
@@ -222,12 +218,12 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
         var cashier = await CashierAsync();
 
         var first = await ReadAsync(await cashier.GetAsync("/api/v1/pos/catalog-snapshot"));
-        first["changed"]!.AsArray().Count.ShouldBe(3);
-        first["deleted"]!.AsArray().ShouldBeEmpty();
-        first["has_more"]!.GetValue<bool>().ShouldBeFalse();
+        Assert.Equal(3, first["changed"]!.AsArray().Count);
+        Assert.Empty(first["deleted"]!.AsArray());
+        Assert.False(first["has_more"]!.GetValue<bool>());
         var cursor = first["next_cursor"]!.GetValue<string>();
 
-        (await ReadAsync(await cashier.GetAsync($"/api/v1/pos/catalog-snapshot?since={cursor}")))["changed"]!.AsArray().ShouldBeEmpty();
+        Assert.Empty((await ReadAsync(await cashier.GetAsync($"/api/v1/pos/catalog-snapshot?since={cursor}")))["changed"]!.AsArray());
 
         // Alfa changes price, Beta is deleted, Gamma is archived (the POS must drop both).
         await PutAsync(admin, $"/api/v1/variants/{a["variant"]!["id"]!.GetValue<Guid>()}/price", new { price = "4000.0000" }, "\"1\"");
@@ -236,15 +232,15 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
 
         var second = await ReadAsync(await cashier.GetAsync($"/api/v1/pos/catalog-snapshot?since={cursor}"));
         var changed = second["changed"]!.AsArray();
-        changed.Count.ShouldBe(1);
-        changed[0]!["display_name"]!.GetValue<string>().ShouldBe("Alfa");
-        changed[0]!["price"]!.GetValue<string>().ShouldBe("4000.0000");
-        second["deleted"]!.AsArray().Select(id => id!.GetValue<Guid>()).Order().ShouldBe(new[] { b["variant"]!["id"]!.GetValue<Guid>(), c["variant"]!["id"]!.GetValue<Guid>() }.Order());
+        Assert.Single(changed);
+        Assert.Equal("Alfa", changed[0]!["display_name"]!.GetValue<string>());
+        Assert.Equal("4000.0000", changed[0]!["price"]!.GetValue<string>());
+        Assert.Equal(new[] { b["variant"]!["id"]!.GetValue<Guid>(), c["variant"]!["id"]!.GetValue<Guid>() }.Order(), second["deleted"]!.AsArray().Select(id => id!.GetValue<Guid>()).Order());
 
         // Product-level edits also move the cursor.
         var cursor2 = second["next_cursor"]!.GetValue<string>();
         await PatchAsync(admin, $"/api/v1/products/{a["id"]!.GetValue<Guid>()}", new { name = "Alfa 2" }, "\"1\"");
-        (await ReadAsync(await cashier.GetAsync($"/api/v1/pos/catalog-snapshot?since={cursor2}")))["changed"]![0]!["display_name"]!.GetValue<string>().ShouldBe("Alfa 2");
+        Assert.Equal("Alfa 2", (await ReadAsync(await cashier.GetAsync($"/api/v1/pos/catalog-snapshot?since={cursor2}")))["changed"]![0]!["display_name"]!.GetValue<string>());
     }
 
     [Fact]
@@ -264,13 +260,13 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
         do
         {
             var page = await ReadAsync(await cashier.GetAsync($"/api/v1/pos/catalog-snapshot?limit=2{(cursor is null ? string.Empty : "&since=" + cursor)}"));
-            seen.AddRange(page["changed"]!.AsArray().Select(p => p!["display_name"]!.GetValue<string>()));
+            seen.AddRange(page["changed"]!.AsArray().Select(node => node!["display_name"]!.GetValue<string>()));
             cursor = page["next_cursor"]!.GetValue<string>();
             more = page["has_more"]!.GetValue<bool>();
         }
         while (more && ++guard < 5);
 
-        seen.Order().ShouldBe(["P1", "P2", "P3"]);
+        Assert.Equal(new[] { "P1", "P2", "P3" }, seen.Order());
     }
 }
 

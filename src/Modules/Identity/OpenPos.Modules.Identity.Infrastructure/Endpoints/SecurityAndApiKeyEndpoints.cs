@@ -1,22 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Identity.Application.ApiKeys;
-using OpenPos.Modules.Identity.Application.Settings;
-using OpenPos.SharedKernel;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Identity.Infrastructure.Endpoints;
 
+/// <summary>Body of <c>PUT /settings/security</c>.</summary>
+/// <param name="MinLength">The minimum password length.</param>
+/// <param name="LockoutThreshold">The failed attempts that lock an account.</param>
+/// <param name="LockoutWindowMinutes">The window in which failures are counted.</param>
+/// <param name="LockoutDurationMinutes">The duration of the first lock.</param>
+/// <param name="Require2faForAdmins">Whether administrators must use a second factor.</param>
 public sealed record UpdateSecuritySettingsRequest(int MinLength, int LockoutThreshold, int LockoutWindowMinutes, int LockoutDurationMinutes, bool Require2faForAdmins);
 
+/// <summary>Body of <c>POST /api-keys</c>.</summary>
+/// <param name="Name">The display name of the key.</param>
+/// <param name="UserId">The service account that owns the key.</param>
+/// <param name="Scopes">The permission codes the key is restricted to, or null.</param>
+/// <param name="ExpiresAt">The expiry, or null.</param>
 public sealed record CreateApiKeyRequest(string Name, Guid UserId, IReadOnlyList<string>? Scopes, DateTimeOffset? ExpiresAt);
 
+/// <summary>Body of <c>PATCH /api-keys/{id}</c>.</summary>
+/// <param name="Name">The new name, or null to keep it.</param>
+/// <param name="Scopes">The new scopes, or null to keep them.</param>
+/// <param name="ExpiresAt">The new expiry, or null to keep it.</param>
+/// <param name="ClearExpiry">Whether to remove the expiry.</param>
 public sealed record UpdateApiKeyRequest(string? Name, IReadOnlyList<string>? Scopes, DateTimeOffset? ExpiresAt, bool? ClearExpiry);
 
+/// <summary>Endpoints of the security policy and of API keys.</summary>
 internal static class SecurityAndApiKeyEndpoints
 {
+    /// <summary>Maps the security policy and API key endpoints.</summary>
+    /// <param name="endpoints">The route builder of the API.</param>
     public static void MapSecurityAndApiKeyEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var settings = endpoints.MapGroup("/settings/security").WithTags("Settings");

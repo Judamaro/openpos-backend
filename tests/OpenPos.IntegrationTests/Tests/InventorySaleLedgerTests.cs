@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Inventory.Contracts;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -26,19 +20,19 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         var result = await SellAsync(branch, saleId, offline: false, (item.Id, 2m));
 
-        result.IsSuccess.ShouldBeTrue();
+        Assert.True(result.IsSuccess);
         var line = result.Value.Single();
-        line.VariantId.ShouldBe(item.Id);
-        line.Quantity.ShouldBe(2m);
-        line.UnitCost.ShouldBe(150m);
-        line.StockTracked.ShouldBeTrue();
-        (await OnHandAsync(branch, item.Id)).ShouldBe(18m);
-        (await ScalarAsync<decimal>("SELECT quantity FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))).ShouldBe(-2m);
-        (await ScalarAsync<Guid>("SELECT source_id FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))).ShouldBe(saleId);
-        (await ScalarAsync<string>("SELECT source_type FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))).ShouldBe("SALE");
-        (await ScalarAsync<decimal>("SELECT unit_cost FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))).ShouldBe(150m);
-        (await ScalarAsync<decimal>("SELECT balance_after FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))).ShouldBe(18m);
-        (await OutboxCountAsync("stock.movement_recorded")).ShouldBe(3); // two receipts and the sale
+        Assert.Equal(item.Id, line.VariantId);
+        Assert.Equal(2m, line.Quantity);
+        Assert.Equal(150m, line.UnitCost);
+        Assert.True(line.StockTracked);
+        Assert.Equal(18m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(-2m, (await ScalarAsync<decimal>("SELECT quantity FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))));
+        Assert.Equal(saleId, (await ScalarAsync<Guid>("SELECT source_id FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))));
+        Assert.Equal("SALE", (await ScalarAsync<string>("SELECT source_type FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))));
+        Assert.Equal(150m, (await ScalarAsync<decimal>("SELECT unit_cost FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))));
+        Assert.Equal(18m, (await ScalarAsync<decimal>("SELECT balance_after FROM inventory.stock_movements WHERE type = 'SALE' AND variant_id = @v", ("v", item.Id))));
+        Assert.Equal(3, (await OutboxCountAsync("stock.movement_recorded"))); // two receipts and the sale
     }
 
     [Fact]
@@ -50,10 +44,10 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         var result = await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 2m), (item.Id, 3m));
 
-        result.Value.Count.ShouldBe(2);
-        result.Value.ShouldAllBe(l => l.UnitCost == 80m);
-        (await MovementCountAsync(item.Id, "SALE")).ShouldBe(1);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(5m);
+        Assert.Equal(2, result.Value.Count);
+        Assert.True(result.Value.All(line => line.UnitCost == 80m));
+        Assert.Equal(1, (await MovementCountAsync(item.Id, "SALE")));
+        Assert.Equal(5m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -69,18 +63,18 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         var result = await SellAsync(branch, Guid.NewGuid(), false, (a.Id, 3m), (b.Id, 1m), (enough.Id, 2m));
 
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("INSUFFICIENT_STOCK");
+        Assert.True(result.IsFailure);
+        Assert.Equal("INSUFFICIENT_STOCK", result.Error.Code);
         var items = ((IEnumerable<InsufficientStockItem>)result.Error.Extensions!["variants"]!).ToList();
-        items.Select(i => i.Sku).Order().ShouldBe(["SAL-A", "SAL-B"]);
-        items.Single(i => i.Sku == "SAL-A").Available.ShouldBe(1m);
-        items.Single(i => i.Sku == "SAL-A").Requested.ShouldBe(3m);
-        items.Single(i => i.Sku == "SAL-B").Available.ShouldBe(0m);
-        (await OnHandAsync(branch, enough.Id)).ShouldBe(10m);
-        (await OnHandAsync(branch, a.Id)).ShouldBe(1m);
-        (await MovementCountAsync(a.Id, "SALE")).ShouldBe(0);
-        (await MovementCountAsync(enough.Id, "SALE")).ShouldBe(0);
-        (await OutboxCountAsync("stock.movement_recorded")).ShouldBe(movementEvents);
+        Assert.Equal(new[] { "SAL-A", "SAL-B" }, items.Select(item => item.Sku).Order());
+        Assert.Equal(1m, items.Single(item => item.Sku == "SAL-A").Available);
+        Assert.Equal(3m, items.Single(item => item.Sku == "SAL-A").Requested);
+        Assert.Equal(0m, items.Single(item => item.Sku == "SAL-B").Available);
+        Assert.Equal(10m, (await OnHandAsync(branch, enough.Id)));
+        Assert.Equal(1m, (await OnHandAsync(branch, a.Id)));
+        Assert.Equal(0, (await MovementCountAsync(a.Id, "SALE")));
+        Assert.Equal(0, (await MovementCountAsync(enough.Id, "SALE")));
+        Assert.Equal(movementEvents, (await OutboxCountAsync("stock.movement_recorded")));
     }
 
     [Fact]
@@ -89,11 +83,11 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var (admin, branch) = await AdminAndBranchAsync();
         var item = await CreateVariantAsync(admin, "Permisivo", allowNegative: true);
 
-        (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 2m))).IsSuccess.ShouldBeTrue();
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 2m))).IsSuccess);
 
-        (await OnHandAsync(branch, item.Id)).ShouldBe(-2m);
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_discrepancies")).ShouldBe(0);
-        (await OutboxCountAsync("stock.negative_detected")).ShouldBe(0);
+        Assert.Equal(-2m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_discrepancies")));
+        Assert.Equal(0, (await OutboxCountAsync("stock.negative_detected")));
     }
 
     [Fact]
@@ -105,19 +99,19 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         var result = await SellAsync(branch, saleId, offline: true, (item.Id, 1m));
 
-        result.IsSuccess.ShouldBeTrue();
-        (await OnHandAsync(branch, item.Id)).ShouldBe(-1m);
-        (await ScalarAsync<bool>("SELECT offline_origin FROM inventory.stock_movements WHERE variant_id = @v", ("v", item.Id))).ShouldBeTrue();
-        (await ScalarAsync<string>("SELECT status FROM inventory.stock_discrepancies WHERE sale_id = @s", ("s", saleId))).ShouldBe("OPEN");
-        (await ScalarAsync<decimal>("SELECT quantity_short FROM inventory.stock_discrepancies WHERE sale_id = @s", ("s", saleId))).ShouldBe(1m);
-        (await OutboxCountAsync("stock.negative_detected")).ShouldBe(1);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(-1m, (await OnHandAsync(branch, item.Id)));
+        Assert.True((await ScalarAsync<bool>("SELECT offline_origin FROM inventory.stock_movements WHERE variant_id = @v", ("v", item.Id))));
+        Assert.Equal("OPEN", (await ScalarAsync<string>("SELECT status FROM inventory.stock_discrepancies WHERE sale_id = @s", ("s", saleId))));
+        Assert.Equal(1m, (await ScalarAsync<decimal>("SELECT quantity_short FROM inventory.stock_discrepancies WHERE sale_id = @s", ("s", saleId))));
+        Assert.Equal(1, (await OutboxCountAsync("stock.negative_detected")));
 
         var list = await ReadAsync(await admin.GetAsync($"/api/v1/stock-discrepancies?status=OPEN&branch_id={branch}"));
         var row = list["data"]!.AsArray().Single()!;
-        row["sale_id"]!.GetValue<Guid>().ShouldBe(saleId);
-        row["sku"]!.GetValue<string>().ShouldBe("OFF-1");
-        row["quantity_short"]!.GetValue<string>().ShouldBe("1.000");
-        row["status"]!.GetValue<string>().ShouldBe("OPEN");
+        Assert.Equal(saleId, row["sale_id"]!.GetValue<Guid>());
+        Assert.Equal("OFF-1", row["sku"]!.GetValue<string>());
+        Assert.Equal("1.000", row["quantity_short"]!.GetValue<string>());
+        Assert.Equal("OPEN", row["status"]!.GetValue<string>());
     }
 
     [Fact]
@@ -128,10 +122,10 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var permissive = await CreateVariantAsync(admin, "Permitido", allowNegative: true);
         await ReceiveAsync(admin, branch, covered.Id, "5");
 
-        (await SellAsync(branch, Guid.NewGuid(), true, (covered.Id, 3m), (permissive.Id, 2m))).IsSuccess.ShouldBeTrue();
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), true, (covered.Id, 3m), (permissive.Id, 2m))).IsSuccess);
 
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_discrepancies")).ShouldBe(0);
-        (await OnHandAsync(branch, permissive.Id)).ShouldBe(-2m);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_discrepancies")));
+        Assert.Equal(-2m, (await OnHandAsync(branch, permissive.Id)));
     }
 
     [Fact]
@@ -141,10 +135,10 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var item = await CreateVariantAsync(admin, "Parcial");
         await ReceiveAsync(admin, branch, item.Id, "3");
 
-        (await SellAsync(branch, Guid.NewGuid(), true, (item.Id, 5m))).IsSuccess.ShouldBeTrue();
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), true, (item.Id, 5m))).IsSuccess);
 
-        (await OnHandAsync(branch, item.Id)).ShouldBe(-2m);
-        (await ScalarAsync<decimal>("SELECT quantity_short FROM inventory.stock_discrepancies")).ShouldBe(2m);
+        Assert.Equal(-2m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(2m, (await ScalarAsync<decimal>("SELECT quantity_short FROM inventory.stock_discrepancies")));
     }
 
     [Fact]
@@ -156,22 +150,22 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var id = (await ReadAsync(await admin.GetAsync($"/api/v1/stock-discrepancies?status=OPEN&branch_id={branch}")))["data"]![0]!["id"]!.GetValue<Guid>();
         var cashier = await CreateCashierClientAsync();
 
-        (await cashier.Client.PostAsJsonAsync($"/api/v1/stock-discrepancies/{id}/resolve", new { note = "x" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cashier.Client.PostAsJsonAsync($"/api/v1/stock-discrepancies/{id}/resolve", new { note = "x" })).StatusCode);
 
         var resolved = await admin.PostAsJsonAsync($"/api/v1/stock-discrepancies/{id}/resolve", new { note = "Se recibió la mercancía sin registrar" });
 
-        resolved.StatusCode.ShouldBe(HttpStatusCode.OK, await resolved.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == resolved.StatusCode, await resolved.Content.ReadAsStringAsync());
         var body = await ReadAsync(resolved);
-        body["status"]!.GetValue<string>().ShouldBe("RESOLVED");
-        body["resolution_note"]!.GetValue<string>().ShouldBe("Se recibió la mercancía sin registrar");
-        body["resolved_by"].ShouldNotBeNull();
-        (await ReadAsync(await admin.GetAsync($"/api/v1/stock-discrepancies?status=OPEN&branch_id={branch}")))["data"]!.AsArray().Count.ShouldBe(0);
-        (await ReadAsync(await admin.GetAsync($"/api/v1/stock-discrepancies?status=RESOLVED&branch_id={branch}")))["data"]!.AsArray().Count.ShouldBe(1);
+        Assert.Equal("RESOLVED", body["status"]!.GetValue<string>());
+        Assert.Equal("Se recibió la mercancía sin registrar", body["resolution_note"]!.GetValue<string>());
+        Assert.NotNull(body["resolved_by"]);
+        Assert.Empty((await ReadAsync(await admin.GetAsync($"/api/v1/stock-discrepancies?status=OPEN&branch_id={branch}")))["data"]!.AsArray());
+        Assert.Single((await ReadAsync(await admin.GetAsync($"/api/v1/stock-discrepancies?status=RESOLVED&branch_id={branch}")))["data"]!.AsArray());
 
         var again = await admin.PostAsJsonAsync($"/api/v1/stock-discrepancies/{id}/resolve", new { });
-        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await admin.PostAsJsonAsync($"/api/v1/stock-discrepancies/{Guid.NewGuid()}/resolve", new { })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'inventory.discrepancy.resolved'")).ShouldBe(1);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync($"/api/v1/stock-discrepancies/{Guid.NewGuid()}/resolve", new { })).StatusCode);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'inventory.discrepancy.resolved'")));
     }
 
     [Fact]
@@ -184,13 +178,13 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         var result = await SellAsync(branch, Guid.NewGuid(), false, (service.Id, 1m), (item.Id, 1m));
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value[0].StockTracked.ShouldBeFalse();
-        result.Value[0].UnitCost.ShouldBe(250m);
-        result.Value[1].StockTracked.ShouldBeTrue();
-        result.Value[1].UnitCost.ShouldBe(40m);
-        (await MovementCountAsync(service.Id)).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_levels WHERE variant_id = @v", ("v", service.Id))).ShouldBe(0);
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Value[0].StockTracked);
+        Assert.Equal(250m, result.Value[0].UnitCost);
+        Assert.True(result.Value[1].StockTracked);
+        Assert.Equal(40m, result.Value[1].UnitCost);
+        Assert.Equal(0, (await MovementCountAsync(service.Id)));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_levels WHERE variant_id = @v", ("v", service.Id))));
     }
 
     [Fact]
@@ -201,8 +195,8 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         var result = await SellAsync(branch, Guid.NewGuid(), false, (service.Id, 2m));
 
-        result.IsSuccess.ShouldBeTrue();
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_movements")).ShouldBe(0);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_movements")));
     }
 
     [Fact]
@@ -212,12 +206,12 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var item = await CreateVariantAsync(admin, "Validar");
         await ReceiveAsync(admin, branch, item.Id, "5");
 
-        (await SellAsync(branch, Guid.NewGuid(), false)).IsFailure.ShouldBeTrue();
-        (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 0m))).Error.Code.ShouldBe("VALIDATION_FAILED");
-        (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, -1m))).IsFailure.ShouldBeTrue();
-        (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1.0001m))).IsFailure.ShouldBeTrue();
-        (await SellAsync(branch, Guid.NewGuid(), false, (Guid.NewGuid(), 1m))).Error.Code.ShouldBe("NOT_FOUND");
-        (await OnHandAsync(branch, item.Id)).ShouldBe(5m);
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), false)).IsFailure);
+        Assert.Equal("VALIDATION_FAILED", (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 0m))).Error.Code);
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), false, (item.Id, -1m))).IsFailure);
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1.0001m))).IsFailure);
+        Assert.Equal("NOT_FOUND", (await SellAsync(branch, Guid.NewGuid(), false, (Guid.NewGuid(), 1m))).Error.Code);
+        Assert.Equal(5m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -231,10 +225,10 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var first = await SellAsync(branch, saleId, false, (item.Id, 4m));
         var second = await SellAsync(branch, saleId, false, (item.Id, 4m));
 
-        second.IsSuccess.ShouldBeTrue();
-        second.Value[0].UnitCost.ShouldBe(first.Value[0].UnitCost);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(6m);
-        (await MovementCountAsync(item.Id, "SALE")).ShouldBe(1);
+        Assert.True(second.IsSuccess);
+        Assert.Equal(first.Value[0].UnitCost, second.Value[0].UnitCost);
+        Assert.Equal(6m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(1, (await MovementCountAsync(item.Id, "SALE")));
     }
 
     // ---- void ----
@@ -249,20 +243,20 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, b.Id, "4", "30");
         var saleId = Guid.NewGuid();
         await SellAsync(branch, saleId, false, (a.Id, 3m), (b.Id, 4m));
-        (await OnHandAsync(branch, a.Id)).ShouldBe(7m);
+        Assert.Equal(7m, (await OnHandAsync(branch, a.Id)));
 
         // The average moves after the sale: the void must still use the sale's cost.
         await ReceiveAsync(admin, branch, a.Id, "10", "500");
 
-        var result = await WithLedgerAsync(l => l.ReverseSaleAsync(saleId));
+        var result = await WithLedgerAsync(line => line.ReverseSaleAsync(saleId));
 
-        result.IsSuccess.ShouldBeTrue();
-        (await OnHandAsync(branch, a.Id)).ShouldBe(20m);
-        (await OnHandAsync(branch, b.Id)).ShouldBe(4m);
-        (await ScalarAsync<decimal>("SELECT quantity FROM inventory.stock_movements WHERE type = 'SALE_VOID' AND variant_id = @v", ("v", a.Id))).ShouldBe(3m);
-        (await ScalarAsync<decimal>("SELECT unit_cost FROM inventory.stock_movements WHERE type = 'SALE_VOID' AND variant_id = @v", ("v", a.Id))).ShouldBe(100m);
-        (await ScalarAsync<decimal>("SELECT unit_cost FROM inventory.stock_movements WHERE type = 'SALE_VOID' AND variant_id = @v", ("v", b.Id))).ShouldBe(30m);
-        (await ScalarAsync<Guid>("SELECT source_id FROM inventory.stock_movements WHERE type = 'SALE_VOID' AND variant_id = @v", ("v", b.Id))).ShouldBe(saleId);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(20m, (await OnHandAsync(branch, a.Id)));
+        Assert.Equal(4m, (await OnHandAsync(branch, b.Id)));
+        Assert.Equal(3m, (await ScalarAsync<decimal>("SELECT quantity FROM inventory.stock_movements WHERE type = 'SALE_VOID' AND variant_id = @v", ("v", a.Id))));
+        Assert.Equal(100m, (await ScalarAsync<decimal>("SELECT unit_cost FROM inventory.stock_movements WHERE type = 'SALE_VOID' AND variant_id = @v", ("v", a.Id))));
+        Assert.Equal(30m, (await ScalarAsync<decimal>("SELECT unit_cost FROM inventory.stock_movements WHERE type = 'SALE_VOID' AND variant_id = @v", ("v", b.Id))));
+        Assert.Equal(saleId, (await ScalarAsync<Guid>("SELECT source_id FROM inventory.stock_movements WHERE type = 'SALE_VOID' AND variant_id = @v", ("v", b.Id))));
     }
 
     [Fact]
@@ -274,10 +268,10 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var saleId = Guid.NewGuid();
         await SellAsync(branch, saleId, false, (item.Id, 10m)); // sells everything: on_hand 0
 
-        (await WithLedgerAsync(l => l.ReverseSaleAsync(saleId))).IsSuccess.ShouldBeTrue();
+        Assert.True((await WithLedgerAsync(line => line.ReverseSaleAsync(saleId))).IsSuccess);
 
-        (await OnHandAsync(branch, item.Id)).ShouldBe(10m);
-        (await AvgCostAsync(branch, item.Id)).ShouldBe(123.4567m);
+        Assert.Equal(10m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(123.4567m, (await AvgCostAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -289,12 +283,12 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var saleId = Guid.NewGuid();
         await SellAsync(branch, saleId, false, (item.Id, 4m));
 
-        (await WithLedgerAsync(l => l.ReverseSaleAsync(saleId))).IsSuccess.ShouldBeTrue();
-        (await WithLedgerAsync(l => l.ReverseSaleAsync(saleId))).IsSuccess.ShouldBeTrue();
-        (await WithLedgerAsync(l => l.ReverseSaleAsync(Guid.NewGuid()))).IsSuccess.ShouldBeTrue();
+        Assert.True((await WithLedgerAsync(line => line.ReverseSaleAsync(saleId))).IsSuccess);
+        Assert.True((await WithLedgerAsync(line => line.ReverseSaleAsync(saleId))).IsSuccess);
+        Assert.True((await WithLedgerAsync(line => line.ReverseSaleAsync(Guid.NewGuid()))).IsSuccess);
 
-        (await OnHandAsync(branch, item.Id)).ShouldBe(10m);
-        (await MovementCountAsync(item.Id, "SALE_VOID")).ShouldBe(1);
+        Assert.Equal(10m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(1, (await MovementCountAsync(item.Id, "SALE_VOID")));
     }
 
     [Fact]
@@ -306,11 +300,11 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var saleId = Guid.NewGuid();
         await SellAsync(branch, saleId, false, (item.Id, 4m));
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => WithLedgerAsync(l => l.ReverseSaleAsync(saleId))));
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => WithLedgerAsync(line => line.ReverseSaleAsync(saleId))));
 
-        results.ShouldAllBe(r => r.IsSuccess);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(10m);
-        (await MovementCountAsync(item.Id, "SALE_VOID")).ShouldBe(1);
+        Assert.True(results.All(outcome => outcome.IsSuccess));
+        Assert.Equal(10m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(1, (await MovementCountAsync(item.Id, "SALE_VOID")));
     }
 
     [Fact]
@@ -321,10 +315,10 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var saleId = Guid.NewGuid();
         await SellAsync(branch, saleId, true, (item.Id, 2m));
 
-        (await WithLedgerAsync(l => l.ReverseSaleAsync(saleId))).IsSuccess.ShouldBeTrue();
+        Assert.True((await WithLedgerAsync(line => line.ReverseSaleAsync(saleId))).IsSuccess);
 
-        (await OnHandAsync(branch, item.Id)).ShouldBe(0m);
-        (await ScalarAsync<string>("SELECT status FROM inventory.stock_discrepancies WHERE sale_id = @s", ("s", saleId))).ShouldBe("RESOLVED");
+        Assert.Equal(0m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal("RESOLVED", (await ScalarAsync<string>("SELECT status FROM inventory.stock_discrepancies WHERE sale_id = @s", ("s", saleId))));
     }
 
     // ---- atomicity ----
@@ -343,19 +337,19 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         {
             var unitOfWork = sp.GetRequiredService<IUnitOfWork>();
             var ledger = sp.GetRequiredService<IInventoryLedger>();
-            await Should.ThrowAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             {
                 await using var transaction = await unitOfWork.BeginAsync();
-                (await ledger.RecordSaleAsync(new SaleStockRequest(branch, saleId, false, [new SaleStockLineRequest(item.Id, 5m)]))).IsSuccess.ShouldBeTrue();
+                Assert.True((await ledger.RecordSaleAsync(new SaleStockRequest(branch, saleId, false, [new SaleStockLineRequest(item.Id, 5m)]))).IsSuccess);
                 throw new InvalidOperationException("injected failure after the movements were inserted, before the commit");
             });
         });
 
-        (await OnHandAsync(branch, item.Id)).ShouldBe(10m);
-        (await MovementCountAsync(item.Id, "SALE")).ShouldBe(0);
-        (await OutboxCountAsync("stock.movement_recorded")).ShouldBe(events);
-        (await OutboxCountAsync("stock.low")).ShouldBe(lows);
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(0);
+        Assert.Equal(10m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(0, (await MovementCountAsync(item.Id, "SALE")));
+        Assert.Equal(events, (await OutboxCountAsync("stock.movement_recorded")));
+        Assert.Equal(lows, (await OutboxCountAsync("stock.low")));
+        Assert.Equal(0, (await ActiveAlertCountAsync(item.Id)));
     }
 
     [Fact]
@@ -372,18 +366,18 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
             var unitOfWork = sp.GetRequiredService<IUnitOfWork>();
             var ledger = sp.GetRequiredService<IInventoryLedger>();
             await using var transaction = await unitOfWork.BeginAsync(); // what Sales' transaction decorator does
-            (await ledger.RecordSaleAsync(new SaleStockRequest(branch, Guid.NewGuid(), false, [new SaleStockLineRequest(a.Id, 2m)]))).IsSuccess.ShouldBeTrue();
+            Assert.True((await ledger.RecordSaleAsync(new SaleStockRequest(branch, Guid.NewGuid(), false, [new SaleStockLineRequest(a.Id, 2m)]))).IsSuccess);
 
             // Not committed on the caller's behalf: another connection still sees the old balance.
-            (await OnHandAsync(branch, a.Id)).ShouldBe(10m);
+            Assert.Equal(10m, (await OnHandAsync(branch, a.Id)));
 
             var failing = await ledger.RecordSaleAsync(new SaleStockRequest(branch, Guid.NewGuid(), false, [new SaleStockLineRequest(b.Id, 5m)]));
-            failing.Error.Code.ShouldBe("INSUFFICIENT_STOCK");
+            Assert.Equal("INSUFFICIENT_STOCK", failing.Error.Code);
             await transaction.RollbackAsync(CancellationToken.None);
         });
 
-        (await OnHandAsync(branch, a.Id)).ShouldBe(10m);
-        (await MovementCountAsync(a.Id, "SALE")).ShouldBe(0);
+        Assert.Equal(10m, (await OnHandAsync(branch, a.Id)));
+        Assert.Equal(0, (await MovementCountAsync(a.Id, "SALE")));
     }
 
     [Fact]
@@ -393,10 +387,10 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var item = await CreateVariantAsync(admin, "Autónomo");
         await ReceiveAsync(admin, branch, item.Id, "3");
 
-        (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1m))).IsSuccess.ShouldBeTrue();
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1m))).IsSuccess);
 
-        (await OnHandAsync(branch, item.Id)).ShouldBe(2m);
-        (await TransactionIsOpenAsync()).ShouldBeFalse();
+        Assert.Equal(2m, (await OnHandAsync(branch, item.Id)));
+        Assert.False((await TransactionIsOpenAsync()));
     }
 
     // ---- concurrency ----
@@ -410,11 +404,11 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         var results = await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1m))));
 
-        results.Count(r => r.IsSuccess).ShouldBe(10);
-        results.Where(r => r.IsFailure).ShouldAllBe(r => r.Error.Code == "INSUFFICIENT_STOCK");
-        (await OnHandAsync(branch, item.Id)).ShouldBe(0m);
-        (await MovementCountAsync(item.Id, "SALE")).ShouldBe(10);
-        (await MovementSumAsync(branch, item.Id)).ShouldBe(0m);
+        Assert.Equal(10, results.Count(outcome => outcome.IsSuccess));
+        Assert.True((results.Where(outcome => outcome.IsFailure)).All(outcome => outcome.Error.Code == "INSUFFICIENT_STOCK"));
+        Assert.Equal(0m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(10, (await MovementCountAsync(item.Id, "SALE")));
+        Assert.Equal(0m, (await MovementSumAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -424,15 +418,15 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var item = await CreateVariantAsync(admin, "Mixto");
         await ReceiveAsync(admin, branch, item.Id, "10", "100");
 
-        var tasks = Enumerable.Range(0, 50).Select(async i =>
-            i % 2 == 0
+        var tasks = Enumerable.Range(0, 50).Select(async index =>
+            index % 2 == 0
                 ? (await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-1")])).StatusCode == HttpStatusCode.Created
                 : (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1m))).IsSuccess);
         var outcomes = await Task.WhenAll(tasks);
 
-        outcomes.Count(o => o).ShouldBe(10);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(0m);
-        (await MovementSumAsync(branch, item.Id)).ShouldBe(0m);
+        Assert.Equal(10, outcomes.Count(succeeded => succeeded));
+        Assert.Equal(0m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(0m, (await MovementSumAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -454,9 +448,9 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
             gate.SetResult();
             var results = await Task.WhenAll(tasks);
 
-            results.Count(r => r.IsSuccess).ShouldBe(1, $"round {round}");
-            results.Single(r => r.IsFailure).Error.Code.ShouldBe("INSUFFICIENT_STOCK");
-            (await OnHandAsync(branch, item.Id)).ShouldBe(0m);
+            Assert.True(1 == (results.Count(outcome => outcome.IsSuccess)), $"round {round}");
+            Assert.Equal("INSUFFICIENT_STOCK", results.Single(outcome => outcome.IsFailure).Error.Code);
+            Assert.Equal(0m, (await OnHandAsync(branch, item.Id)));
         }
     }
 
@@ -469,14 +463,14 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, a.Id, "100");
         await ReceiveAsync(admin, branch, b.Id, "100");
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 30).Select(i =>
-            i % 2 == 0
+        var results = await Task.WhenAll(Enumerable.Range(0, 30).Select(index =>
+            index % 2 == 0
                 ? SellAsync(branch, Guid.NewGuid(), false, (a.Id, 1m), (b.Id, 1m))
                 : SellAsync(branch, Guid.NewGuid(), false, (b.Id, 1m), (a.Id, 1m))));
 
-        results.ShouldAllBe(r => r.IsSuccess);
-        (await OnHandAsync(branch, a.Id)).ShouldBe(70m);
-        (await OnHandAsync(branch, b.Id)).ShouldBe(70m);
+        Assert.True(results.All(outcome => outcome.IsSuccess));
+        Assert.Equal(70m, (await OnHandAsync(branch, a.Id)));
+        Assert.Equal(70m, (await OnHandAsync(branch, b.Id)));
     }
 
     [Fact]
@@ -487,11 +481,11 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
         var other = Guid.NewGuid();
         await ReceiveAsync(admin, branch, item.Id, "5");
 
-        (await SellAsync(other, Guid.NewGuid(), false, (item.Id, 1m))).Error.Code.ShouldBe("INSUFFICIENT_STOCK");
-        (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 5m))).IsSuccess.ShouldBeTrue();
+        Assert.Equal("INSUFFICIENT_STOCK", (await SellAsync(other, Guid.NewGuid(), false, (item.Id, 1m))).Error.Code);
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 5m))).IsSuccess);
 
-        (await OnHandAsync(branch, item.Id)).ShouldBe(0m);
-        (await OnHandAsync(other, item.Id)).ShouldBe(0m);
+        Assert.Equal(0m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(0m, (await OnHandAsync(other, item.Id)));
     }
 
     // ---- POS integration ----
@@ -508,8 +502,8 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         var data = (await ReadAsync(await cashier.Client.GetAsync("/api/v1/pos/search?q=galletas")))["data"]!.AsArray();
 
-        decimal.Parse(data.Single(r => r!["sku"]!.GetValue<string>() == "POS-GAL")!["stock_available"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture).ShouldBe(7m);
-        data.Single(r => r!["sku"]!.GetValue<string>() == "POS-SRV")!["stock_available"].ShouldBeNull();
+        Assert.Equal(7m, decimal.Parse(data.Single(node => node!["sku"]!.GetValue<string>() == "POS-GAL")!["stock_available"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Null(data.Single(node => node!["sku"]!.GetValue<string>() == "POS-SRV")!["stock_available"]);
         _ = service;
     }
 
@@ -520,8 +514,8 @@ public sealed class InventorySaleLedgerTests(OpenPosFixture fixture) : Inventory
 
         await WithScopeAsync(sp =>
         {
-            sp.GetRequiredService<IStockAvailabilityQuery>().GetType().Name.ShouldBe("StockAvailabilityQuery");
-            sp.GetServices<IStockAvailabilityQuery>().Count().ShouldBe(1);
+            Assert.Equal("StockAvailabilityQuery", sp.GetRequiredService<IStockAvailabilityQuery>().GetType().Name);
+            Assert.Single(sp.GetServices<IStockAvailabilityQuery>());
             return Task.CompletedTask;
         });
     }

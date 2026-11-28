@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Text;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -16,25 +11,25 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
     {
         var job = await UploadCsvAsync(admin, csv, mode, delimiter, skipInvalid, createCategories, bytes);
         var id = job["id"]!.GetValue<Guid>();
-        job["status"]!.GetValue<string>().ShouldBe("UPLOADED");
-        (await RunImportJobsAsync()).ShouldBe(1);
-        (await GetJobAsync(admin, id))["status"]!.GetValue<string>().ShouldBe("VALIDATED");
+        Assert.Equal("UPLOADED", job["status"]!.GetValue<string>());
+        Assert.Equal(1, (await RunImportJobsAsync()));
+        Assert.Equal("VALIDATED", (await GetJobAsync(admin, id))["status"]!.GetValue<string>());
         return id;
     }
 
     private async Task<JsonNode> ApplyAsync(HttpClient admin, Guid id)
     {
         var response = await admin.PostAsync($"/api/v1/imports/{id}/apply", null);
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
-        (await ReadAsync(response))["status"]!.GetValue<string>().ShouldBe("APPLYING");
-        (await RunImportJobsAsync()).ShouldBe(1);
+        Assert.True(HttpStatusCode.Accepted == response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal("APPLYING", (await ReadAsync(response))["status"]!.GetValue<string>());
+        Assert.Equal(1, (await RunImportJobsAsync()));
         return await GetJobAsync(admin, id);
     }
 
     private static async Task<HashSet<string>> IssuesAsync(HttpClient admin, Guid id)
     {
         var report = await admin.GetStringAsync($"/api/v1/imports/{id}/errors.csv");
-        return [.. report.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(1).Select(l => l.Split(',')).Select(f => $"{f[0]}:{f[2]}")];
+        return [.. report.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(1).Select(line => line.Split(',')).Select(fields => $"{fields[0]}:{fields[2]}")];
     }
 
     // ----- validation and apply ----------------------------------------------------------------------------------------
@@ -51,33 +46,33 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var id = await RunToValidatedAsync(admin, csv, createCategories: true);
 
         var job = await GetJobAsync(admin, id);
-        (job["total_rows"]!.GetValue<int>(), job["valid_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>()).ShouldBe((2, 2, 0));
-        job["created_rows"]!.GetValue<int>().ShouldBe(2);
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.categories")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.created'")).ShouldBe(0);
+        Assert.Equal((2, 2, 0), (job["total_rows"]!.GetValue<int>(), job["valid_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>()));
+        Assert.Equal(2, job["created_rows"]!.GetValue<int>());
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM catalog.categories")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.created'")));
 
         var applied = await ApplyAsync(admin, id);
 
-        applied["status"]!.GetValue<string>().ShouldBe("COMPLETED");
-        applied["finished_at"]!.GetValue<DateTimeOffset>().ShouldBeGreaterThan(DateTimeOffset.UtcNow.AddMinutes(-5));
+        Assert.Equal("COMPLETED", applied["status"]!.GetValue<string>());
+        Assert.True((applied["finished_at"]!.GetValue<DateTimeOffset>()) > DateTimeOffset.UtcNow.AddMinutes(-5));
         var products = (await ReadAsync(await admin.GetAsync("/api/v1/products")))["data"]!.AsArray();
-        products.Count.ShouldBe(2);
-        var gaseosa = products.Single(p => p!["variant"]!["sku"]!.GetValue<string>() == "NEW-1")!;
-        gaseosa["variant"]!["price"]!.GetValue<string>().ShouldBe("3500.0000");
-        gaseosa["variant"]!["cost"]!.GetValue<string>().ShouldBe("2100.0000");
-        gaseosa["variant"]!["low_stock_threshold"]!.GetValue<string>().ShouldBe("12.000");
-        gaseosa["variant"]!["barcodes"]![0]!["code"]!.GetValue<string>().ShouldBe(Gaseosa);
-        (await ReadAsync(await admin.GetAsync($"/api/v1/products/{gaseosa["id"]!.GetValue<Guid>()}/effective-tax")))["profile_name"]!.GetValue<string>().ShouldBe("IVA 19%");
-        products.Single(p => p!["variant"]!["sku"]!.GetValue<string>() == "NEW-2")!["sell_by"]!.GetValue<string>().ShouldBe("WEIGHT");
+        Assert.Equal(2, products.Count);
+        var gaseosa = products.Single(node => node!["variant"]!["sku"]!.GetValue<string>() == "NEW-1")!;
+        Assert.Equal("3500.0000", gaseosa["variant"]!["price"]!.GetValue<string>());
+        Assert.Equal("2100.0000", gaseosa["variant"]!["cost"]!.GetValue<string>());
+        Assert.Equal("12.000", gaseosa["variant"]!["low_stock_threshold"]!.GetValue<string>());
+        Assert.Equal(Gaseosa, gaseosa["variant"]!["barcodes"]![0]!["code"]!.GetValue<string>());
+        Assert.Equal("IVA 19%", (await ReadAsync(await admin.GetAsync($"/api/v1/products/{gaseosa["id"]!.GetValue<Guid>()}/effective-tax")))["profile_name"]!.GetValue<string>());
+        Assert.Equal("WEIGHT", products.Single(node => node!["variant"]!["sku"]!.GetValue<string>() == "NEW-2")!["sell_by"]!.GetValue<string>());
 
         var categories = (await ReadAsync(await admin.GetAsync("/api/v1/categories")))["data"]!.AsArray();
-        categories.Select(c => c!["name"]!.GetValue<string>()).Order().ShouldBe(["Bebidas", "Gaseosas", "Lácteos"]);
-        categories.Single(c => c!["name"]!.GetValue<string>() == "Gaseosas")!["depth"]!.GetValue<int>().ShouldBe(2);
+        Assert.Equal(new[] { "Bebidas", "Gaseosas", "Lácteos" }, categories.Select(node => node!["name"]!.GetValue<string>()).Order());
+        Assert.Equal(2, categories.Single(node => node!["name"]!.GetValue<string>() == "Gaseosas")!["depth"]!.GetValue<int>());
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.created'")).ShouldBe(2);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'import.completed'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.price_history")).ShouldBe(0); // creating is not a price change
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.created'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'import.completed'")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM catalog.price_history"))); // creating is not a price change
     }
 
     [Fact]
@@ -99,16 +94,16 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var id = await RunToValidatedAsync(admin, csv.ToString(), skipInvalid: true);
 
         var job = await GetJobAsync(admin, id);
-        (job["total_rows"]!.GetValue<int>(), job["valid_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>()).ShouldBe((1000, 997, 3));
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")).ShouldBe(0);
+        Assert.Equal((1000, 997, 3), (job["total_rows"]!.GetValue<int>(), job["valid_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>()));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")));
 
         var applied = await ApplyAsync(admin, id);
 
-        applied["status"]!.GetValue<string>().ShouldBe("COMPLETED");
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")).ShouldBe(997);
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.product_variants")).ShouldBe(997);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.created'")).ShouldBe(997);
-        (await IssuesAsync(admin, id)).ShouldBe(["11:MISSING_REQUIRED", "21:INVALID_DECIMAL", "31:MISSING_REQUIRED"], ignoreOrder: true);
+        Assert.Equal("COMPLETED", applied["status"]!.GetValue<string>());
+        Assert.Equal(997, (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")));
+        Assert.Equal(997, (await ScalarAsync<long>("SELECT count(*) FROM catalog.product_variants")));
+        Assert.Equal(997, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.created'")));
+        Assert.Equivalent(new[] { "11:MISSING_REQUIRED", "21:INVALID_DECIMAL", "31:MISSING_REQUIRED" }, (await IssuesAsync(admin, id)));
     }
 
     [Fact]
@@ -120,14 +115,14 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var id = await RunToValidatedAsync(admin, csv);
         var failed = await ApplyAsync(admin, id);
 
-        failed["status"]!.GetValue<string>().ShouldBe("FAILED");
-        failed["failure_reason"]!.GetValue<string>().ShouldContain("nothing was applied");
-        (failed["created_rows"]!.GetValue<int>(), failed["error_rows"]!.GetValue<int>()).ShouldBe((0, 1));
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")).ShouldBe(0);
+        Assert.Equal("FAILED", failed["status"]!.GetValue<string>());
+        Assert.Contains("nothing was applied", failed["failure_reason"]!.GetValue<string>());
+        Assert.Equal((0, 1), (failed["created_rows"]!.GetValue<int>(), failed["error_rows"]!.GetValue<int>()));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")));
 
         var lenient = await RunToValidatedAsync(admin, csv, skipInvalid: true);
-        (await ApplyAsync(admin, lenient))["status"]!.GetValue<string>().ShouldBe("COMPLETED");
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")).ShouldBe(1);
+        Assert.Equal("COMPLETED", (await ApplyAsync(admin, lenient))["status"]!.GetValue<string>());
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")));
     }
 
     [Fact]
@@ -138,20 +133,20 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var id = uploaded["id"]!.GetValue<Guid>();
 
         var early = await admin.PostAsync($"/api/v1/imports/{id}/apply", null);
-        early.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(early)).ShouldBe("JOB_NOT_VALIDATED");
+        Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
+        Assert.Equal("JOB_NOT_VALIDATED", (await CodeOf(early)));
 
         await RunImportJobsAsync();
-        (await admin.PostAsync($"/api/v1/imports/{id}/apply", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsync($"/api/v1/imports/{id}/apply", null)).StatusCode);
         var twice = await admin.PostAsync($"/api/v1/imports/{id}/apply", null);
-        twice.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(twice)).ShouldBe("JOB_ALREADY_APPLIED");
+        Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);
+        Assert.Equal("JOB_ALREADY_APPLIED", (await CodeOf(twice)));
 
         await RunImportJobsAsync();
         var after = await admin.PostAsync($"/api/v1/imports/{id}/apply", null);
-        (await CodeOf(after)).ShouldBe("JOB_ALREADY_APPLIED");
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")).ShouldBe(1);
-        (await admin.GetAsync($"/api/v1/imports/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal("JOB_ALREADY_APPLIED", (await CodeOf(after)));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM catalog.products")));
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/v1/imports/{Guid.NewGuid()}")).StatusCode);
     }
 
     [Fact]
@@ -177,19 +172,17 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var id = await RunToValidatedAsync(admin, csv);
 
         var issues = await IssuesAsync(admin, id);
-        issues.ShouldBe(
-            [
+        Assert.Equivalent(new[] {
                 "2:MISSING_REQUIRED", "3:INVALID_DECIMAL", "4:MISSING_REQUIRED", "5:UNKNOWN_CATEGORY", "6:UNKNOWN_TAX_PROFILE", "8:DUPLICATE_SKU_IN_FILE",
                 "9:BARCODE_TAKEN", "10:BARCODE_CHECKSUM_INVALID", "11:ZERO_PRICE_NOT_ALLOWED", "13:INVALID_VALUE", "14:INVALID_DECIMAL",
-            ],
-            ignoreOrder: true);
+            }, issues);
         var job = await GetJobAsync(admin, id);
-        (job["total_rows"]!.GetValue<int>(), job["valid_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>()).ShouldBe((13, 2, 11));
+        Assert.Equal((13, 2, 11), (job["total_rows"]!.GetValue<int>(), job["valid_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>()));
 
         var report = await admin.GetStringAsync($"/api/v1/imports/{id}/errors.csv");
-        report.ShouldStartWith("row,column,code,message,severity");
-        report.ShouldContain("9,barcode,BARCODE_TAKEN");
-        report.ShouldContain("EXIST-1");
+        Assert.StartsWith("row,column,code,message,severity", report);
+        Assert.Contains("9,barcode,BARCODE_TAKEN", report);
+        Assert.Contains("EXIST-1", report);
     }
 
     [Fact]
@@ -199,12 +192,12 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         await CreateProductAsync(admin, "Existente", sku: "EXIST-1");
 
         var createOnly = await RunToValidatedAsync(admin, CsvHeader + "EXIST-1,X,,,5\nNEW-1,Y,,,5\n", mode: "CREATE_ONLY");
-        (await IssuesAsync(admin, createOnly)).ShouldBe(["2:SKU_EXISTS"]);
+        Assert.Equal(new[] { "2:SKU_EXISTS" }, (await IssuesAsync(admin, createOnly)));
 
         var updateOnly = await RunToValidatedAsync(admin, CsvHeader + "EXIST-1,,,,5\nNEW-1,Y,,,5\n", mode: "UPDATE_ONLY");
-        (await IssuesAsync(admin, updateOnly)).ShouldBe(["3:SKU_NOT_FOUND"]);
+        Assert.Equal(new[] { "3:SKU_NOT_FOUND" }, (await IssuesAsync(admin, updateOnly)));
         var job = await GetJobAsync(admin, updateOnly);
-        (job["updated_rows"]!.GetValue<int>(), job["created_rows"]!.GetValue<int>()).ShouldBe((1, 0));
+        Assert.Equal((1, 0), (job["updated_rows"]!.GetValue<int>(), job["created_rows"]!.GetValue<int>()));
     }
 
     [Fact]
@@ -212,16 +205,16 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
     {
         var admin = await CreateAdminClientAsync();
         var strict = await RunToValidatedAsync(admin, CsvHeader + "A-1,Uno,Bebidas > Gaseosas,,5\n");
-        (await IssuesAsync(admin, strict)).ShouldBe(["2:UNKNOWN_CATEGORY"]);
+        Assert.Equal(new[] { "2:UNKNOWN_CATEGORY" }, (await IssuesAsync(admin, strict)));
 
         var lenient = await RunToValidatedAsync(admin, CsvHeader + "A-1,Uno,Bebidas > Gaseosas,,5\nA-2,Dos,Bebidas > Gaseosas,,5\nA-3,Tres,A > B > C > D > E,,5\n", createCategories: true, skipInvalid: true);
         var job = await GetJobAsync(admin, lenient);
-        (job["valid_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>(), job["warning_rows"]!.GetValue<int>()).ShouldBe((2, 1, 1));
-        (await IssuesAsync(admin, lenient)).ShouldContain("4:CATEGORY_DEPTH_EXCEEDED");
+        Assert.Equal((2, 1, 1), (job["valid_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>(), job["warning_rows"]!.GetValue<int>()));
+        Assert.Contains("4:CATEGORY_DEPTH_EXCEEDED", (await IssuesAsync(admin, lenient)));
 
         await ApplyAsync(admin, lenient);
         // The categories were created once even though two rows used the same path (the third row failed and created nothing).
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.categories")).ShouldBe(2);
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM catalog.categories")));
     }
 
     [Fact]
@@ -235,16 +228,16 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
 
         var id = await RunToValidatedAsync(admin, CsvHeader + "C-1,Cambia,,,1200,500,,,,,,\nS-1,Igual,,,2000,900,,,,,,\n");
         var job = await GetJobAsync(admin, id);
-        (job["updated_rows"]!.GetValue<int>(), job["unchanged_rows"]!.GetValue<int>()).ShouldBe((1, 1));
+        Assert.Equal((1, 1), (job["updated_rows"]!.GetValue<int>(), job["unchanged_rows"]!.GetValue<int>()));
         await ApplyAsync(admin, id);
 
-        (await ReadAsync(await admin.GetAsync($"/api/v1/products/{changed["id"]!.GetValue<Guid>()}")))["variant"]!["price"]!.GetValue<string>().ShouldBe("1200.0000");
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.price_history")).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT reason FROM catalog.price_history")).ShouldBe($"import:{id}");
-        (await ScalarAsync<int>("SELECT version FROM catalog.products WHERE id = @id", ("id", same["id"]!.GetValue<Guid>()))).ShouldBe(sameVersion);
-        (await ScalarAsync<DateTime>("SELECT updated_at FROM catalog.products WHERE id = @id", ("id", same["id"]!.GetValue<Guid>()))).ShouldBe(sameUpdated);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.updated'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'price.changed'")).ShouldBe(1);
+        Assert.Equal("1200.0000", (await ReadAsync(await admin.GetAsync($"/api/v1/products/{changed["id"]!.GetValue<Guid>()}")))["variant"]!["price"]!.GetValue<string>());
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM catalog.price_history")));
+        Assert.Equal($"import:{id}", (await ScalarAsync<string>("SELECT reason FROM catalog.price_history")));
+        Assert.Equal(sameVersion, (await ScalarAsync<int>("SELECT version FROM catalog.products WHERE id = @id", ("id", same["id"]!.GetValue<Guid>()))));
+        Assert.Equal(sameUpdated, (await ScalarAsync<DateTime>("SELECT updated_at FROM catalog.products WHERE id = @id", ("id", same["id"]!.GetValue<Guid>()))));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.updated'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'price.changed'")));
     }
 
     [Fact]
@@ -257,10 +250,10 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         await ApplyAsync(admin, id);
 
         var read = await ReadAsync(await admin.GetAsync($"/api/v1/products/{product["id"]!.GetValue<Guid>()}"));
-        read["name"]!.GetValue<string>().ShouldBe("Original");
-        read["status"]!.GetValue<string>().ShouldBe("ARCHIVED");
-        read["variant"]!["price"]!.GetValue<string>().ShouldBe("1000.0000");
-        read["variant"]!["barcodes"]!.AsArray().Select(b => b!["code"]!.GetValue<string>()).Order().ShouldBe(["4006381333931", Gaseosa]);
+        Assert.Equal("Original", read["name"]!.GetValue<string>());
+        Assert.Equal("ARCHIVED", read["status"]!.GetValue<string>());
+        Assert.Equal("1000.0000", read["variant"]!["price"]!.GetValue<string>());
+        Assert.Equal(new[] { "4006381333931", Gaseosa }, read["variant"]!["barcodes"]!.AsArray().Select(node => node!["code"]!.GetValue<string>()).Order());
     }
 
     [Fact]
@@ -274,9 +267,9 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         await ApplyAsync(admin, id);
 
         var products = (await ReadAsync(await admin.GetAsync("/api/v1/products")))["data"]!.AsArray();
-        products.Single(p => p!["variant"]!["sku"]!.GetValue<string>() == "Q-1")!["name"]!.GetValue<string>().ShouldBe("Línea uno\nlínea; dos");
-        products.Single(p => p!["variant"]!["sku"]!.GetValue<string>() == "Q-2")!["name"]!.GetValue<string>().ShouldBe("Con \"comillas\"");
-        products.Single(p => p!["variant"]!["sku"]!.GetValue<string>() == "Q-1")!["variant"]!["price"]!.GetValue<string>().ShouldBe("1500.5000");
+        Assert.Equal("Línea uno\nlínea; dos", products.Single(node => node!["variant"]!["sku"]!.GetValue<string>() == "Q-1")!["name"]!.GetValue<string>());
+        Assert.Equal("Con \"comillas\"", products.Single(node => node!["variant"]!["sku"]!.GetValue<string>() == "Q-2")!["name"]!.GetValue<string>());
+        Assert.Equal("1500.5000", products.Single(node => node!["variant"]!["sku"]!.GetValue<string>() == "Q-1")!["variant"]!["price"]!.GetValue<string>());
     }
 
     [Fact]
@@ -286,7 +279,7 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
 
         var id = await RunToValidatedAsync(admin, "sku;name;price\nD-1;Detectado;5\n");
 
-        (await GetJobAsync(admin, id))["created_rows"]!.GetValue<int>().ShouldBe(1);
+        Assert.Equal(1, (await GetJobAsync(admin, id))["created_rows"]!.GetValue<int>());
     }
 
     [Fact]
@@ -297,12 +290,12 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
 
         await WithScopeAsync(async sp =>
         {
-            var job = sp.GetServices<OpenPos.Application.Abstractions.Jobs.IScheduledJob>().Single(j => j.Name == "catalog.import-jobs");
-            job.Schedule.Interval.ShouldBe(TimeSpan.FromSeconds(2));
+            var job = sp.GetServices<OpenPos.Application.Abstractions.Jobs.IScheduledJob>().Single(job => job.Name == "catalog.import-jobs");
+            Assert.Equal(TimeSpan.FromSeconds(2), job.Schedule.Interval);
             await job.ExecuteAsync(CancellationToken.None);
         });
 
-        (await GetJobAsync(admin, uploaded["id"]!.GetValue<Guid>()))["status"]!.GetValue<string>().ShouldBe("VALIDATED");
+        Assert.Equal("VALIDATED", (await GetJobAsync(admin, uploaded["id"]!.GetValue<Guid>()))["status"]!.GetValue<string>());
     }
 
     [Fact]
@@ -313,9 +306,9 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var id = uploaded["id"]!.GetValue<Guid>();
         await ExecuteSqlAsync("UPDATE catalog.import_jobs SET status = 'VALIDATING', claimed_at = now() - interval '2 hours' WHERE id = @id", ("id", id));
 
-        (await RunImportJobsAsync()).ShouldBe(1);
+        Assert.Equal(1, (await RunImportJobsAsync()));
 
-        (await GetJobAsync(admin, id))["status"]!.GetValue<string>().ShouldBe("VALIDATED");
+        Assert.Equal("VALIDATED", (await GetJobAsync(admin, id))["status"]!.GetValue<string>());
     }
 
     // ----- file errors --------------------------------------------------------------------------------------------------
@@ -326,20 +319,20 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var admin = await CreateAdminClientAsync();
 
         var encoding = await UploadRawAsync(admin, [0x73, 0x6B, 0x75, 0x0A, 0xC3, 0x28, 0xFF]);
-        encoding.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(encoding)).ShouldBe("INVALID_ENCODING");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, encoding.StatusCode);
+        Assert.Equal("INVALID_ENCODING", (await CodeOf(encoding)));
 
         var header = await UploadRawAsync(admin, Encoding.UTF8.GetBytes("foo,bar\n1,2\n"));
-        header.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(header)).ShouldBe("MISSING_HEADER");
-        (await CodeOf(await UploadRawAsync(admin, []))).ShouldBe("MISSING_HEADER");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, header.StatusCode);
+        Assert.Equal("MISSING_HEADER", (await CodeOf(header)));
+        Assert.Equal("MISSING_HEADER", (await CodeOf(await UploadRawAsync(admin, []))));
 
         var large = await UploadRawAsync(admin, new byte[(20 * 1024 * 1024) + 1]);
-        large.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
-        (await CodeOf(large)).ShouldBe("FILE_TOO_LARGE");
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, large.StatusCode);
+        Assert.Equal("FILE_TOO_LARGE", (await CodeOf(large)));
 
-        (await UploadRawAsync(admin, Encoding.UTF8.GetBytes(CsvHeader), mode: "NOPE")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.import_jobs")).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.BadRequest, (await UploadRawAsync(admin, Encoding.UTF8.GetBytes(CsvHeader), mode: "NOPE")).StatusCode);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM catalog.import_jobs")));
     }
 
     [Fact]
@@ -354,7 +347,7 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
 
         var response = await UploadRawAsync(admin, Encoding.UTF8.GetBytes(csv.ToString()));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
     }
 
     [Fact]
@@ -363,10 +356,10 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         await CompleteSetupAsync();
         var cashier = await CreateCashierClientAsync();
 
-        (await UploadRawAsync(cashier.Client, Encoding.UTF8.GetBytes(CsvHeader))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await cashier.Client.GetAsync("/api/v1/exports/products.csv")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await CreateAuthenticatedClient("catalog.export").GetAsync("/api/v1/exports/products.csv")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await CreateAuthenticatedClient("catalog.import").GetAsync("/api/v1/imports/templates/products.csv")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.Forbidden, (await UploadRawAsync(cashier.Client, Encoding.UTF8.GetBytes(CsvHeader))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cashier.Client.GetAsync("/api/v1/exports/products.csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await CreateAuthenticatedClient("catalog.export").GetAsync("/api/v1/exports/products.csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await CreateAuthenticatedClient("catalog.import").GetAsync("/api/v1/imports/templates/products.csv")).StatusCode);
     }
 
     [Fact]
@@ -376,8 +369,8 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
 
         var response = await admin.GetAsync("/api/v1/imports/templates/products.csv");
 
-        response.Content.Headers.ContentType!.MediaType.ShouldBe("text/csv");
-        (await response.Content.ReadAsStringAsync()).ShouldStartWith("sku,name,category_path,barcode,price,cost,tax_profile,track_stock,sell_by,uom,low_stock_threshold,status");
+        Assert.Equal("text/csv", response.Content.Headers.ContentType!.MediaType);
+        Assert.StartsWith("sku,name,category_path,barcode,price,cost,tax_profile,track_stock,sell_by,uom,low_stock_threshold,status", (await response.Content.ReadAsStringAsync()));
     }
 
     // ----- export -------------------------------------------------------------------------------------------------------
@@ -386,7 +379,7 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
     {
         await admin.PostAsync("/api/v1/tax-profiles/import-template?template=co-dian", null);
         var profiles = (await ReadAsync(await admin.GetAsync("/api/v1/tax-profiles")))["data"]!.AsArray();
-        var iva5 = profiles.Single(p => p!["name"]!.GetValue<string>() == "IVA 5%")!["id"]!.GetValue<Guid>();
+        var iva5 = profiles.Single(node => node!["name"]!.GetValue<string>() == "IVA 5%")!["id"]!.GetValue<Guid>();
         var bebidas = await CreateCategoryAsync(admin, "Bebidas");
         var gaseosas = await CreateCategoryAsync(admin, "Gaseosas", bebidas["id"]!.GetValue<Guid>());
         await CreateProductAsync(admin, "Gaseosa 400 ml", sku: "BEB-0001", categoryId: gaseosas["id"]!.GetValue<Guid>(), barcodes: [Gaseosa, "4006381333931"], price: "3500.0000", cost: "2100.0000");
@@ -405,24 +398,24 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
 
         var response = await admin.GetAsync("/api/v1/exports/products.csv");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentDisposition!.DispositionType.ShouldBe("attachment");
-        response.Content.Headers.ContentDisposition.FileName.ShouldBe("products.csv");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition!.DispositionType);
+        Assert.Equal("products.csv", response.Content.Headers.ContentDisposition.FileName);
         var text = await response.Content.ReadAsStringAsync();
-        text.ShouldContain("sku,name,category_path,barcode,price,cost,tax_profile,track_stock,sell_by,uom,low_stock_threshold,status");
-        text.ShouldContain("BEB-0001,Gaseosa 400 ml,Bebidas > Gaseosas,");
-        text.ShouldContain($"4006381333931|{Gaseosa}");
-        text.ShouldContain("3500.0000,2100.0000");
-        text.ShouldContain("2.500");
+        Assert.Contains("sku,name,category_path,barcode,price,cost,tax_profile,track_stock,sell_by,uom,low_stock_threshold,status", text);
+        Assert.Contains("BEB-0001,Gaseosa 400 ml,Bebidas > Gaseosas,", text);
+        Assert.Contains($"4006381333931|{Gaseosa}", text);
+        Assert.Contains("3500.0000,2100.0000", text);
+        Assert.Contains("2.500", text);
 
         var active = await admin.GetStringAsync("/api/v1/exports/products.csv?filter[status]=active");
-        active.ShouldNotContain("OLD-1");
-        (await admin.GetStringAsync("/api/v1/exports/products.csv?filter[status]=archived")).ShouldContain("OLD-1");
-        var categoryId = (await ReadAsync(await admin.GetAsync("/api/v1/categories")))["data"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "Bebidas")!["id"]!.GetValue<Guid>();
+        Assert.DoesNotContain("OLD-1", active);
+        Assert.Contains("OLD-1", (await admin.GetStringAsync("/api/v1/exports/products.csv?filter[status]=archived")));
+        var categoryId = (await ReadAsync(await admin.GetAsync("/api/v1/categories")))["data"]!.AsArray().Single(node => node!["name"]!.GetValue<string>() == "Bebidas")!["id"]!.GetValue<Guid>();
         var filtered = await admin.GetStringAsync($"/api/v1/exports/products.csv?filter[category]={categoryId}");
-        filtered.ShouldContain("BEB-0001");
-        filtered.ShouldNotContain("LAC-0001");
-        (await admin.GetAsync("/api/v1/exports/products.csv?filter[status]=zzz")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Contains("BEB-0001", filtered);
+        Assert.DoesNotContain("LAC-0001", filtered);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/v1/exports/products.csv?filter[status]=zzz")).StatusCode);
     }
 
     [Fact]
@@ -439,17 +432,17 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var id = await RunToValidatedAsync(admin, string.Empty, mode: "UPSERT", bytes: exported);
 
         var job = await GetJobAsync(admin, id);
-        (job["total_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>(), job["unchanged_rows"]!.GetValue<int>(), job["created_rows"]!.GetValue<int>(), job["updated_rows"]!.GetValue<int>())
-            .ShouldBe((5, 0, 5, 0, 0));
+        Assert.Equal((5, 0, 5, 0, 0), (job["total_rows"]!.GetValue<int>(), job["error_rows"]!.GetValue<int>(), job["unchanged_rows"]!.GetValue<int>(), job["created_rows"]!.GetValue<int>(), job["updated_rows"]!.GetValue<int>())
+            );
         var applied = await ApplyAsync(admin, id);
 
-        applied["status"]!.GetValue<string>().ShouldBe("COMPLETED");
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.price_history")).ShouldBe(0);
-        (await ScalarAsync<string>("SELECT string_agg(id::text || ':' || version || ':' || updated_at::text, ',' ORDER BY id) FROM catalog.products")).ShouldBe(productsBefore);
-        (await ScalarAsync<string>("SELECT string_agg(id::text || ':' || version || ':' || updated_at::text, ',' ORDER BY id) FROM catalog.product_variants")).ShouldBe(variantsBefore);
-        (await ScalarAsync<string>("SELECT string_agg(id::text, ',' ORDER BY id) FROM catalog.variant_barcodes")).ShouldBe(barcodesBefore);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type IN ('product.updated', 'product.created', 'price.changed')")).ShouldBe(outboxBefore);
-        (await ScalarAsync<long>("SELECT count(*) FROM catalog.categories")).ShouldBe(2);
+        Assert.Equal("COMPLETED", applied["status"]!.GetValue<string>());
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM catalog.price_history")));
+        Assert.Equal(productsBefore, (await ScalarAsync<string>("SELECT string_agg(id::text || ':' || version || ':' || updated_at::text, ',' ORDER BY id) FROM catalog.products")));
+        Assert.Equal(variantsBefore, (await ScalarAsync<string>("SELECT string_agg(id::text || ':' || version || ':' || updated_at::text, ',' ORDER BY id) FROM catalog.product_variants")));
+        Assert.Equal(barcodesBefore, (await ScalarAsync<string>("SELECT string_agg(id::text, ',' ORDER BY id) FROM catalog.variant_barcodes")));
+        Assert.Equal(outboxBefore, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type IN ('product.updated', 'product.created', 'price.changed')")));
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM catalog.categories")));
     }
 
     [Fact]
@@ -463,6 +456,6 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         var id = await RunToValidatedAsync(admin, exported.TrimStart('﻿'), createCategories: true);
         await ApplyAsync(admin, id);
 
-        (await admin.GetStringAsync("/api/v1/exports/products.csv")).ShouldBe(exported);
+        Assert.Equal(exported, (await admin.GetStringAsync("/api/v1/exports/products.csv")));
     }
 }

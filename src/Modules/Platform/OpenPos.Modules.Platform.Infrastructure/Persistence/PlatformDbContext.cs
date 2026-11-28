@@ -1,30 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Platform.Domain;
 
 namespace OpenPos.Modules.Platform.Infrastructure.Persistence;
 
 /// <summary>DbContext of the <c>platform</c> schema: outbox, inbox, idempotency keys, audit log and system state.</summary>
-public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options, ModuleDbContextServices? services = null)
+/// <param name="options">The options of the context.</param>
+/// <param name="services">The shared services of module contexts (interceptors, tenant data), absent at design time.</param>
+internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options, ModuleDbContextServices? services = null)
     : ModuleDbContext(options, services)
 {
+    /// <summary>Name of the database schema of the module.</summary>
     public const string SchemaName = "platform";
 
+    /// <summary>Gets the integration events waiting to be dispatched.</summary>
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
 
+    /// <summary>Gets the events already processed by each consumer.</summary>
     public DbSet<InboxMessage> Inbox => Set<InboxMessage>();
 
+    /// <summary>Gets the stored responses of idempotent requests.</summary>
     public DbSet<IdempotencyKeyRecord> IdempotencyKeys => Set<IdempotencyKeyRecord>();
 
+    /// <summary>Gets the entries of the audit hash chain.</summary>
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
 
+    /// <summary>Gets the system flags.</summary>
     public DbSet<SystemStateEntry> SystemState => Set<SystemStateEntry>();
 
+    /// <summary>Gets the registry of stored binary assets.</summary>
     public DbSet<Asset> Assets => Set<Asset>();
 
+    /// <inheritdoc />
     protected override string Schema => SchemaName;
 
+    /// <inheritdoc />
     protected override void ConfigureModule(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PlatformDbContext).Assembly);
 }

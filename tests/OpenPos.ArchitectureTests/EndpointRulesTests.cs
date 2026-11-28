@@ -1,14 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.SharedKernel;
-using OpenPos.Web.Modules;
-using OpenPos.Web.Security;
 
 namespace OpenPos.ArchitectureTests;
 
@@ -20,73 +10,73 @@ public sealed class EndpointRulesTests : IClassFixture<EndpointRulesTests.ApiFac
     public EndpointRulesTests(ApiFactory factory) => _factory = factory;
 
     private List<RouteEndpoint> Endpoints() =>
-        _factory.Services.GetServices<EndpointDataSource>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
+        _factory.Services.GetServices<EndpointDataSource>().SelectMany(dataSource => dataSource.Endpoints).OfType<RouteEndpoint>().ToList();
 
     [Fact]
-    public void Every_mapped_endpoint_declares_a_permission_authentication_or_public_access()
+    public void MappedEndpoints_Always_DeclarePermissionAuthenticationOrPublicAccess()
     {
         var endpoints = Endpoints();
-        endpoints.Count.ShouldBeGreaterThan(3);
+        Assert.True(endpoints.Count > 3);
 
-        var withoutPolicy = endpoints.Where(e => !e.Metadata.HasAccessPolicy()).Select(e => $"{e.DisplayName} ({e.RoutePattern.RawText})").ToList();
+        var withoutPolicy = endpoints.Where(endpoint => !endpoint.Metadata.HasAccessPolicy()).Select(endpoint => $"{endpoint.DisplayName} ({endpoint.RoutePattern.RawText})").ToList();
 
-        withoutPolicy.ShouldBeEmpty($"Endpoints without RequirePermission / RequireAuthenticatedUser / AllowAnonymousPublic: {string.Join("; ", withoutPolicy)}");
+        Assert.True(!withoutPolicy.Any(), $"Endpoints without RequirePermission / RequireAuthenticatedUser / AllowAnonymousPublic: {string.Join("; ", withoutPolicy)}");
     }
 
     [Fact]
-    public void Infrastructure_endpoints_are_present_and_public()
+    public void InfrastructureEndpoints_WhenMapped_ArePresentAndPublic()
     {
-        var patterns = Endpoints().Select(e => e.RoutePattern.RawText).ToList();
-        patterns.ShouldContain("/health/live");
-        patterns.ShouldContain("/health/ready");
-        patterns.ShouldContain("/api/v1/openapi.json");
-        patterns.ShouldContain(p => p != null && p.StartsWith("/docs", StringComparison.Ordinal));
+        var patterns = Endpoints().Select(endpoint => endpoint.RoutePattern.RawText).ToList();
+        Assert.Contains("/health/live", patterns);
+        Assert.Contains("/health/ready", patterns);
+        Assert.Contains("/api/v1/openapi.json", patterns);
+        Assert.Contains(patterns, permission => permission != null && permission.StartsWith("/docs", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void Required_permissions_exist_in_the_Annex_A_catalog()
+    public void RequiredPermissions_Always_ExistInAnnexACatalog()
     {
         var unknown = Endpoints()
-            .Select(e => e.Metadata.GetMetadata<PermissionRequirementMetadata>()?.Permission)
-            .Where(p => p is not null && !PermissionCodes.All.Contains(p))
+            .Select(endpoint => endpoint.Metadata.GetMetadata<PermissionRequirementMetadata>()?.Permission)
+            .Where(permission => permission is not null && !PermissionCodes.All.Contains(permission))
             .Distinct()
             .ToList();
 
-        unknown.ShouldBeEmpty($"Unknown permission codes: {string.Join(", ", unknown)}");
+        Assert.True(!unknown.Any(), $"Unknown permission codes: {string.Join(", ", unknown)}");
     }
 
     [Fact]
-    public void Every_sensitive_permission_guarding_an_endpoint_appears_in_an_audited_action()
+    public void SensitivePermissions_GuardingEndpoints_AppearInAuditedAction()
     {
         var audited = Architecture.Modules
-            .SelectMany(m => Architecture.SafeTypes(m.Assembly))
-            .SelectMany(t => t.GetCustomAttributes(typeof(AuditedAttribute), inherit: false).Cast<AuditedAttribute>())
-            .Select(a => a.Permission)
+            .SelectMany(moduleAssembly => Architecture.SafeTypes(moduleAssembly.Assembly))
+            .SelectMany(type => type.GetCustomAttributes(typeof(AuditedAttribute), inherit: false).Cast<AuditedAttribute>())
+            .Select(attribute => attribute.Permission)
             .ToHashSet();
 
-        audited.Where(p => !PermissionCodes.All.Contains(p)).ShouldBeEmpty("[Audited] must name a permission of Annex A");
+        Assert.True(!(audited.Where(permission => !PermissionCodes.All.Contains(permission))).Any(), "[Audited] must name a permission of Annex A");
 
         var guardedSensitive = Endpoints()
-            .Select(e => e.Metadata.GetMetadata<PermissionRequirementMetadata>()?.Permission)
-            .Where(p => p is not null && PermissionCodes.IsSensitive(p))
+            .Select(endpoint => endpoint.Metadata.GetMetadata<PermissionRequirementMetadata>()?.Permission)
+            .Where(permission => permission is not null && PermissionCodes.IsSensitive(permission))
             .Distinct()
             .ToList();
 
-        guardedSensitive.Where(p => !audited.Contains(p!)).ShouldBeEmpty("Sensitive permissions need an [Audited(\"perm\")] command or IAuditableCommand");
+        Assert.True(!(guardedSensitive.Where(permission => !audited.Contains(permission!))).Any(), "Sensitive permissions need an [Audited(\"perm\")] command or IAuditableCommand");
     }
 
     [Fact]
-    public void Every_module_registers_its_migrator_in_the_api_host()
+    public void Modules_InApiHost_RegisterTheirMigrator()
     {
-        var registered = _factory.Services.GetServices<IModuleMigrator>().Select(m => m.Module).ToHashSet();
+        var registered = _factory.Services.GetServices<IModuleMigrator>().Select(moduleAssembly => moduleAssembly.Module).ToHashSet();
 
         // Contracts-only modules (a port published before its module exists) have no installer yet.
-        foreach (var module in Architecture.ModuleNames.Where(n => Architecture.Modules.Any(m => m.Module == n && m.Layer == Layer.Infrastructure)))
+        foreach (var module in Architecture.ModuleNames.Where(name => Architecture.Modules.Any(moduleAssembly => moduleAssembly.Module == name && moduleAssembly.Layer == Layer.Infrastructure)))
         {
-            registered.ShouldContain(module, $"module {module} must register an IModuleMigrator (RegisterMigrators)");
+            Assert.True(registered.Contains(module), $"module {module} must register an IModuleMigrator (RegisterMigrators)");
         }
 
-        _factory.Services.GetServices<IModuleInstaller>().ShouldBeEmpty(); // production hosts keep installers out of DI
+        Assert.Empty(_factory.Services.GetServices<IModuleInstaller>()); // production hosts keep installers out of DI
     }
 
     public sealed class ApiFactory : WebApplicationFactory<Program>

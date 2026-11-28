@@ -1,13 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Pagination;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Contracts;
-using OpenPos.Modules.Inventory.Application.Abstractions;
-using OpenPos.Modules.Inventory.Application.Adjustments;
-using OpenPos.Modules.Inventory.Application.Stock;
-using OpenPos.Modules.Inventory.Domain;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Inventory.Infrastructure.Queries;
 
@@ -15,6 +6,9 @@ namespace OpenPos.Modules.Inventory.Infrastructure.Queries;
 /// Dapper reads of the module. Variant data (SKU, name, threshold) comes from <see cref="ICatalogReader"/>; the stock tables never join
 /// catalog tables, so threshold-based filters page through stock rows and filter with the catalog data in memory.
 /// </summary>
+/// <param name="session">The shared database session (Dapper).</param>
+/// <param name="catalog">Reads variant data from the Catalog module.</param>
+/// <param name="clock">Source of the current instant.</param>
 internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalog, IClock clock) : IInventoryQueries
 {
     private const int LowScanBatch = 500;
@@ -23,10 +17,11 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
-    private static DateTimeOffset? Utc(DateTime? value) => value is { } v ? Utc(v) : null;
+    private static DateTimeOffset? Utc(DateTime? value) => value is { } moment ? Utc(moment) : null;
 
     // ---- stock levels ----
 
+    /// <inheritdoc />
     public async Task<CursorPage<StockLevelDto>> ListStockAsync(StockListFilter filter, CancellationToken cancellationToken)
     {
         Guid[]? restrict = null;
@@ -66,7 +61,7 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
             }
 
             after = rows[^1].VariantId;
-            var variants = await catalog.GetVariantsAsync([.. rows.Select(r => r.VariantId)], cancellationToken);
+            var variants = await catalog.GetVariantsAsync([.. rows.Select(row => row.VariantId)], cancellationToken);
             foreach (var row in rows)
             {
                 var dto = Map(row, variants.GetValueOrDefault(row.VariantId));
@@ -86,6 +81,7 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
         return new CursorPage<StockLevelDto>(collected, null);
     }
 
+    /// <inheritdoc />
     public async Task<StockLevelDto?> GetLevelAsync(Guid branchId, Guid variantId, CancellationToken cancellationToken)
     {
         var row = await session.QuerySingleOrDefaultAsync<LevelRow>(
@@ -109,12 +105,13 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
             row.AvgCost,
             threshold,
             row.LowStockThreshold,
-            threshold is { } t && row.OnHand <= t,
+            threshold is { } effective && row.OnHand <= effective,
             Utc(row.UpdatedAt));
     }
 
     // ---- movements ----
 
+    /// <inheritdoc />
     public async Task<CursorPage<StockMovementDto>> ListMovementsAsync(Guid branchId, Guid variantId, int limit, string? cursor, CancellationToken cancellationToken)
     {
         var has = CursorCodec.TryDecode<MovementPosition>(cursor, out var position);
@@ -133,18 +130,20 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
         var page = rows.Take(limit).ToList();
         var next = rows.Count > limit ? CursorCodec.Encode(new MovementPosition(page[^1].CreatedAt, page[^1].Id)) : null;
         return new CursorPage<StockMovementDto>(
-            [.. page.Select(r => new StockMovementDto(r.Id, r.BranchId, r.VariantId, r.Type, r.Quantity, r.UnitCost, r.BalanceAfter, r.SourceType, r.SourceId, r.ReasonCode, r.Note, r.CreatedBy, Utc(r.CreatedAt), r.OfflineOrigin))],
+            [.. page.Select(row => new StockMovementDto(row.Id, row.BranchId, row.VariantId, row.Type, row.Quantity, row.UnitCost, row.BalanceAfter, row.SourceType, row.SourceId, row.ReasonCode, row.Note, row.CreatedBy, Utc(row.CreatedAt), row.OfflineOrigin))],
             next);
     }
 
     // ---- adjustments ----
 
+    /// <inheritdoc />
     public async Task<StockAdjustmentDto?> GetAdjustmentAsync(Guid id, CancellationToken cancellationToken)
     {
         var rows = await AdjustmentRowsAsync("WHERE id = @id", new { id }, 1, cancellationToken);
         return rows.Count == 0 ? null : (await ToAdjustmentDtosAsync(rows, cancellationToken))[0];
     }
 
+    /// <inheritdoc />
     public async Task<CursorPage<StockAdjustmentDto>> ListAdjustmentsAsync(Guid branchId, string? status, int limit, string? cursor, CancellationToken cancellationToken)
     {
         var before = CursorCodec.TryDecode<NumberPosition>(cursor, out var position) ? position.Number : long.MaxValue;
@@ -178,47 +177,49 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
             return [];
         }
 
-        var ids = rows.Select(r => r.Id).ToArray();
+        var ids = rows.Select(row => row.Id).ToArray();
         var lines = (await session.QueryAsync<AdjustmentLineRow>(
             "SELECT id, adjustment_id, line_no, variant_id, quantity_delta, unit_cost FROM inventory.stock_adjustment_lines WHERE adjustment_id = ANY(@ids) ORDER BY adjustment_id, line_no",
             new { ids },
             cancellationToken)).ToList();
-        var variants = await catalog.GetVariantsAsync([.. lines.Select(l => l.VariantId).Distinct()], cancellationToken);
+        var variants = await catalog.GetVariantsAsync([.. lines.Select(line => line.VariantId).Distinct()], cancellationToken);
 
         return
         [
-            .. rows.Select(r => new StockAdjustmentDto(
-                r.Id,
-                r.BranchId,
-                r.Number,
-                StockAdjustment.Format(r.Number),
-                r.Status,
-                r.ReasonCode,
-                r.Note,
-                r.ReversesId,
-                r.PostedBy,
-                Utc(r.PostedAt),
-                r.TotalValue,
-                Utc(r.CreatedAt),
-                r.CreatedBy,
-                r.Version,
-                [.. lines.Where(l => l.AdjustmentId == r.Id).Select(l => new AdjustmentLineDto(
-                    l.Id,
-                    l.LineNo,
-                    l.VariantId,
-                    variants.GetValueOrDefault(l.VariantId)?.Sku ?? string.Empty,
-                    variants.GetValueOrDefault(l.VariantId)?.DisplayName ?? string.Empty,
-                    l.QuantityDelta,
-                    l.UnitCost))])),
+            .. rows.Select(row => new StockAdjustmentDto(
+                row.Id,
+                row.BranchId,
+                row.Number,
+                StockAdjustment.Format(row.Number),
+                row.Status,
+                row.ReasonCode,
+                row.Note,
+                row.ReversesId,
+                row.PostedBy,
+                Utc(row.PostedAt),
+                row.TotalValue,
+                Utc(row.CreatedAt),
+                row.CreatedBy,
+                row.Version,
+                [.. lines.Where(line => line.AdjustmentId == row.Id).Select(line => new AdjustmentLineDto(
+                    line.Id,
+                    line.LineNo,
+                    line.VariantId,
+                    variants.GetValueOrDefault(line.VariantId)?.Sku ?? string.Empty,
+                    variants.GetValueOrDefault(line.VariantId)?.DisplayName ?? string.Empty,
+                    line.QuantityDelta,
+                    line.UnitCost))])),
         ];
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<AdjustmentReasonDto>> ListReasonsAsync(CancellationToken cancellationToken) =>
         [.. (await session.QueryAsync<ReasonRow>("SELECT code, name, direction, requires_note, status FROM inventory.adjustment_reasons ORDER BY sort_order, code", null, cancellationToken))
-            .Select(r => new AdjustmentReasonDto(r.Code, r.Name, r.Direction, r.RequiresNote, r.Status == "ACTIVE"))];
+            .Select(row => new AdjustmentReasonDto(row.Code, row.Name, row.Direction, row.RequiresNote, row.Status == "ACTIVE"))];
 
     // ---- alerts and discrepancies ----
 
+    /// <inheritdoc />
     public async Task<CursorPage<StockAlertDto>> ListAlertsAsync(Guid? branchId, string? status, int limit, string? cursor, CancellationToken cancellationToken)
     {
         var has = CursorCodec.TryDecode<MovementPosition>(cursor, out var position);
@@ -227,11 +228,12 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
             new { branchId, status, has, at = has ? position!.At : DateTime.UnixEpoch, id = has ? position!.Id : Guid.Empty, take = limit + 1 },
             cancellationToken)).ToList();
         var page = rows.Take(limit).ToList();
-        var variants = await catalog.GetVariantsAsync([.. page.Select(r => r.VariantId).Distinct()], cancellationToken);
+        var variants = await catalog.GetVariantsAsync([.. page.Select(row => row.VariantId).Distinct()], cancellationToken);
         var next = rows.Count > limit ? CursorCodec.Encode(new MovementPosition(page[^1].TriggeredAt, page[^1].Id)) : null;
-        return new CursorPage<StockAlertDto>([.. page.Select(r => MapAlert(r, variants.GetValueOrDefault(r.VariantId)))], next);
+        return new CursorPage<StockAlertDto>([.. page.Select(row => MapAlert(row, variants.GetValueOrDefault(row.VariantId)))], next);
     }
 
+    /// <inheritdoc />
     public async Task<StockAlertDto?> GetAlertAsync(Guid id, CancellationToken cancellationToken)
     {
         var row = await session.QuerySingleOrDefaultAsync<AlertRow>(AlertSql("WHERE id = @id"), new { id }, cancellationToken);
@@ -241,9 +243,10 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
     private static string AlertSql(string tail) =>
         $"SELECT id, branch_id, variant_id, threshold, on_hand_at_trigger, status, triggered_at, cleared_at FROM inventory.stock_alerts {tail}";
 
-    private static StockAlertDto MapAlert(AlertRow r, SellableVariant? v) =>
-        new(r.Id, r.BranchId, r.VariantId, v?.Sku ?? string.Empty, v?.DisplayName ?? string.Empty, r.Threshold, r.OnHandAtTrigger, r.Status, Utc(r.TriggeredAt), Utc(r.ClearedAt));
+    private static StockAlertDto MapAlert(AlertRow row, SellableVariant? variant) =>
+        new(row.Id, row.BranchId, row.VariantId, variant?.Sku ?? string.Empty, variant?.DisplayName ?? string.Empty, row.Threshold, row.OnHandAtTrigger, row.Status, Utc(row.TriggeredAt), Utc(row.ClearedAt));
 
+    /// <inheritdoc />
     public async Task<CursorPage<StockDiscrepancyDto>> ListDiscrepanciesAsync(Guid? branchId, string? status, int limit, string? cursor, CancellationToken cancellationToken)
     {
         var has = CursorCodec.TryDecode<MovementPosition>(cursor, out var position);
@@ -252,11 +255,12 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
             new { branchId, status, has, at = has ? position!.At : DateTime.UnixEpoch, id = has ? position!.Id : Guid.Empty, take = limit + 1 },
             cancellationToken)).ToList();
         var page = rows.Take(limit).ToList();
-        var variants = await catalog.GetVariantsAsync([.. page.Select(r => r.VariantId).Distinct()], cancellationToken);
+        var variants = await catalog.GetVariantsAsync([.. page.Select(row => row.VariantId).Distinct()], cancellationToken);
         var next = rows.Count > limit ? CursorCodec.Encode(new MovementPosition(page[^1].CreatedAt, page[^1].Id)) : null;
-        return new CursorPage<StockDiscrepancyDto>([.. page.Select(r => MapDiscrepancy(r, variants.GetValueOrDefault(r.VariantId)))], next);
+        return new CursorPage<StockDiscrepancyDto>([.. page.Select(row => MapDiscrepancy(row, variants.GetValueOrDefault(row.VariantId)))], next);
     }
 
+    /// <inheritdoc />
     public async Task<StockDiscrepancyDto?> GetDiscrepancyAsync(Guid id, CancellationToken cancellationToken)
     {
         var row = await session.QuerySingleOrDefaultAsync<DiscrepancyRow>(DiscrepancySql("WHERE id = @id"), new { id }, cancellationToken);
@@ -266,11 +270,12 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
     private static string DiscrepancySql(string tail) =>
         $"SELECT id, branch_id, variant_id, sale_id, quantity_short, status, created_at, resolved_by, resolved_at, resolution_note FROM inventory.stock_discrepancies {tail}";
 
-    private static StockDiscrepancyDto MapDiscrepancy(DiscrepancyRow r, SellableVariant? v) =>
-        new(r.Id, r.BranchId, r.VariantId, v?.Sku ?? string.Empty, v?.DisplayName ?? string.Empty, r.SaleId, r.QuantityShort, r.Status, Utc(r.CreatedAt), r.ResolvedBy, Utc(r.ResolvedAt), r.ResolutionNote);
+    private static StockDiscrepancyDto MapDiscrepancy(DiscrepancyRow row, SellableVariant? variant) =>
+        new(row.Id, row.BranchId, row.VariantId, variant?.Sku ?? string.Empty, variant?.DisplayName ?? string.Empty, row.SaleId, row.QuantityShort, row.Status, Utc(row.CreatedAt), row.ResolvedBy, Utc(row.ResolvedAt), row.ResolutionNote);
 
     // ---- reorder suggestions ----
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ReorderSuggestionDto>> ReorderSuggestionsAsync(Guid branchId, CancellationToken cancellationToken)
     {
         var low = new List<StockLevelDto>();
@@ -296,23 +301,23 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
             WHERE branch_id = @branchId AND type IN ('SALE', 'SALE_VOID') AND created_at >= @since AND variant_id = ANY(@ids)
             GROUP BY variant_id
             """,
-            new { branchId, since, ids = low.Select(l => l.VariantId).ToArray() },
-            cancellationToken)).ToDictionary(r => r.VariantId, r => r.NetUnits);
+            new { branchId, since, ids = low.Select(level => level.VariantId).ToArray() },
+            cancellationToken)).ToDictionary(row => row.VariantId, row => row.NetUnits);
 
         return
         [
-            .. low.Select(l =>
+            .. low.Select(level =>
                 {
-                    var netUnits = Math.Max(net.GetValueOrDefault(l.VariantId), 0m);
+                    var netUnits = Math.Max(net.GetValueOrDefault(level.VariantId), 0m);
                     var avgDaily = decimal.Round(netUnits / 30m, 3);
-                    decimal? cover = netUnits > 0 ? decimal.Round(Math.Max(l.OnHand, 0m) / (netUnits / 30m), 3) : null;
+                    decimal? cover = netUnits > 0 ? decimal.Round(Math.Max(level.OnHand, 0m) / (netUnits / 30m), 3) : null;
 
                     // Enough to cover another 30 days at the pace of the last 30.
-                    var suggested = decimal.Round(Math.Max(netUnits - l.OnHand, 0m), 3);
-                    return new ReorderSuggestionDto(l.VariantId, l.Sku, l.DisplayName, l.OnHand, l.Threshold ?? 0m, avgDaily, cover, suggested);
+                    var suggested = decimal.Round(Math.Max(netUnits - level.OnHand, 0m), 3);
+                    return new ReorderSuggestionDto(level.VariantId, level.Sku, level.DisplayName, level.OnHand, level.Threshold ?? 0m, avgDaily, cover, suggested);
                 })
-                .OrderBy(s => s.DaysOfCover ?? decimal.MaxValue)
-                .ThenBy(s => s.Sku, StringComparer.Ordinal),
+                .OrderBy(suggestion => suggestion.DaysOfCover ?? decimal.MaxValue)
+                .ThenBy(suggestion => suggestion.Sku, StringComparer.Ordinal),
         ];
     }
 

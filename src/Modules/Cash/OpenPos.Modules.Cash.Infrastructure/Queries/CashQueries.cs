@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Application.Movements;
-using OpenPos.Modules.Cash.Application.Reports;
-using OpenPos.Modules.Cash.Domain;
 
 namespace OpenPos.Modules.Cash.Infrastructure.Queries;
 
@@ -89,23 +83,23 @@ internal sealed class CashQueries(IDbSession session) : ICashQueries
 
         return
         [
-            .. rows.Select(r => new CashMovementDto(
-                r.Id,
-                r.SessionId,
-                r.Number,
-                Enum.Parse<MovementType>(r.Type, ignoreCase: true),
-                r.Amount,
-                r.ReasonCode,
-                r.Note,
-                r.ReferenceType,
-                r.ReferenceId,
-                r.ReversesId,
-                r.ReversedById,
-                r.ReversedById is not null,
-                r.AuthorizedBy,
-                r.IsAutomatic,
-                new DateTimeOffset(DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc), TimeSpan.Zero),
-                r.CreatedBy)),
+            .. rows.Select(row => new CashMovementDto(
+                row.Id,
+                row.SessionId,
+                row.Number,
+                Enum.Parse<MovementType>(row.Type, ignoreCase: true),
+                row.Amount,
+                row.ReasonCode,
+                row.Note,
+                row.ReferenceType,
+                row.ReferenceId,
+                row.ReversesId,
+                row.ReversedById,
+                row.ReversedById is not null,
+                row.AuthorizedBy,
+                row.IsAutomatic,
+                new DateTimeOffset(DateTime.SpecifyKind(row.CreatedAt, DateTimeKind.Utc), TimeSpan.Zero),
+                row.CreatedBy)),
         ];
     }
 
@@ -129,20 +123,20 @@ internal sealed class CashQueries(IDbSession session) : ICashQueries
 
         return
         [
-            .. rows.Select(r => new ClosedSessionRow(
-                r.Id,
-                r.Number,
-                r.RegisterId,
-                r.BranchId,
-                r.OpenedBy,
-                r.OpenedAt,
-                r.ClosedAt,
-                r.ExpectedCash,
-                r.CountedCash,
-                r.CashDifference,
-                r.ClosingTolerance,
-                r.ApprovedBy,
-                r.ClosingNote)),
+            .. rows.Select(row => new ClosedSessionRow(
+                row.Id,
+                row.Number,
+                row.RegisterId,
+                row.BranchId,
+                row.OpenedBy,
+                row.OpenedAt,
+                row.ClosedAt,
+                row.ExpectedCash,
+                row.CountedCash,
+                row.CashDifference,
+                row.ClosingTolerance,
+                row.ApprovedBy,
+                row.ClosingNote)),
         ];
     }
 }

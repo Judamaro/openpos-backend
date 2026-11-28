@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -24,8 +19,8 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     public async Task An_empty_log_verifies_as_valid()
     {
         var result = await VerifyAsync();
-        result.Valid.ShouldBeTrue();
-        result.EntriesChecked.ShouldBe(0);
+        Assert.True(result.Valid);
+        Assert.Equal(0, result.EntriesChecked);
     }
 
     [Fact]
@@ -38,11 +33,11 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 
         var result = await VerifyAsync();
 
-        result.Valid.ShouldBeTrue();
-        result.EntriesChecked.ShouldBe(5);
-        (await ScalarAsync<string>("SELECT prev_hash FROM platform.audit_log ORDER BY seq LIMIT 1")).ShouldBe(string.Empty);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log a JOIN platform.audit_log b ON b.prev_hash = a.hash")).ShouldBe(4);
-        (await ScalarAsync<int>("SELECT length(hash) FROM platform.audit_log LIMIT 1")).ShouldBe(64);
+        Assert.True(result.Valid);
+        Assert.Equal(5, result.EntriesChecked);
+        Assert.Equal(string.Empty, (await ScalarAsync<string>("SELECT prev_hash FROM platform.audit_log ORDER BY seq LIMIT 1")));
+        Assert.Equal(4, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log a JOIN platform.audit_log b ON b.prev_hash = a.hash")));
+        Assert.Equal(64, (await ScalarAsync<int>("SELECT length(hash) FROM platform.audit_log LIMIT 1")));
     }
 
     [Fact]
@@ -58,9 +53,9 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 
         var result = await VerifyAsync();
 
-        result.Valid.ShouldBeFalse();
-        result.FirstBrokenId.ShouldBe(victim);
-        result.EntriesChecked.ShouldBe(2);
+        Assert.False(result.Valid);
+        Assert.Equal(victim, result.FirstBrokenId);
+        Assert.Equal(2, result.EntriesChecked);
     }
 
     [Fact]
@@ -87,24 +82,24 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         });
 
         await ExecuteSqlAsync("UPDATE platform.audit_log SET after = '{\"value\": 999}'::json WHERE id = @id", ("id", ids[2]));
-        (await VerifyAsync()).FirstBrokenId.ShouldBe(ids[2]);
+        Assert.Equal(ids[2], (await VerifyAsync()).FirstBrokenId);
 
         // Deleting an entry breaks the link of its successor.
         await ExecuteSqlAsync("UPDATE platform.audit_log SET after = '{\"value\":2}'::json WHERE id = @id", ("id", ids[2]));
-        (await VerifyAsync()).Valid.ShouldBeTrue();
+        Assert.True((await VerifyAsync()).Valid);
         await ExecuteSqlAsync("DELETE FROM platform.audit_log WHERE id = @id", ("id", ids[1]));
-        (await VerifyAsync()).FirstBrokenId.ShouldBe(ids[2]);
+        Assert.Equal(ids[2], (await VerifyAsync()).FirstBrokenId);
     }
 
     [Fact]
     public async Task Concurrent_writers_still_produce_a_valid_chain()
     {
-        await Task.WhenAll(Enumerable.Range(0, 25).Select(i => RecordAsync(new AuditEntry("probe.concurrent", "item", i.ToString()))));
+        await Task.WhenAll(Enumerable.Range(0, 25).Select(index => RecordAsync(new AuditEntry("probe.concurrent", "item", index.ToString()))));
 
         var result = await VerifyAsync();
 
-        result.Valid.ShouldBeTrue();
-        result.EntriesChecked.ShouldBe(25);
+        Assert.True(result.Valid);
+        Assert.Equal(25, result.EntriesChecked);
     }
 
     [Fact]
@@ -118,8 +113,8 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         var middle = await ScalarAsync<DateTime>("SELECT created_at FROM platform.audit_log ORDER BY seq OFFSET 1 LIMIT 1");
         var result = await VerifyAsync(from: new DateTimeOffset(DateTime.SpecifyKind(middle, DateTimeKind.Utc)));
 
-        result.Valid.ShouldBeTrue();
-        result.EntriesChecked.ShouldBe(2);
+        Assert.True(result.Valid);
+        Assert.Equal(2, result.EntriesChecked);
     }
 
     [Fact]
@@ -134,11 +129,11 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 
         var stored = (await ScalarAsync<string>("SELECT concat_ws(' ', entity_id, before::text, after::text) FROM platform.audit_log"))!;
 
-        stored.ShouldNotContain("4111");
-        stored.ShouldNotContain("5555555555554444");
-        stored.ShouldContain("[PAN ****1111]");
-        stored.ShouldContain("ok-482913");
-        (await VerifyAsync()).Valid.ShouldBeTrue();
+        Assert.DoesNotContain("4111", stored);
+        Assert.DoesNotContain("5555555555554444", stored);
+        Assert.Contains("[PAN ****1111]", stored);
+        Assert.Contains("ok-482913", stored);
+        Assert.True((await VerifyAsync()).Valid);
     }
 
     [Fact]
@@ -151,14 +146,14 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
             await tx.RollbackAsync();
         });
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")).ShouldBe(0);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")));
     }
 
     [Fact]
     public async Task Recording_without_an_open_transaction_uses_its_own()
     {
         await WithScopeAsync(sp => sp.GetRequiredService<IAuditLog>().RecordAsync(new AuditEntry("probe.standalone")));
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")).ShouldBe(1);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")));
     }
 
     [Fact]
@@ -170,14 +165,14 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         await connection.OpenAsync();
         await Exec(connection, "SET ROLE openpos_app");
 
-        (await Scalar(connection, "SELECT count(*) FROM platform.audit_log")).ShouldBe(1);
+        Assert.Equal(1, (await Scalar(connection, "SELECT count(*) FROM platform.audit_log")));
 
-        var update = await Should.ThrowAsync<PostgresException>(() => Exec(connection, "UPDATE platform.audit_log SET action = 'x'"));
-        update.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
-        var delete = await Should.ThrowAsync<PostgresException>(() => Exec(connection, "DELETE FROM platform.audit_log"));
-        delete.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
-        var truncate = await Should.ThrowAsync<PostgresException>(() => Exec(connection, "TRUNCATE platform.audit_log"));
-        truncate.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+        var update = await Assert.ThrowsAsync<PostgresException>(() => Exec(connection, "UPDATE platform.audit_log SET action = 'x'"));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, update.SqlState);
+        var delete = await Assert.ThrowsAsync<PostgresException>(() => Exec(connection, "DELETE FROM platform.audit_log"));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, delete.SqlState);
+        var truncate = await Assert.ThrowsAsync<PostgresException>(() => Exec(connection, "TRUNCATE platform.audit_log"));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, truncate.SqlState);
 
         await Exec(connection, "INSERT INTO platform.audit_log (id, created_at, action, prev_hash, hash) VALUES (gen_random_uuid(), now(), 'x', '', 'h')");
         await Exec(connection, "INSERT INTO platform.outbox (id, type, occurred_at, payload) VALUES (gen_random_uuid(), 't', now(), '{}')");
@@ -198,17 +193,17 @@ public sealed class AuditTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     [Fact]
     public async Task The_table_is_partitioned_by_month_with_a_default_partition_and_the_documented_indexes()
     {
-        (await ScalarAsync<string>("SELECT partstrat::text FROM pg_partitioned_table WHERE partrelid = 'platform.audit_log'::regclass")).ShouldBe("r");
-        (await ScalarAsync<long>("SELECT count(*) FROM pg_inherits WHERE inhparent = 'platform.audit_log'::regclass")).ShouldBeGreaterThanOrEqualTo(14); // default + current + 12 ahead
-        (await ScalarAsync<long>("SELECT count(*) FROM pg_class WHERE relname = 'audit_log_default'")).ShouldBe(1);
+        Assert.Equal("r", (await ScalarAsync<string>("SELECT partstrat::text FROM pg_partitioned_table WHERE partrelid = 'platform.audit_log'::regclass")));
+        Assert.True(((await ScalarAsync<long>("SELECT count(*) FROM pg_inherits WHERE inhparent = 'platform.audit_log'::regclass"))) >= 14); // default + current + 12 ahead
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM pg_class WHERE relname = 'audit_log_default'")));
 
         var indexes = (await ScalarAsync<string>("SELECT string_agg(indexdef, ' | ') FROM pg_indexes WHERE schemaname = 'platform' AND tablename = 'audit_log'"))!;
-        indexes.ShouldContain("(created_at)");
-        indexes.ShouldContain("(actor_id, created_at)");
-        indexes.ShouldContain("(entity_type, entity_id)");
+        Assert.Contains("(created_at)", indexes);
+        Assert.Contains("(actor_id, created_at)", indexes);
+        Assert.Contains("(entity_type, entity_id)", indexes);
 
         // The maintenance function is idempotent.
-        (await ScalarAsync<int>("SELECT platform.ensure_audit_partitions(12)")).ShouldBe(0);
-        (await ScalarAsync<int>("SELECT platform.ensure_audit_partitions(14)")).ShouldBeGreaterThan(0);
+        Assert.Equal(0, (await ScalarAsync<int>("SELECT platform.ensure_audit_partitions(12)")));
+        Assert.True(((await ScalarAsync<int>("SELECT platform.ensure_audit_partitions(14)"))) > 0);
     }
 }

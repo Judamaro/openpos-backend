@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using MigraDoc.DocumentObjectModel;
-using MigraDoc.DocumentObjectModel.Tables;
-using MigraDoc.Rendering;
-using OpenPos.Application.Abstractions.Reporting;
-using OpenPos.Infrastructure.Reporting;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Application.Sessions;
 
 namespace OpenPos.Modules.Cash.Infrastructure.Services;
 
@@ -30,8 +22,8 @@ internal sealed class ZReportRenderer : IZReportRenderer
 
         var section = document.AddSection();
         section.PageSetup.PageFormat = PageFormat.A4;
-        section.PageSetup.LeftMargin = section.PageSetup.RightMargin = Unit.FromCentimeter(1.8);
-        section.PageSetup.TopMargin = section.PageSetup.BottomMargin = Unit.FromCentimeter(1.5);
+        section.PageSetup.LeftMargin = section.PageSetup.RightMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.8);
+        section.PageSetup.TopMargin = section.PageSetup.BottomMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.5);
 
         var business = report.Business;
         Paragraph(section, business.TradeName ?? business.LegalName, 14, bold: true, center: true);
@@ -43,7 +35,7 @@ internal sealed class ZReportRenderer : IZReportRenderer
         Paragraph(section, $"NIT {business.TaxId}", 9, center: true);
         if (!string.IsNullOrWhiteSpace(business.Address) || !string.IsNullOrWhiteSpace(business.City))
         {
-            Paragraph(section, string.Join(" - ", new[] { business.Address, business.City }.Where(v => !string.IsNullOrWhiteSpace(v))), 9, center: true);
+            Paragraph(section, string.Join(" - ", new[] { business.Address, business.City }.Where(item => !string.IsNullOrWhiteSpace(item))), 9, center: true);
         }
 
         Paragraph(section, $"REPORTE Z - SESIÓN {report.Session.Number}", 12, bold: true, center: true, spaceBefore: 8, spaceAfter: 6);
@@ -83,7 +75,7 @@ internal sealed class ZReportRenderer : IZReportRenderer
         Grid(
             section,
             ["Método", "Esperado", "Declarado", "Diferencia"],
-            [.. report.Methods.Select(m => (IReadOnlyList<string>)[m.Name, m.ExpectedAmount is { } e ? Money(e) : "-", m.CountedAmount is { } d ? Money(d) : "-", m.Difference is { } f ? Money(f) : "-"])],
+            [.. report.Methods.Select(method => (IReadOnlyList<string>)[method.Name, method.ExpectedAmount is { } e ? Money(e) : "-", method.CountedAmount is { } d ? Money(d) : "-", method.Difference is { } f ? Money(f) : "-"])],
             [5, 3.7, 3.7, 3.7]);
 
         var sales = report.Sales;
@@ -100,7 +92,7 @@ internal sealed class ZReportRenderer : IZReportRenderer
             Grid(
                 section,
                 ["Impuesto", "Tarifa %", "Base", "Impuesto"],
-                [.. sales.Taxes.Select(t => (IReadOnlyList<string>)[t.Name, (t.Rate * 100m).ToString("0.##", CultureInfo.InvariantCulture), Money(t.TaxableBase), Money(t.TaxAmount)])],
+                [.. sales.Taxes.Select(taxe => (IReadOnlyList<string>)[taxe.Name, (taxe.Rate * 100m).ToString("0.##", CultureInfo.InvariantCulture), Money(taxe.TaxableBase), Money(taxe.TaxAmount)])],
                 [5, 2.5, 4.4, 4.4]);
         }
 
@@ -109,7 +101,7 @@ internal sealed class ZReportRenderer : IZReportRenderer
             Grid(
                 section,
                 ["Cajero", "Ventas", "Total"],
-                [.. sales.SoldByCashier.Select(x => (IReadOnlyList<string>)[x.Name ?? x.CashierId.ToString(), x.SalesCount.ToString(CultureInfo.InvariantCulture), Money(x.Amount)])],
+                [.. sales.SoldByCashier.Select(item => (IReadOnlyList<string>)[item.Name ?? item.CashierId.ToString(), item.SalesCount.ToString(CultureInfo.InvariantCulture), Money(item.Amount)])],
                 [8, 3, 5]);
         }
 
@@ -123,7 +115,7 @@ internal sealed class ZReportRenderer : IZReportRenderer
             Grid(
                 section,
                 ["#", "Tipo", "Motivo", "Monto", "Nota"],
-                [.. report.Movements.Select(m => (IReadOnlyList<string>)[m.Number.ToString(CultureInfo.InvariantCulture), m.Type == Domain.MovementType.In ? "Ingreso" : "Retiro", m.ReasonCode, Money(m.Amount), (m.Reversed ? "[revertido] " : string.Empty) + m.Note])],
+                [.. report.Movements.Select(movement => (IReadOnlyList<string>)[movement.Number.ToString(CultureInfo.InvariantCulture), movement.Type == Domain.MovementType.In ? "Ingreso" : "Retiro", movement.ReasonCode, Money(movement.Amount), (movement.Reversed ? "[revertido] " : string.Empty) + movement.Note])],
                 [1, 2, 3.5, 3, 7.4]);
         }
 
@@ -140,8 +132,8 @@ internal sealed class ZReportRenderer : IZReportRenderer
         p.Format.Font.Size = size;
         p.Format.Font.Bold = bold;
         p.Format.Alignment = center ? ParagraphAlignment.Center : ParagraphAlignment.Left;
-        p.Format.SpaceBefore = Unit.FromPoint(spaceBefore);
-        p.Format.SpaceAfter = Unit.FromPoint(spaceAfter);
+        p.Format.SpaceBefore = MigraDoc.DocumentObjectModel.Unit.FromPoint(spaceBefore);
+        p.Format.SpaceAfter = MigraDoc.DocumentObjectModel.Unit.FromPoint(spaceAfter);
     }
 
     private static void Heading(Section section, string text)
@@ -149,16 +141,16 @@ internal sealed class ZReportRenderer : IZReportRenderer
         var p = section.AddParagraph(text);
         p.Format.Font.Size = 11;
         p.Format.Font.Bold = true;
-        p.Format.SpaceBefore = Unit.FromPoint(10);
-        p.Format.SpaceAfter = Unit.FromPoint(3);
+        p.Format.SpaceBefore = MigraDoc.DocumentObjectModel.Unit.FromPoint(10);
+        p.Format.SpaceAfter = MigraDoc.DocumentObjectModel.Unit.FromPoint(3);
         p.Format.Borders.Bottom.Width = 0.5;
     }
 
     private static void Pairs(Section section, params (string Label, string Value)[] pairs)
     {
         var table = section.AddTable();
-        table.AddColumn(Unit.FromCentimeter(8));
-        table.AddColumn(Unit.FromCentimeter(9.4));
+        table.AddColumn(MigraDoc.DocumentObjectModel.Unit.FromCentimeter(8));
+        table.AddColumn(MigraDoc.DocumentObjectModel.Unit.FromCentimeter(9.4));
         foreach (var (label, value) in pairs)
         {
             var row = table.AddRow();
@@ -174,7 +166,7 @@ internal sealed class ZReportRenderer : IZReportRenderer
         table.Borders.Color = Colors.Gray;
         for (var i = 0; i < headers.Length; i++)
         {
-            var column = table.AddColumn(Unit.FromCentimeter(widthsCm[i]));
+            var column = table.AddColumn(MigraDoc.DocumentObjectModel.Unit.FromCentimeter(widthsCm[i]));
             column.Format.Alignment = i == 0 ? ParagraphAlignment.Left : ParagraphAlignment.Right;
         }
 

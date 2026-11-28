@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Text;
-using System.Text.Json.Nodes;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Sales.Contracts;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -20,7 +15,7 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
     {
         var id = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId, note: "Turno"));
         var counted = 100000m + difference;
-        (await StartClosingAsync(cashier.Client, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await StartClosingAsync(cashier.Client, id)).StatusCode);
         await OkAsync(await DeclareAsync(cashier.Client, id, Money(counted), floatLeft: Money(counted)));
         var closer = Math.Abs(difference) > 2000m ? supervisor : cashier.Client;
         await OkAsync(await CloseAsync(closer, id, note: Math.Abs(difference) > 2000m ? "Faltante revisado" : null));
@@ -49,7 +44,7 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         return new Scenario(a, b, supervisor, supervisorUser, admin, [.. sessionsA], [.. sessionsB]);
     }
 
-    private static JsonNode Row(JsonNode report, Guid sessionId) => report["data"]!.AsArray().Single(r => r!["session_id"]!.GetValue<Guid>() == sessionId)!;
+    private static JsonNode Row(JsonNode report, Guid sessionId) => report["data"]!.AsArray().Single(node => node!["session_id"]!.GetValue<Guid>() == sessionId)!;
 
     [Fact]
     public async Task The_report_lists_the_closed_sessions_with_their_differences()
@@ -59,25 +54,25 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
 
         var report = await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}");
 
-        report["currency"]!.GetValue<string>().ShouldBe("COP");
-        report["data"]!.AsArray().Count.ShouldBe(5);
-        report["data"]!.AsArray().Any(r => r!["session_id"]!.GetValue<Guid>() == IdOf(open)).ShouldBeFalse("open sessions are not part of the report");
+        Assert.Equal("COP", report["currency"]!.GetValue<string>());
+        Assert.Equal(5, report["data"]!.AsArray().Count);
+        Assert.False(report["data"]!.AsArray().Any(node => node!["session_id"]!.GetValue<Guid>() == IdOf(open)), "open sessions are not part of the report");
         var second = Row(report, s.SessionsOfA[1]);
-        Dec(second["cash_difference"]).ShouldBe(-3000m);
-        Dec(second["expected_cash"]).ShouldBe(100000m);
-        Dec(second["counted_cash"]).ShouldBe(97000m);
-        second["out_of_tolerance"]!.GetValue<bool>().ShouldBeTrue();
-        second["approved_by_name"]!.GetValue<string>().ShouldContain("supervisor");
-        second["opened_by"]!.GetValue<Guid>().ShouldBe(s.A.User.Id);
-        second["register_name"]!.GetValue<string>().ShouldBe("Caja 1");
-        Row(report, s.SessionsOfA[0])["out_of_tolerance"]!.GetValue<bool>().ShouldBeFalse();
+        Assert.Equal(-3000m, Dec(second["cash_difference"]));
+        Assert.Equal(100000m, Dec(second["expected_cash"]));
+        Assert.Equal(97000m, Dec(second["counted_cash"]));
+        Assert.True(second["out_of_tolerance"]!.GetValue<bool>());
+        Assert.Contains("supervisor", second["approved_by_name"]!.GetValue<string>());
+        Assert.Equal(s.A.User.Id, second["opened_by"]!.GetValue<Guid>());
+        Assert.Equal("Caja 1", second["register_name"]!.GetValue<string>());
+        Assert.False(Row(report, s.SessionsOfA[0])["out_of_tolerance"]!.GetValue<bool>());
 
         var summary = report["summary"]!;
-        summary["sessions"]!.GetValue<int>().ShouldBe(5);
-        Dec(summary["surplus_total"]).ShouldBe(1500m);
-        Dec(summary["shortage_total"]).ShouldBe(-7000m);
-        Dec(summary["net"]).ShouldBe(-5500m);
-        summary["out_of_tolerance_sessions"]!.GetValue<int>().ShouldBe(2);
+        Assert.Equal(5, summary["sessions"]!.GetValue<int>());
+        Assert.Equal(1500m, Dec(summary["surplus_total"]));
+        Assert.Equal(-7000m, Dec(summary["shortage_total"]));
+        Assert.Equal(-5500m, Dec(summary["net"]));
+        Assert.Equal(2, summary["out_of_tolerance_sessions"]!.GetValue<int>());
     }
 
     [Fact]
@@ -90,23 +85,23 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         var report = await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences/by-cashier?from={Today()}&to={Today()}");
 
         var rows = report["data"]!.AsArray();
-        rows.Count.ShouldBe(2);
-        var a = rows.Single(r => r!["user_id"]!.GetValue<Guid>() == s.A.User.Id)!;
-        a["sessions"]!.GetValue<int>().ShouldBe(3);
-        Dec(a["surplus_total"]).ShouldBe(0m);
-        Dec(a["shortage_total"]).ShouldBe(-4500m);
-        Dec(a["net"]).ShouldBe(-4500m);
-        a["out_of_tolerance_sessions"]!.GetValue<int>().ShouldBe(1);
-        a["authorized_voids"]!.GetValue<int>().ShouldBe(3);
-        a["name"]!.GetValue<string>().ShouldContain("cajero");
-        var b = rows.Single(r => r!["user_id"]!.GetValue<Guid>() == s.B.User.Id)!;
-        b["sessions"]!.GetValue<int>().ShouldBe(2);
-        Dec(b["surplus_total"]).ShouldBe(1500m);
-        Dec(b["shortage_total"]).ShouldBe(-2500m);
-        Dec(b["net"]).ShouldBe(-1000m);
-        b["out_of_tolerance_sessions"]!.GetValue<int>().ShouldBe(1);
-        b["authorized_voids"]!.GetValue<int>().ShouldBe(0);
-        rows[0]!["user_id"]!.GetValue<Guid>().ShouldBe(s.A.User.Id, "the worst net comes first");
+        Assert.Equal(2, rows.Count);
+        var a = rows.Single(node => node!["user_id"]!.GetValue<Guid>() == s.A.User.Id)!;
+        Assert.Equal(3, a["sessions"]!.GetValue<int>());
+        Assert.Equal(0m, Dec(a["surplus_total"]));
+        Assert.Equal(-4500m, Dec(a["shortage_total"]));
+        Assert.Equal(-4500m, Dec(a["net"]));
+        Assert.Equal(1, a["out_of_tolerance_sessions"]!.GetValue<int>());
+        Assert.Equal(3, a["authorized_voids"]!.GetValue<int>());
+        Assert.Contains("cajero", a["name"]!.GetValue<string>());
+        var b = rows.Single(node => node!["user_id"]!.GetValue<Guid>() == s.B.User.Id)!;
+        Assert.Equal(2, b["sessions"]!.GetValue<int>());
+        Assert.Equal(1500m, Dec(b["surplus_total"]));
+        Assert.Equal(-2500m, Dec(b["shortage_total"]));
+        Assert.Equal(-1000m, Dec(b["net"]));
+        Assert.Equal(1, b["out_of_tolerance_sessions"]!.GetValue<int>());
+        Assert.Equal(0, b["authorized_voids"]!.GetValue<int>());
+        Assert.True(s.A.User.Id == (rows[0]!["user_id"]!.GetValue<Guid>()), "the worst net comes first");
     }
 
     [Fact]
@@ -118,11 +113,11 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         var report = await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}");
 
         var sold = Row(report, s.SessionsOfA[0])["sold_by_cashier"]!.AsArray();
-        sold.Count.ShouldBe(2);
-        sold[1]!["cashier_id"]!.GetValue<Guid>().ShouldBe(s.B.User.Id);
-        sold[1]!["name"]!.GetValue<string>().ShouldContain("cajero");
-        Dec(sold[1]!["amount"]).ShouldBe(20000m);
-        Row(report, s.SessionsOfA[1])["sold_by_cashier"]!.AsArray().ShouldBeEmpty();
+        Assert.Equal(2, sold.Count);
+        Assert.Equal(s.B.User.Id, sold[1]!["cashier_id"]!.GetValue<Guid>());
+        Assert.Contains("cajero", sold[1]!["name"]!.GetValue<string>());
+        Assert.Equal(20000m, Dec(sold[1]!["amount"]));
+        Assert.Empty(Row(report, s.SessionsOfA[1])["sold_by_cashier"]!.AsArray());
     }
 
     // ----- visibility ---------------------------------------------------------------------------------------------------------
@@ -135,12 +130,12 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         var own = await GetOkAsync(s.A.Client, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}");
         var byCashier = await GetOkAsync(s.B.Client, $"/api/v1/reports/cash-differences/by-cashier?from={Today()}&to={Today()}");
 
-        own["data"]!.AsArray().Count.ShouldBe(3);
-        own["data"]!.AsArray().ShouldAllBe(r => r!["opened_by"]!.GetValue<Guid>() == s.A.User.Id);
-        byCashier["data"]!.AsArray().Count.ShouldBe(1);
-        byCashier["data"]![0]!["user_id"]!.GetValue<Guid>().ShouldBe(s.B.User.Id);
-        (await GetAsync(s.A.Client, $"/api/v1/reports/cash-differences?user_id={s.B.User.Id}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await GetAsync(s.A.Client, $"/api/v1/reports/cash-differences?user_id={s.A.User.Id}&from={Today()}&to={Today()}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(3, own["data"]!.AsArray().Count);
+        Assert.True((own["data"]!.AsArray()).All(node => node!["opened_by"]!.GetValue<Guid>() == s.A.User.Id));
+        Assert.Single(byCashier["data"]!.AsArray());
+        Assert.Equal(s.B.User.Id, byCashier["data"]![0]!["user_id"]!.GetValue<Guid>());
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(s.A.Client, $"/api/v1/reports/cash-differences?user_id={s.B.User.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(s.A.Client, $"/api/v1/reports/cash-differences?user_id={s.A.User.Id}&from={Today()}&to={Today()}")).StatusCode);
     }
 
     [Fact]
@@ -151,14 +146,14 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         foreach (var client in new[] { s.Admin, s.Supervisor })
         {
             var all = await GetOkAsync(client, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}");
-            all["data"]!.AsArray().Count.ShouldBe(5);
+            Assert.Equal(5, all["data"]!.AsArray().Count);
         }
 
         var nobody = CreateAuthenticatedClient("catalog.read");
-        (await GetAsync(nobody, "/api/v1/reports/cash-differences")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(nobody, "/api/v1/reports/cash-differences")).StatusCode);
         var readCash = CreateAuthenticatedClient("reports.cash.read");
-        (await GetOkAsync(readCash, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}"))["data"]!.AsArray().Count.ShouldBe(5);
-        (await GetAsync(Client, "/api/v1/reports/cash-differences")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(5, (await GetOkAsync(readCash, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}"))["data"]!.AsArray().Count);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(Client, "/api/v1/reports/cash-differences")).StatusCode);
     }
 
     // ----- filters and date cuts ----------------------------------------------------------------------------------------------
@@ -171,14 +166,14 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         var window = $"from={Today()}&to={Today()}";
 
         var outOfTolerance = await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&only_out_of_tolerance=true");
-        outOfTolerance["data"]!.AsArray().Select(r => r!["session_id"]!.GetValue<Guid>()).ShouldBe([s.SessionsOfA[1], s.SessionsOfB[0]], ignoreOrder: true);
+        Assert.Equivalent(new[] { s.SessionsOfA[1], s.SessionsOfB[0] }, outOfTolerance["data"]!.AsArray().Select(node => node!["session_id"]!.GetValue<Guid>()));
 
-        (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&register_id={setup.RegisterId}"))["data"]!.AsArray().Count.ShouldBe(5);
-        (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&register_id={Guid.CreateVersion7()}"))["data"]!.AsArray().ShouldBeEmpty();
-        (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&branch_id={setup.BranchId}"))["data"]!.AsArray().Count.ShouldBe(5);
-        (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&branch_id={Guid.CreateVersion7()}"))["data"]!.AsArray().ShouldBeEmpty();
-        (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&user_id={s.B.User.Id}"))["data"]!.AsArray().Count.ShouldBe(2);
-        (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences/by-cashier?{window}&only_out_of_tolerance=true"))["data"]!.AsArray().Count.ShouldBe(2);
+        Assert.Equal(5, (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&register_id={setup.RegisterId}"))["data"]!.AsArray().Count);
+        Assert.Empty((await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&register_id={Guid.CreateVersion7()}"))["data"]!.AsArray());
+        Assert.Equal(5, (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&branch_id={setup.BranchId}"))["data"]!.AsArray().Count);
+        Assert.Empty((await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&branch_id={Guid.CreateVersion7()}"))["data"]!.AsArray());
+        Assert.Equal(2, (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences?{window}&user_id={s.B.User.Id}"))["data"]!.AsArray().Count);
+        Assert.Equal(2, (await GetOkAsync(s.Admin, $"/api/v1/reports/cash-differences/by-cashier?{window}&only_out_of_tolerance=true"))["data"]!.AsArray().Count);
     }
 
     [Fact]
@@ -191,12 +186,12 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         await ExecuteSqlAsync("UPDATE cash.cash_sessions SET opened_at = '2026-06-15 05:00:00+00' WHERE id = @id", ("id", s.SessionsOfA[2]));
 
         async Task<Guid[]> Ids(string from, string to) =>
-            [.. (await GetOkAsync(s.A.Client, $"/api/v1/reports/cash-differences?from={from}&to={to}"))["data"]!.AsArray().Select(r => r!["session_id"]!.GetValue<Guid>())];
+            [.. (await GetOkAsync(s.A.Client, $"/api/v1/reports/cash-differences?from={from}&to={to}"))["data"]!.AsArray().Select(node => node!["session_id"]!.GetValue<Guid>())];
 
-        (await Ids("2026-06-15", "2026-06-15")).ShouldBe([s.SessionsOfA[2], s.SessionsOfA[0]], ignoreOrder: true);
-        (await Ids("2026-06-16", "2026-06-16")).ShouldBe([s.SessionsOfA[1]]);
-        (await Ids("2026-06-14", "2026-06-14")).ShouldBeEmpty();
-        (await Ids("2026-06-15", "2026-06-16")).Length.ShouldBe(3);
+        Assert.Equivalent(new[] { s.SessionsOfA[2], s.SessionsOfA[0] }, (await Ids("2026-06-15", "2026-06-15")));
+        Assert.Equal(new[] { s.SessionsOfA[1] }, (await Ids("2026-06-16", "2026-06-16")));
+        Assert.Empty((await Ids("2026-06-14", "2026-06-14")));
+        Assert.Equal(3, (await Ids("2026-06-15", "2026-06-16")).Length);
     }
 
     [Fact]
@@ -204,11 +199,11 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
     {
         var s = await ScenarioAsync();
 
-        (await FailureAsync(await GetAsync(s.Admin, "/api/v1/reports/cash-differences?from=2025-01-01&to=2026-11-26"))).ShouldBe((HttpStatusCode.UnprocessableEntity, "DATE_RANGE_TOO_LARGE"));
-        (await FailureAsync(await GetAsync(s.Admin, "/api/v1/reports/cash-differences/by-cashier?from=2025-11-25&to=2026-11-26"))).ShouldBe((HttpStatusCode.UnprocessableEntity, "DATE_RANGE_TOO_LARGE"));
-        (await GetAsync(s.Admin, "/api/v1/reports/cash-differences?from=2025-11-26&to=2026-11-26")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await GetAsync(s.Admin, "/api/v1/reports/cash-differences?from=2026-11-26&to=2026-11-01")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await GetAsync(s.Admin, "/api/v1/reports/cash-differences?format=xml")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "DATE_RANGE_TOO_LARGE"), (await FailureAsync(await GetAsync(s.Admin, "/api/v1/reports/cash-differences?from=2025-01-01&to=2026-11-26"))));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "DATE_RANGE_TOO_LARGE"), (await FailureAsync(await GetAsync(s.Admin, "/api/v1/reports/cash-differences/by-cashier?from=2025-11-25&to=2026-11-26"))));
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(s.Admin, "/api/v1/reports/cash-differences?from=2025-11-26&to=2026-11-26")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await GetAsync(s.Admin, "/api/v1/reports/cash-differences?from=2026-11-26&to=2026-11-01")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await GetAsync(s.Admin, "/api/v1/reports/cash-differences?format=xml")).StatusCode);
     }
 
     [Fact]
@@ -218,8 +213,8 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
 
         var report = await GetOkAsync(s.Admin, "/api/v1/reports/cash-differences");
 
-        report["data"]!.AsArray().Count.ShouldBe(5);
-        report["to"]!.GetValue<string>().ShouldBe(Today());
+        Assert.Equal(5, report["data"]!.AsArray().Count);
+        Assert.Equal(Today(), report["to"]!.GetValue<string>());
     }
 
     // ----- export -------------------------------------------------------------------------------------------------------------
@@ -231,21 +226,21 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
 
         var response = await GetAsync(s.Admin, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}&format=csv");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentType!.MediaType.ShouldBe("text/csv");
-        response.Content.Headers.ContentDisposition!.FileName!.ShouldContain(".csv");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/csv", response.Content.Headers.ContentType!.MediaType);
+        Assert.Contains(".csv", response.Content.Headers.ContentDisposition!.FileName!);
         var bytes = await response.Content.ReadAsByteArrayAsync();
-        bytes[..3].ShouldBe([0xEF, 0xBB, 0xBF]);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         var lines = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        lines[0].ShouldBe("Sesión,Caja,Sucursal,Cajero,Apertura (UTC),Cierre (UTC),Esperado (COP),Contado (COP),Diferencia (COP),Tolerancia (COP),Fuera de tolerancia,Aprobó,Observación");
-        lines.Length.ShouldBe(6);
-        var shortage = lines.Single(l => l.Contains("Faltante revisado") && l.Contains(",-3000,"));
+        Assert.Equal("Sesión,Caja,Sucursal,Cajero,Apertura (UTC),Cierre (UTC),Esperado (COP),Contado (COP),Diferencia (COP),Tolerancia (COP),Fuera de tolerancia,Aprobó,Observación", lines[0]);
+        Assert.Equal(6, lines.Length);
+        var shortage = lines.Single(line => line.Contains("Faltante revisado") && line.Contains(",-3000,"));
         var cells = shortage.Split(',');
-        cells[6].ShouldBe("100000");
-        cells[7].ShouldBe("97000");
-        cells[8].ShouldBe("-3000");
-        cells[10].ShouldBe("true");
-        lines.ShouldAllBe(l => !l.Contains("100,000") && !l.Contains("100000.0000"));
+        Assert.Equal("100000", cells[6]);
+        Assert.Equal("97000", cells[7]);
+        Assert.Equal("-3000", cells[8]);
+        Assert.Equal("true", cells[10]);
+        Assert.True(lines.All(line => !line.Contains("100,000") && !line.Contains("100000.0000")));
     }
 
     [Fact]
@@ -257,9 +252,9 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
 
         var text = Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync()).TrimStart('﻿');
         var lines = text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        lines[0].ShouldBe("Cajero,Sesiones,Sobrantes (COP),Faltantes (COP),Neto (COP),Sesiones fuera de tolerancia,Anulaciones autorizadas");
-        lines.Length.ShouldBe(3);
-        lines[1].ShouldEndWith(",3,0,-4500,-4500,1,0");
+        Assert.Equal("Cajero,Sesiones,Sobrantes (COP),Faltantes (COP),Neto (COP),Sesiones fuera de tolerancia,Anulaciones autorizadas", lines[0]);
+        Assert.Equal(3, lines.Length);
+        Assert.EndsWith(",3,0,-4500,-4500,1,0", lines[1]);
     }
 
     [Fact]
@@ -271,11 +266,11 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         {
             var response = await GetAsync(s.Admin, $"/api/v1/reports/{path}?from={Today()}&to={Today()}&format=pdf");
 
-            response.StatusCode.ShouldBe(HttpStatusCode.OK);
-            response.Content.Headers.ContentType!.MediaType.ShouldBe("application/pdf");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("application/pdf", response.Content.Headers.ContentType!.MediaType);
             var bytes = await response.Content.ReadAsByteArrayAsync();
-            Encoding.ASCII.GetString(bytes, 0, 5).ShouldBe("%PDF-");
-            bytes.Length.ShouldBeGreaterThan(1500);
+            Assert.Equal("%PDF-", Encoding.ASCII.GetString(bytes, 0, 5));
+            Assert.True(bytes.Length > 1500);
         }
     }
 
@@ -285,15 +280,15 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
         var s = await ScenarioAsync();
         var readOnly = CreateAuthenticatedClient("reports.cash.read");
 
-        (await FailureAsync(await GetAsync(readOnly, "/api/v1/reports/cash-differences?format=csv"))).Code.ShouldBe("FORBIDDEN");
-        (await FailureAsync(await GetAsync(s.A.Client, "/api/v1/reports/cash-differences?format=csv"))).Code.ShouldBe("FORBIDDEN");
-        (await AuditCountAsync("report.exported")).ShouldBe(0);
+        Assert.Equal("FORBIDDEN", (await FailureAsync(await GetAsync(readOnly, "/api/v1/reports/cash-differences?format=csv"))).Code);
+        Assert.Equal("FORBIDDEN", (await FailureAsync(await GetAsync(s.A.Client, "/api/v1/reports/cash-differences?format=csv"))).Code);
+        Assert.Equal(0, (await AuditCountAsync("report.exported")));
 
-        (await GetAsync(s.Supervisor, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}&format=csv")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await GetAsync(s.Admin, $"/api/v1/reports/cash-differences/by-cashier?from={Today()}&to={Today()}&format=pdf")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(s.Supervisor, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}&format=csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(s.Admin, $"/api/v1/reports/cash-differences/by-cashier?from={Today()}&to={Today()}&format=pdf")).StatusCode);
 
-        (await AuditCountAsync("report.exported")).ShouldBe(2);
-        (await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'report.exported' ORDER BY seq LIMIT 1"))!.ShouldContain("cash-differences");
+        Assert.Equal(2, (await AuditCountAsync("report.exported")));
+        Assert.Contains("cash-differences", (await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'report.exported' ORDER BY seq LIMIT 1"))!);
     }
 
     [Fact]
@@ -304,9 +299,9 @@ public sealed class CashReportTests(OpenPosFixture fixture) : CashTestBase(fixtu
 
         var response = await SendAsync(s.A.Client, HttpMethod.Get, $"/api/v1/reports/cash-differences?from={Today()}&to={Today()}&format=csv", overrideToken: token);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var text = Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync()).TrimStart('﻿');
-        text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(4);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'report.exported' AND authorized_by = @s", ("s", s.SupervisorUser.Id))).ShouldBe(1);
+        Assert.Equal(4, text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'report.exported' AND authorized_by = @s", ("s", s.SupervisorUser.Id))));
     }
 }

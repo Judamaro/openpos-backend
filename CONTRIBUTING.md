@@ -84,6 +84,17 @@ commits cannot be merged.
 * Never add a field, DTO property or column that could hold card data (`Pan`, `CardNumber`, `Cvv`, `Cvc`, `ExpiryDate`, `Track`).
   An architecture test fails the build if you do.
 
+## Code style
+
+Code style is checked automatically; the rules are:
+
+* **GlobalUsings**: every project has one `GlobalUsings.cs` at its root with all its `global using` directives (`System.*`, then
+  third parties, then `OpenPos.*`, alphabetical). No other `.cs` file may contain a `using` directive (EF-generated `Migrations/`
+  excluded). `scripts/check-style.sh` and an architecture test enforce it.
+* **XML docs**: every project under `src/` generates its documentation file and warnings are errors, so each public, protected or
+  internal type and member needs `<summary>` (plus `<param>`, `<returns>`, `<inheritdoc />` where they apply).
+* **Tests**: xUnit `Assert.*` (no assertion library), names like `Method_Condition_ExpectedResult`, `public sealed` classes.
+
 ## Reporting bugs and proposing features
 
 Open an issue with the version, steps to reproduce, expected and actual behaviour (include the `X-Request-Id` of a failing

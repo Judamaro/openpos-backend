@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace OpenPos.Infrastructure.Json;
 
 /// <summary>Deterministic JSON (object keys sorted ordinally, no whitespace) used for hashing.</summary>
-public static class CanonicalJson
+internal static class CanonicalJson
 {
+    /// <summary>Serializes an object with <see cref="InternalJson"/> and canonicalizes the result.</summary>
+    /// <param name="value">The object to serialize, or <see langword="null"/>.</param>
+    /// <returns>The canonical JSON text (<c>null</c> for a null value).</returns>
     public static string FromObject(object? value) =>
         value is null ? "null" : Canonicalize(JsonSerializer.SerializeToNode(value, InternalJson.Options));
 
+    /// <summary>Writes a JSON tree with object keys sorted ordinally and no whitespace.</summary>
+    /// <param name="node">The tree to canonicalize.</param>
+    /// <returns>The canonical JSON text.</returns>
     public static string Canonicalize(JsonNode? node)
     {
         using var stream = new MemoryStream();
@@ -29,9 +32,9 @@ public static class CanonicalJson
             case null:
                 writer.WriteNullValue();
                 break;
-            case JsonObject obj:
+            case JsonObject jsonObject:
                 writer.WriteStartObject();
-                foreach (var property in obj.OrderBy(p => p.Key, StringComparer.Ordinal))
+                foreach (var property in jsonObject.OrderBy(property => property.Key, StringComparer.Ordinal))
                 {
                     writer.WritePropertyName(property.Key);
                     Write(writer, property.Value);

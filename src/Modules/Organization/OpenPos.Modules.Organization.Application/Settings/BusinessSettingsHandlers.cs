@@ -1,39 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel.Events;
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Organization.Application.Abstractions;
-using OpenPos.Modules.Organization.Contracts.Events;
-using OpenPos.Modules.Organization.Application.Services;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.Modules.Organization.Domain;
-using OpenPos.Modules.Platform.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Organization.Application.Settings;
 
-public sealed record GetBusinessSettingsQuery : IQuery<BusinessSettingsDto>;
-
+/// <summary>Handler of <see cref="GetBusinessSettingsQuery"/>.</summary>
+/// <param name="repository">Business settings repository.</param>
 internal sealed class GetBusinessSettingsQueryHandler(IBusinessSettingsRepository repository) : IQueryHandler<GetBusinessSettingsQuery, BusinessSettingsDto>
 {
+    /// <inheritdoc />
     public async Task<Result<BusinessSettingsDto>> Handle(GetBusinessSettingsQuery query, CancellationToken cancellationToken) =>
         await repository.GetAsync(cancellationToken) is { } settings
             ? BusinessSettingsDto.From(settings)
-            : Error.NotFound("The business settings do not exist yet");
+            : BusinessSettingsErrors.NotFound();
 }
 
-/// <summary>PATCH of the business settings guarded by <c>If-Match</c> (spec CFG-01).</summary>
-public sealed record UpdateBusinessSettingsCommand(int ExpectedVersion, BusinessSettingsPatch Patch) : ICommand<BusinessSettingsDto>;
-
-public sealed class UpdateBusinessSettingsCommandValidator : AbstractValidator<UpdateBusinessSettingsCommand>
-{
-    public UpdateBusinessSettingsCommandValidator() =>
-        RuleFor(c => c.Patch).NotNull();
-}
-
+/// <summary>Handler of <see cref="UpdateBusinessSettingsCommand"/>.</summary>
+/// <param name="repository">Business settings repository.</param>
+/// <param name="currencies">Currency reference data.</param>
+/// <param name="taxIdValidators">Registered tax id validators.</param>
+/// <param name="unitOfWork">Persists the changes.</param>
+/// <param name="audit">Audit log.</param>
+/// <param name="events">Outbox publisher.</param>
 internal sealed class UpdateBusinessSettingsCommandHandler(
     IBusinessSettingsRepository repository,
     ICurrencyRepository currencies,
@@ -42,12 +28,13 @@ internal sealed class UpdateBusinessSettingsCommandHandler(
     IAuditLog audit,
     IEventBus events) : ICommandHandler<UpdateBusinessSettingsCommand, BusinessSettingsDto>
 {
+    /// <inheritdoc />
     public async Task<Result<BusinessSettingsDto>> Handle(UpdateBusinessSettingsCommand command, CancellationToken cancellationToken)
     {
         var settings = await repository.GetAsync(cancellationToken);
         if (settings is null)
         {
-            return Error.NotFound("The business settings do not exist yet");
+            return BusinessSettingsErrors.NotFound();
         }
 
         var versionCheck = settings.EnsureVersion(command.ExpectedVersion);
@@ -59,7 +46,7 @@ internal sealed class UpdateBusinessSettingsCommandHandler(
         var patch = command.Patch;
         if (patch.BaseCurrency is not null && !await currencies.ExistsAsync(patch.BaseCurrency.Trim().ToUpperInvariant(), cancellationToken))
         {
-            return Error.Validation("base_currency", "is not an ISO 4217 currency", "unknown_currency");
+            return CurrencyErrors.NotIso4217("base_currency");
         }
 
         if (patch.TaxId is not null || patch.CountryCode is not null)
@@ -89,8 +76,8 @@ internal sealed class UpdateBusinessSettingsCommandHandler(
                     "settings.business.updated",
                     "business_settings",
                     settings.Id.ToString(),
-                    Before: changes.Value.ToDictionary(c => c.Field, c => c.Old),
-                    After: changes.Value.ToDictionary(c => c.Field, c => c.New)),
+                    Before: changes.Value.ToDictionary(change => change.Field, change => change.Old),
+                    After: changes.Value.ToDictionary(change => change.Field, change => change.New)),
                 cancellationToken);
             await events.PublishAsync(new BusinessSettingsUpdated(settings.Id, changes.Value), cancellationToken: cancellationToken);
         }
@@ -99,9 +86,13 @@ internal sealed class UpdateBusinessSettingsCommandHandler(
     }
 }
 
-/// <summary>PUT of the business logo (PNG, JPG or SVG up to 1 MB).</summary>
-public sealed record UploadLogoCommand(byte[] Content) : ICommand<LogoDto>;
-
+/// <summary>Handler of <see cref="UploadLogoCommand"/>.</summary>
+/// <param name="repository">Business settings repository.</param>
+/// <param name="processor">Validates and converts the logo.</param>
+/// <param name="assets">Asset storage.</param>
+/// <param name="unitOfWork">Persists the changes.</param>
+/// <param name="audit">Audit log.</param>
+/// <param name="events">Outbox publisher.</param>
 internal sealed class UploadLogoCommandHandler(
     IBusinessSettingsRepository repository,
     ILogoProcessor processor,
@@ -110,19 +101,21 @@ internal sealed class UploadLogoCommandHandler(
     IAuditLog audit,
     IEventBus events) : ICommandHandler<UploadLogoCommand, LogoDto>
 {
+    /// <summary>Maximum size of the uploaded logo in bytes.</summary>
     public const int MaxLogoBytes = 1024 * 1024;
 
+    /// <inheritdoc />
     public async Task<Result<LogoDto>> Handle(UploadLogoCommand command, CancellationToken cancellationToken)
     {
         if (command.Content.Length > MaxLogoBytes)
         {
-            return Error.From(ErrorCodes.LogoTooLarge, detail: "The logo must not exceed 1 MB");
+            return BusinessSettingsErrors.LogoTooLarge();
         }
 
         var settings = await repository.GetAsync(cancellationToken);
         if (settings is null)
         {
-            return Error.NotFound("The business settings do not exist yet");
+            return BusinessSettingsErrors.NotFound();
         }
 
         var processed = processor.Process(command.Content);
@@ -155,33 +148,34 @@ internal sealed class UploadLogoCommandHandler(
                 "settings.business.logo_updated",
                 "business_settings",
                 settings.Id.ToString(),
-                Before: changes.ToDictionary(c => c.Field, c => c.Old),
-                After: changes.ToDictionary(c => c.Field, c => c.New)),
+                Before: changes.ToDictionary(change => change.Field, change => change.Old),
+                After: changes.ToDictionary(change => change.Field, change => change.New)),
             cancellationToken);
         await events.PublishAsync(new BusinessSettingsUpdated(settings.Id, changes), cancellationToken: cancellationToken);
-
         return new LogoDto(original.Id, mono?.Id, processed.Value.ContentType, processed.Value.MonochromeWidth, settings.Version);
     }
 }
 
-public sealed record ListCurrenciesQuery : IQuery<IReadOnlyList<CurrencyInfo>>;
-
+/// <summary>Handler of <see cref="ListCurrenciesQuery"/>.</summary>
+/// <param name="catalog">Currency catalog.</param>
 internal sealed class ListCurrenciesQueryHandler(ICurrencyCatalog catalog) : IQueryHandler<ListCurrenciesQuery, IReadOnlyList<CurrencyInfo>>
 {
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<CurrencyInfo>>> Handle(ListCurrenciesQuery query, CancellationToken cancellationToken) =>
         Result<IReadOnlyList<CurrencyInfo>>.Success(await catalog.ListAsync(cancellationToken));
 }
 
-public sealed record GetDenominationsQuery(string CurrencyCode) : IQuery<IReadOnlyList<DenominationInfo>>;
-
+/// <summary>Handler of <see cref="GetDenominationsQuery"/>.</summary>
+/// <param name="catalog">Currency catalog.</param>
 internal sealed class GetDenominationsQueryHandler(ICurrencyCatalog catalog) : IQueryHandler<GetDenominationsQuery, IReadOnlyList<DenominationInfo>>
 {
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<DenominationInfo>>> Handle(GetDenominationsQuery query, CancellationToken cancellationToken)
     {
         var code = query.CurrencyCode.Trim().ToUpperInvariant();
         if (await catalog.FindAsync(code, cancellationToken) is null)
         {
-            return Error.NotFound($"Unknown currency {code}");
+            return CurrencyErrors.NotFound(code);
         }
 
         return Result<IReadOnlyList<DenominationInfo>>.Success(await catalog.GetDenominationsAsync(code, cancellationToken));

@@ -33,7 +33,7 @@ public sealed record SetDocumentDiscountCommand(Guid SaleId, int ExpectedVersion
 public sealed record ClearDocumentDiscountCommand(Guid SaleId, int ExpectedVersion) : ICommand<SaleDto>;
 
 /// <summary>Validates the set line discount command.</summary>
-public sealed class SetLineDiscountCommandValidator : AbstractValidator<SetLineDiscountCommand>
+internal sealed class SetLineDiscountCommandValidator : AbstractValidator<SetLineDiscountCommand>
 {
     /// <summary>Set line discount command validator.</summary>
     /// <returns>The result.</returns>
@@ -45,7 +45,7 @@ public sealed class SetLineDiscountCommandValidator : AbstractValidator<SetLineD
 }
 
 /// <summary>Validates the set document discount command.</summary>
-public sealed class SetDocumentDiscountCommandValidator : AbstractValidator<SetDocumentDiscountCommand>
+internal sealed class SetDocumentDiscountCommandValidator : AbstractValidator<SetDocumentDiscountCommand>
 {
     /// <summary>Set document discount command validator.</summary>
     /// <returns>The result.</returns>

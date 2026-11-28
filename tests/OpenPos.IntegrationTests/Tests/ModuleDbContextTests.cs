@@ -1,17 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Security.Claims;
-using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Errors;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.IntegrationTests.Probe;
-using OpenPos.Modules.Platform.Contracts;
-using OpenPos.Modules.Platform.Domain;
-using OpenPos.Modules.Platform.Infrastructure.Persistence;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -43,13 +30,13 @@ public sealed class ModuleDbContextTests(OpenPosFixture fixture) : ApiTestBase(f
             await sp.GetRequiredService<ISystemStateStore>().SetAsync("via-dapper", "1");
 
             // Both see each other's uncommitted rows because they use the same transaction.
-            (await sp.GetRequiredService<ISystemStateStore>().GetAsync("via-ef")).ShouldBe("1");
-            (await db.SystemState.CountAsync()).ShouldBe(2);
+            Assert.Equal("1", (await sp.GetRequiredService<ISystemStateStore>().GetAsync("via-ef")));
+            Assert.Equal(2, (await db.SystemState.CountAsync()));
 
             await tx.RollbackAsync();
         });
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.system_state")).ShouldBe(0);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.system_state")));
 
         await WithScopeAsync(async sp =>
         {
@@ -61,7 +48,7 @@ public sealed class ModuleDbContextTests(OpenPosFixture fixture) : ApiTestBase(f
             await tx.CommitAsync();
         });
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.system_state")).ShouldBe(2);
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.system_state")));
     }
 
     [Fact]
@@ -79,10 +66,10 @@ public sealed class ModuleDbContextTests(OpenPosFixture fixture) : ApiTestBase(f
             db.Widgets.Add(widget);
             await db.SaveChangesAsync();
 
-            widget.Version.ShouldBe(1);
-            widget.CreatedAt.ShouldBeGreaterThan(DateTimeOffset.UtcNow.AddMinutes(-1));
-            widget.UpdatedAt.ShouldBe(widget.CreatedAt);
-            creator.ShouldNotBe(Guid.Empty);
+            Assert.Equal(1, widget.Version);
+            Assert.True(widget.CreatedAt > DateTimeOffset.UtcNow.AddMinutes(-1));
+            Assert.Equal(widget.CreatedAt, widget.UpdatedAt);
+            Assert.NotEqual(Guid.Empty, creator);
         });
 
         // Two contexts load version 1; the first one wins, the second gets a concurrency conflict.
@@ -90,28 +77,28 @@ public sealed class ModuleDbContextTests(OpenPosFixture fixture) : ApiTestBase(f
         await using var scopeB = Services.CreateAsyncScope();
         var dbA = scopeA.ServiceProvider.GetRequiredService<ProbeDbContext>();
         var dbB = scopeB.ServiceProvider.GetRequiredService<ProbeDbContext>();
-        var a = await dbA.Widgets.SingleAsync(w => w.Id == widgetId);
-        var b = await dbB.Widgets.SingleAsync(w => w.Id == widgetId);
+        var a = await dbA.Widgets.SingleAsync(widget => widget.Id == widgetId);
+        var b = await dbB.Widgets.SingleAsync(widget => widget.Id == widgetId);
 
         a.Rename("from A");
         await dbA.SaveChangesAsync();
-        a.Version.ShouldBe(2);
-        a.UpdatedAt.ShouldBeGreaterThanOrEqualTo(a.CreatedAt);
+        Assert.Equal(2, a.Version);
+        Assert.True(a.UpdatedAt >= a.CreatedAt);
 
         b.Rename("from B");
-        var conflict = await Should.ThrowAsync<DbUpdateConcurrencyException>(() => dbB.SaveChangesAsync());
-        Services.GetServices<IExceptionMapper>().Select(m => m.Map(conflict)).OfType<OpenPos.SharedKernel.Results.Error>().Single().Code.ShouldBe(ErrorCodes.VersionMismatch);
+        var conflict = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => dbB.SaveChangesAsync());
+        Assert.Equal(ErrorCodes.VersionMismatch, Services.GetServices<IExceptionMapper>().Select(mapper => mapper.Map(conflict)).OfType<OpenPos.SharedKernel.Results.Error>().Single().Code);
 
         // If-Match: the client states the version it saw.
         await using var scopeC = Services.CreateAsyncScope();
         var dbC = scopeC.ServiceProvider.GetRequiredService<ProbeDbContext>();
-        var c = await dbC.Widgets.SingleAsync(w => w.Id == widgetId);
+        var c = await dbC.Widgets.SingleAsync(widget => widget.Id == widgetId);
         c.Rename("from C");
         dbC.SetExpectedVersion(c, 1);
-        await Should.ThrowAsync<DbUpdateConcurrencyException>(() => dbC.SaveChangesAsync());
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => dbC.SaveChangesAsync());
 
-        (await ScalarAsync<string>("SELECT name FROM probe.widgets")).ShouldBe("from A");
-        (await ScalarAsync<int>("SELECT version FROM probe.widgets")).ShouldBe(2);
+        Assert.Equal("from A", (await ScalarAsync<string>("SELECT name FROM probe.widgets")));
+        Assert.Equal(2, (await ScalarAsync<int>("SELECT version FROM probe.widgets")));
     }
 
     [Fact]
@@ -130,7 +117,7 @@ public sealed class ModuleDbContextTests(OpenPosFixture fixture) : ApiTestBase(f
             await db.SaveChangesAsync();
         });
 
-        (await ScalarAsync<Guid>("SELECT created_by FROM probe.widgets")).ShouldBe(userId);
+        Assert.Equal(userId, (await ScalarAsync<Guid>("SELECT created_by FROM probe.widgets")));
 
         // Outside HTTP there is no user, so the column stays empty.
         await WithScopeAsync(async sp =>
@@ -139,6 +126,6 @@ public sealed class ModuleDbContextTests(OpenPosFixture fixture) : ApiTestBase(f
             db.Widgets.Add(Widget.Create("system"));
             await db.SaveChangesAsync();
         });
-        (await ScalarAsync<long>("SELECT count(*) FROM probe.widgets WHERE created_by IS NULL")).ShouldBe(1);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM probe.widgets WHERE created_by IS NULL")));
     }
 }

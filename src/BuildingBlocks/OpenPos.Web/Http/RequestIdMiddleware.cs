@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Http;
-using Serilog.Context;
 
 namespace OpenPos.Web.Http;
 
 /// <summary>Honors an incoming <c>X-Request-Id</c> (when it looks sane) or generates one, echoes it on the response and pushes it to the log context.</summary>
-public sealed class RequestIdMiddleware(RequestDelegate next)
+/// <param name="next">The next middleware in the pipeline.</param>
+internal sealed class RequestIdMiddleware(RequestDelegate next)
 {
+    /// <summary>Name of the request id header.</summary>
     public const string HeaderName = "X-Request-Id";
 
+    /// <summary>Assigns the request id, echoes it on the response and runs the rest of the pipeline.</summary>
+    /// <param name="context">The HTTP context.</param>
+    /// <returns>A task that completes when the request has been handled.</returns>
     public async Task InvokeAsync(HttpContext context)
     {
         var incoming = context.Request.Headers[HeaderName].ToString();
@@ -28,5 +31,5 @@ public sealed class RequestIdMiddleware(RequestDelegate next)
     }
 
     private static bool IsAcceptable(string value) =>
-        value.Length is > 0 and <= 64 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+        value.Length is > 0 and <= 64 && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
 }

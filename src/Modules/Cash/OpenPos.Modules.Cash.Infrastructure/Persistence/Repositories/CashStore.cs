@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.SharedKernel.Domain;
 
 namespace OpenPos.Modules.Cash.Infrastructure.Persistence.Repositories;
 
@@ -20,7 +14,7 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
     // ----- sessions -------------------------------------------------------------------------------------------------------------
 
     Task<CashSession?> ICashSessionRepository.GetAsync(Guid id, CancellationToken cancellationToken) =>
-        db.CashSessions.SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        db.CashSessions.SingleOrDefaultAsync(cashSession => cashSession.Id == id, cancellationToken);
 
     public async Task<CashSession?> LockAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -33,7 +27,7 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
 
     public Task<CashSession?> GetCurrentForRegisterAsync(Guid registerId, CancellationToken cancellationToken) =>
         db.CashSessions.AsNoTracking()
-            .Where(s => s.RegisterId == registerId && (s.Status == SessionStatus.Open || s.Status == SessionStatus.Closing))
+            .Where(item => item.RegisterId == registerId && (item.Status == SessionStatus.Open || item.Status == SessionStatus.Closing))
             .SingleOrDefaultAsync(cancellationToken);
 
     public Task LockRegisterForOpeningAsync(Guid registerId, CancellationToken cancellationToken) =>
@@ -51,9 +45,9 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
 
     public Task<decimal?> GetSuggestedFloatAsync(Guid registerId, CancellationToken cancellationToken) =>
         db.CashSessions.AsNoTracking()
-            .Where(s => s.RegisterId == registerId && s.Status == SessionStatus.Closed)
-            .OrderByDescending(s => s.Number)
-            .Select(s => s.FloatLeft)
+            .Where(item => item.RegisterId == registerId && item.Status == SessionStatus.Closed)
+            .OrderByDescending(item => item.Number)
+            .Select(item => item.FloatLeft)
             .FirstOrDefaultAsync(cancellationToken);
 
     public void Add(CashSession cashSession) => db.CashSessions.Add(cashSession);
@@ -61,14 +55,14 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
     public void Add(CashSessionMethodTotal total) => db.MethodTotals.Add(total);
 
     public async Task<IReadOnlyList<CashSessionMethodTotal>> GetMethodTotalsAsync(Guid sessionId, CancellationToken cancellationToken) =>
-        await db.MethodTotals.AsNoTracking().Where(t => t.SessionId == sessionId).ToListAsync(cancellationToken);
+        await db.MethodTotals.AsNoTracking().Where(methodTotal => methodTotal.SessionId == sessionId).ToListAsync(cancellationToken);
 
     // ----- ledger ---------------------------------------------------------------------------------------------------------------
 
     public async Task<IReadOnlyList<LedgerRow>> GetRowsAsync(Guid sessionId, CancellationToken cancellationToken) =>
         await db.Entries.AsNoTracking()
-            .Where(e => e.SessionId == sessionId)
-            .Select(e => new LedgerRow(e.Type, e.KindSnapshot, e.PaymentMethodId, e.Amount))
+            .Where(item => item.SessionId == sessionId)
+            .Select(item => new LedgerRow(item.Type, item.KindSnapshot, item.PaymentMethodId, item.Amount))
             .ToListAsync(cancellationToken);
 
     public void Add(CashSessionEntry entry) => db.Entries.Add(entry);
@@ -78,16 +72,16 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
     public void Add(CashMovement movement) => db.Movements.Add(movement);
 
     Task<CashMovement?> IMovementRepository.GetAsync(Guid id, CancellationToken cancellationToken) =>
-        db.Movements.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, cancellationToken);
+        db.Movements.AsNoTracking().SingleOrDefaultAsync(movement => movement.Id == id, cancellationToken);
 
     public Task<CashMovement?> GetReversalAsync(Guid movementId, CancellationToken cancellationToken) =>
-        db.Movements.AsNoTracking().SingleOrDefaultAsync(m => m.ReversesId == movementId, cancellationToken);
+        db.Movements.AsNoTracking().SingleOrDefaultAsync(movement => movement.ReversesId == movementId, cancellationToken);
 
     public async Task<int> NextMovementNumberAsync(Guid sessionId, CancellationToken cancellationToken) =>
         await session.ExecuteScalarAsync<int>("SELECT coalesce(max(number), 0) + 1 FROM cash.cash_movements WHERE session_id = @sessionId", new { sessionId }, cancellationToken);
 
     public Task<CashMovementReason?> GetReasonAsync(string code, CancellationToken cancellationToken) =>
-        db.MovementReasons.AsNoTracking().SingleOrDefaultAsync(r => r.Code == code, cancellationToken);
+        db.MovementReasons.AsNoTracking().SingleOrDefaultAsync(row => row.Code == code, cancellationToken);
 
     // ----- payment methods ------------------------------------------------------------------------------------------------------
 
@@ -96,10 +90,10 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
     public void Remove(PaymentMethod method) => db.PaymentMethods.Remove(method);
 
     Task<PaymentMethod?> IPaymentMethodRepository.GetAsync(Guid id, CancellationToken cancellationToken) =>
-        db.PaymentMethods.SingleOrDefaultAsync(m => m.Id == id, cancellationToken);
+        db.PaymentMethods.SingleOrDefaultAsync(paymentMethod => paymentMethod.Id == id, cancellationToken);
 
     public Task<bool> CodeExistsAsync(string code, Guid? exceptId, CancellationToken cancellationToken) =>
-        db.PaymentMethods.AnyAsync(m => m.Code == code && (exceptId == null || m.Id != exceptId), cancellationToken);
+        db.PaymentMethods.AnyAsync(paymentMethod => paymentMethod.Code == code && (exceptId == null || paymentMethod.Id != exceptId), cancellationToken);
 
     public async Task<IReadOnlyList<PaymentMethod>> ListAsync(bool? active, Guid? branchId, CancellationToken cancellationToken)
     {
@@ -107,40 +101,40 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
         if (active is { } flag)
         {
             query = flag
-                ? query.Where(m => m.Status == PaymentMethodStatus.Active)
-                : query.Where(m => m.Status == PaymentMethodStatus.Inactive);
+                ? query.Where(item => item.Status == PaymentMethodStatus.Active)
+                : query.Where(item => item.Status == PaymentMethodStatus.Inactive);
         }
 
         if (branchId is { } branch)
         {
-            query = query.Where(m => m.BranchIds == null || m.BranchIds.Contains(branch));
+            query = query.Where(item => item.BranchIds == null || item.BranchIds.Contains(branch));
         }
 
-        return await query.OrderBy(m => m.SortOrder).ThenBy(m => m.Name).ToListAsync(cancellationToken);
+        return await query.OrderBy(item => item.SortOrder).ThenBy(item => item.Name).ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<PaymentMethod>> GetManyAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)
     {
         var list = ids.Distinct().ToArray();
-        return list.Length == 0 ? [] : await db.PaymentMethods.AsNoTracking().Where(m => list.Contains(m.Id)).ToListAsync(cancellationToken);
+        return list.Length == 0 ? [] : await db.PaymentMethods.AsNoTracking().Where(paymentMethod => list.Contains(paymentMethod.Id)).ToListAsync(cancellationToken);
     }
 
     public Task<PaymentMethod?> GetCashMethodAsync(CancellationToken cancellationToken) =>
         db.PaymentMethods.AsNoTracking()
-            .Where(m => m.Kind == PaymentKind.Cash && m.Status == PaymentMethodStatus.Active)
-            .OrderBy(m => m.SortOrder).ThenBy(m => m.Code)
+            .Where(item => item.Kind == PaymentKind.Cash && item.Status == PaymentMethodStatus.Active)
+            .OrderBy(item => item.SortOrder).ThenBy(item => item.Code)
             .FirstOrDefaultAsync(cancellationToken);
 
     public Task<bool> IsUsedAsync(Guid methodId, CancellationToken cancellationToken) =>
-        db.Entries.AnyAsync(e => e.PaymentMethodId == methodId, cancellationToken);
+        db.Entries.AnyAsync(entry => entry.PaymentMethodId == methodId, cancellationToken);
 
     public Task<int> CountOtherActiveCashMethodsAsync(Guid exceptId, CancellationToken cancellationToken) =>
-        db.PaymentMethods.CountAsync(m => m.Id != exceptId && m.Kind == PaymentKind.Cash && m.Status == PaymentMethodStatus.Active, cancellationToken);
+        db.PaymentMethods.CountAsync(paymentMethod => paymentMethod.Id != exceptId && paymentMethod.Kind == PaymentKind.Cash && paymentMethod.Status == PaymentMethodStatus.Active, cancellationToken);
 
     // ----- register settings ----------------------------------------------------------------------------------------------------
 
     public Task<RegisterCashSettings?> FindAsync(Guid registerId, CancellationToken cancellationToken) =>
-        db.RegisterSettings.SingleOrDefaultAsync(s => s.Id == registerId, cancellationToken);
+        db.RegisterSettings.SingleOrDefaultAsync(registerSetting => registerSetting.Id == registerId, cancellationToken);
 
     public void Add(RegisterCashSettings settings) => db.RegisterSettings.Add(settings);
 

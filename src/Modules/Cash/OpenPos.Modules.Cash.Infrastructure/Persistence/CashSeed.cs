@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Npgsql;
-using OpenPos.Modules.Cash.Contracts;
 
 namespace OpenPos.Modules.Cash.Infrastructure.Persistence;
 
 /// <summary>Reference data of the module (idempotent SQL): the default payment methods (PAG-01) and the reasons of cash movements (CAJ-04 RN-1).</summary>
 public static class CashSeed
 {
+    /// <summary>Gets the payment methods sql.</summary>
     public static readonly string PaymentMethodsSql =
         $"""
         INSERT INTO cash.payment_methods (id, code, name, kind, requires_reference, opens_drawer, plugin_provider, sort_order, status, branch_ids, created_at, updated_at, created_by, version) VALUES
@@ -16,6 +15,7 @@ public static class CashSeed
         ON CONFLICT (id) DO NOTHING;
         """;
 
+    /// <summary>SQL that seeds the cash movement reasons.</summary>
     public const string MovementReasonsSql =
         """
         INSERT INTO cash.cash_movement_reasons (code, name, direction, requires_note, status, sort_order) VALUES

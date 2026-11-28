@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -22,25 +18,25 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         var (admin, branch) = await AdminAndBranchAsync();
         var item = await CreateVariantAsync(admin, "Umbral", "UMB-1", threshold: "5");
         await ReceiveAsync(admin, branch, item.Id, "6");
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(0);
+        Assert.Equal(0, (await ActiveAlertCountAsync(item.Id)));
 
-        (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 2m))).IsSuccess.ShouldBeTrue(); // 6 -> 4: crosses
-        (await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1m))).IsSuccess.ShouldBeTrue(); // 4 -> 3: already low
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 2m))).IsSuccess); // 6 -> 4: crosses
+        Assert.True((await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1m))).IsSuccess); // 4 -> 3: already low
 
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))).ShouldBe(1);
-        (await OutboxCountAsync("stock.low")).ShouldBe(1);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))));
+        Assert.Equal(1, (await OutboxCountAsync("stock.low")));
         var payload = JsonNode.Parse((await ScalarAsync<string>("SELECT payload::text FROM platform.outbox WHERE type = 'stock.low'"))!)!;
-        payload["branch_id"]!.GetValue<Guid>().ShouldBe(branch);
-        payload["variant_id"]!.GetValue<Guid>().ShouldBe(item.Id);
-        payload["sku"]!.GetValue<string>().ShouldBe("UMB-1");
-        payload["on_hand"]!.GetValue<decimal>().ShouldBe(4m);
-        payload["threshold"]!.GetValue<decimal>().ShouldBe(5m);
+        Assert.Equal(branch, payload["branch_id"]!.GetValue<Guid>());
+        Assert.Equal(item.Id, payload["variant_id"]!.GetValue<Guid>());
+        Assert.Equal("UMB-1", payload["sku"]!.GetValue<string>());
+        Assert.Equal(4m, payload["on_hand"]!.GetValue<decimal>());
+        Assert.Equal(5m, payload["threshold"]!.GetValue<decimal>());
 
         var alert = (await AlertsAsync(admin, branch, "ACTIVE")).Single()!;
-        alert["sku"]!.GetValue<string>().ShouldBe("UMB-1");
-        alert["on_hand_at_trigger"]!.GetValue<string>().ShouldBe("4.000");
-        alert["threshold"]!.GetValue<string>().ShouldBe("5.000");
+        Assert.Equal("UMB-1", alert["sku"]!.GetValue<string>());
+        Assert.Equal("4.000", alert["on_hand_at_trigger"]!.GetValue<string>());
+        Assert.Equal("5.000", alert["threshold"]!.GetValue<string>());
     }
 
     [Fact]
@@ -52,21 +48,21 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 3m)); // 3: ACTIVE
 
         await ReceiveAsync(admin, branch, item.Id, "2"); // 5: still at the threshold
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
-        (await OutboxCountAsync("stock.replenished")).ShouldBe(0);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(0, (await OutboxCountAsync("stock.replenished")));
 
         await ReceiveAsync(admin, branch, item.Id, "5"); // 10: above
 
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(0);
-        (await ScalarAsync<string>("SELECT status FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))).ShouldBe("CLEARED");
-        (await ScalarAsync<bool>("SELECT cleared_at IS NOT NULL FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))).ShouldBeTrue();
-        (await OutboxCountAsync("stock.replenished")).ShouldBe(1);
+        Assert.Equal(0, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal("CLEARED", (await ScalarAsync<string>("SELECT status FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))));
+        Assert.True((await ScalarAsync<bool>("SELECT cleared_at IS NOT NULL FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))));
+        Assert.Equal(1, (await OutboxCountAsync("stock.replenished")));
 
         await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 6m)); // 4: crosses again
 
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))).ShouldBe(2);
-        (await OutboxCountAsync("stock.low")).ShouldBe(2);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))));
+        Assert.Equal(2, (await OutboxCountAsync("stock.low")));
     }
 
     [Fact]
@@ -76,10 +72,10 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         var item = await CreateVariantAsync(admin, "Ajuste umbral", threshold: "5");
         await ReceiveAsync(admin, branch, item.Id, "8");
 
-        (await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-4")])).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-4")])).StatusCode);
 
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
-        (await OutboxCountAsync("stock.low")).ShouldBe(1);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(1, (await OutboxCountAsync("stock.low")));
     }
 
     [Fact]
@@ -94,14 +90,14 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
             await ReceiveAsync(admin, branch, variant.Id, "6");
         }
 
-        (await PatchThresholdAsync(admin, branch, overridden.Id, "{\"low_stock_threshold\":0}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PatchThresholdAsync(admin, branch, overridden.Id, "{\"low_stock_threshold\":0}")).StatusCode);
         foreach (var variant in new[] { none, zero, overridden })
         {
             await SellAsync(branch, Guid.NewGuid(), false, (variant.Id, 6m));
         }
 
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts")).ShouldBe(0);
-        (await OutboxCountAsync("stock.low")).ShouldBe(0);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts")));
+        Assert.Equal(0, (await OutboxCountAsync("stock.low")));
     }
 
     [Fact]
@@ -112,23 +108,23 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         await ReceiveAsync(admin, branch, item.Id, "10");
 
         var patched = await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":2}");
-        patched.StatusCode.ShouldBe(HttpStatusCode.OK, await patched.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == patched.StatusCode, await patched.Content.ReadAsStringAsync());
         var body = await ReadAsync(patched);
-        body["threshold"]!.GetValue<string>().ShouldBe("2.000");
-        body["threshold_override"]!.GetValue<string>().ShouldBe("2.000");
+        Assert.Equal("2.000", body["threshold"]!.GetValue<string>());
+        Assert.Equal("2.000", body["threshold_override"]!.GetValue<string>());
 
         await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 6m)); // 4: above the override 2, below the variant's 5
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(0);
+        Assert.Equal(0, (await ActiveAlertCountAsync(item.Id)));
         await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 2m)); // 2: at the override
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
-        (await ScalarAsync<decimal>("SELECT threshold FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))).ShouldBe(2m);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(2m, (await ScalarAsync<decimal>("SELECT threshold FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))));
 
         var cleared = await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":null}");
-        cleared.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
         var restored = await ReadAsync(cleared);
-        restored["threshold"]!.GetValue<string>().ShouldBe("5.000");
-        restored["threshold_override"].ShouldBeNull();
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1); // still low against 5: the alert stays
+        Assert.Equal("5.000", restored["threshold"]!.GetValue<string>());
+        Assert.Null(restored["threshold_override"]);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id))); // still low against 5: the alert stays
     }
 
     [Fact]
@@ -137,20 +133,20 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         var (admin, branch) = await AdminAndBranchAsync();
         var item = await CreateVariantAsync(admin, "Reevaluar");
         await ReceiveAsync(admin, branch, item.Id, "3");
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(0);
+        Assert.Equal(0, (await ActiveAlertCountAsync(item.Id)));
 
-        (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":5}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
-        (await OutboxCountAsync("stock.low")).ShouldBe(1);
+        Assert.Equal(HttpStatusCode.OK, (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":5}")).StatusCode);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(1, (await OutboxCountAsync("stock.low")));
 
-        (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":2}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(0);
-        (await OutboxCountAsync("stock.replenished")).ShouldBe(1);
+        Assert.Equal(HttpStatusCode.OK, (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":2}")).StatusCode);
+        Assert.Equal(0, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(1, (await OutboxCountAsync("stock.replenished")));
 
-        (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":4}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
-        (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":0}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.OK, (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":4}")).StatusCode);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(HttpStatusCode.OK, (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":0}")).StatusCode);
+        Assert.Equal(0, (await ActiveAlertCountAsync(item.Id)));
     }
 
     [Fact]
@@ -161,14 +157,14 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         var service = await CreateVariantAsync(admin, "Servicio umbral", trackStock: false);
         var cashier = await CreateCashierClientAsync();
 
-        (await PatchThresholdAsync(cashier.Client, branch, item.Id, "{\"low_stock_threshold\":2}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PatchThresholdAsync(cashier.Client, branch, item.Id, "{\"low_stock_threshold\":2}")).StatusCode);
 
         var untracked = await PatchThresholdAsync(admin, branch, service.Id, "{\"low_stock_threshold\":2}");
-        untracked.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(untracked)).ShouldBe("NOT_TRACKED");
-        (await PatchThresholdAsync(admin, branch, Guid.NewGuid(), "{\"low_stock_threshold\":2}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await PatchThresholdAsync(admin, branch, item.Id, "{}")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":-1}")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, untracked.StatusCode);
+        Assert.Equal("NOT_TRACKED", (await CodeOf(untracked)));
+        Assert.Equal(HttpStatusCode.NotFound, (await PatchThresholdAsync(admin, branch, Guid.NewGuid(), "{\"low_stock_threshold\":2}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PatchThresholdAsync(admin, branch, item.Id, "{}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PatchThresholdAsync(admin, branch, item.Id, "{\"low_stock_threshold\":-1}")).StatusCode);
     }
 
     [Fact]
@@ -182,21 +178,21 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
 
         var dismissed = await admin.PostAsync($"/api/v1/stock-alerts/{id}/dismiss", null);
 
-        dismissed.StatusCode.ShouldBe(HttpStatusCode.OK, await dismissed.Content.ReadAsStringAsync());
-        (await ReadAsync(dismissed))["status"]!.GetValue<string>().ShouldBe("DISMISSED");
-        (await AlertsAsync(admin, branch, "ACTIVE")).Count.ShouldBe(0);
-        (await AlertsAsync(admin, branch, "DISMISSED")).Count.ShouldBe(1);
+        Assert.True(HttpStatusCode.OK == dismissed.StatusCode, await dismissed.Content.ReadAsStringAsync());
+        Assert.Equal("DISMISSED", (await ReadAsync(dismissed))["status"]!.GetValue<string>());
+        Assert.Empty((await AlertsAsync(admin, branch, "ACTIVE")));
+        Assert.Single((await AlertsAsync(admin, branch, "DISMISSED")));
 
         await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1m)); // still low: no new alert
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts")).ShouldBe(1);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts")));
 
         await ReceiveAsync(admin, branch, item.Id, "10"); // 13: no ACTIVE alert, so nothing to clear
-        (await OutboxCountAsync("stock.replenished")).ShouldBe(0);
+        Assert.Equal(0, (await OutboxCountAsync("stock.replenished")));
         await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 9m)); // 4: crosses again
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
 
-        (await admin.PostAsync($"/api/v1/stock-alerts/{id}/dismiss", null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await admin.PostAsync($"/api/v1/stock-alerts/{Guid.NewGuid()}/dismiss", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/v1/stock-alerts/{id}/dismiss", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/v1/stock-alerts/{Guid.NewGuid()}/dismiss", null)).StatusCode);
     }
 
     [Fact]
@@ -208,9 +204,9 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         await SellAsync(branch, Guid.NewGuid(), false, (item.Id, 2m));
         var cashier = await CreateCashierClientAsync();
 
-        (await ReadAsync(await cashier.Client.GetAsync("/api/v1/stock-alerts?status=ACTIVE")))["data"]!.AsArray().Count.ShouldBe(1); // branch of the token
-        (await AlertsAsync(admin, branch, "CLEARED")).Count.ShouldBe(0);
-        (await ReadAsync(await admin.GetAsync($"/api/v1/stock-alerts?branch_id={Guid.NewGuid()}")))["data"]!.AsArray().Count.ShouldBe(0);
+        Assert.Single((await ReadAsync(await cashier.Client.GetAsync("/api/v1/stock-alerts?status=ACTIVE")))["data"]!.AsArray()); // branch of the token
+        Assert.Empty((await AlertsAsync(admin, branch, "CLEARED")));
+        Assert.Empty((await ReadAsync(await admin.GetAsync($"/api/v1/stock-alerts?branch_id={Guid.NewGuid()}")))["data"]!.AsArray());
     }
 
     [Fact]
@@ -222,11 +218,11 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
 
         var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => SellAsync(branch, Guid.NewGuid(), false, (item.Id, 1m))));
 
-        results.ShouldAllBe(r => r.IsSuccess);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(0m);
-        (await ActiveAlertCountAsync(item.Id)).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))).ShouldBe(1);
-        (await OutboxCountAsync("stock.low")).ShouldBe(1);
+        Assert.True(results.All(outcome => outcome.IsSuccess));
+        Assert.Equal(0m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(1, (await ActiveAlertCountAsync(item.Id)));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_alerts WHERE variant_id = @v", ("v", item.Id))));
+        Assert.Equal(1, (await OutboxCountAsync("stock.low")));
     }
 
     [Fact]
@@ -243,7 +239,7 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
             ("b", branch),
             ("v", item.Id));
 
-        await Should.ThrowAsync<Npgsql.PostgresException>(duplicate);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(duplicate);
     }
 
     // ---- reorder suggestions ----
@@ -264,26 +260,26 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         await ExecuteSqlAsync("UPDATE inventory.stock_movements SET created_at = now() - interval '40 days' WHERE source_id = @s", ("s", oldSale)); // outside the window
         var voided = Guid.NewGuid();
         await SellAsync(branch, voided, false, (busy.Id, 5m));
-        await WithLedgerAsync(l => l.ReverseSaleAsync(voided)); // nets to zero
+        await WithLedgerAsync(ledger => ledger.ReverseSaleAsync(voided)); // nets to zero
         await SellAsync(branch, Guid.NewGuid(), false, (busy.Id, 10m));
         await SellAsync(branch, Guid.NewGuid(), false, (busy.Id, 5m));
-        (await OnHandAsync(branch, busy.Id)).ShouldBe(11m); // 30 - 4 (old) - 10 - 5
+        Assert.Equal(11m, (await OnHandAsync(branch, busy.Id))); // 30 - 4 (old) - 10 - 5
         await SellAsync(branch, Guid.NewGuid(), false, (busy.Id, 10m)); // on_hand 1; sales of the last 30 days: 10 + 5 + 10 (the voided 5 nets to zero)
 
         var response = await admin.GetAsync($"/api/v1/stock/reorder-suggestions?branch_id={branch}");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var data = (await ReadAsync(response))["data"]!.AsArray();
-        data.Select(r => r!["sku"]!.GetValue<string>()).ShouldBe(["REO-A", "REO-C"]); // by days of cover; REO-C has no sales: last
+        Assert.Equal(new[] { "REO-A", "REO-C" }, data.Select(node => node!["sku"]!.GetValue<string>())); // by days of cover; REO-C has no sales: last
         var a = data[0]!;
-        a["on_hand"]!.GetValue<string>().ShouldBe("1.000");
-        a["threshold"]!.GetValue<string>().ShouldBe("10.000");
-        a["avg_daily_sales"]!.GetValue<string>().ShouldBe("0.833"); // 25 units in 30 days
-        a["days_of_cover"]!.GetValue<string>().ShouldBe("1.200");
-        a["suggested_quantity"]!.GetValue<string>().ShouldBe("24.000"); // another 30 days at that pace (25 units) minus what is on hand
+        Assert.Equal("1.000", a["on_hand"]!.GetValue<string>());
+        Assert.Equal("10.000", a["threshold"]!.GetValue<string>());
+        Assert.Equal("0.833", a["avg_daily_sales"]!.GetValue<string>()); // 25 units in 30 days
+        Assert.Equal("1.200", a["days_of_cover"]!.GetValue<string>());
+        Assert.Equal("24.000", a["suggested_quantity"]!.GetValue<string>()); // another 30 days at that pace (25 units) minus what is on hand
         var c = data[1]!;
-        c["avg_daily_sales"]!.GetValue<string>().ShouldBe("0.000");
-        c["days_of_cover"].ShouldBeNull();
-        c["suggested_quantity"]!.GetValue<string>().ShouldBe("0.000");
+        Assert.Equal("0.000", c["avg_daily_sales"]!.GetValue<string>());
+        Assert.Null(c["days_of_cover"]);
+        Assert.Equal("0.000", c["suggested_quantity"]!.GetValue<string>());
     }
 }

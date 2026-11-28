@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Idempotency;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
 
 namespace OpenPos.Infrastructure.Idempotency;
 
 /// <summary><c>platform.idempotency_keys</c> backed store. Uses the session connection so it joins the current transaction.</summary>
+/// <param name="session">Shared session; keeps the store inside the current transaction.</param>
 internal sealed class IdempotencyStore(IDbSession session) : IIdempotencyStore
 {
+    /// <inheritdoc />
     public async Task<IdempotencyCheck> CheckAsync(string key, string requestHash, CancellationToken cancellationToken = default)
     {
         var row = await session.QuerySingleOrDefaultAsync<Row>(
@@ -32,6 +31,7 @@ internal sealed class IdempotencyStore(IDbSession session) : IIdempotencyStore
             : new IdempotencyCheck(IdempotencyOutcome.Conflict, record);
     }
 
+    /// <inheritdoc />
     public Task SaveAsync(string key, string requestHash, int statusCode, string responseBody, CancellationToken cancellationToken = default) =>
         session.ExecuteAsync(
             """

@@ -1,36 +1,48 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Contracts.Events;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Identity.Application.ApiKeys;
 
+/// <summary>Lists the API keys, optionally those of one service account.</summary>
+/// <param name="UserId">Restricts the list to one service account, or null for all.</param>
 public sealed record ListApiKeysQuery(Guid? UserId) : IQuery<IReadOnlyList<ApiKeyDto>>;
 
+/// <summary>Gets one API key.</summary>
+/// <param name="Id">The key identifier.</param>
 public sealed record GetApiKeyQuery(Guid Id) : IQuery<ApiKeyDto>;
 
+/// <summary>Handlers of the API key queries.</summary>
+/// <param name="keys">The API key repository.</param>
 internal sealed class ApiKeyQueryHandlers(IApiKeyRepository keys) :
     IQueryHandler<ListApiKeysQuery, IReadOnlyList<ApiKeyDto>>,
     IQueryHandler<GetApiKeyQuery, ApiKeyDto>
 {
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<ApiKeyDto>>> Handle(ListApiKeysQuery query, CancellationToken cancellationToken) =>
         Result<IReadOnlyList<ApiKeyDto>>.Success((await keys.ListAsync(query.UserId, cancellationToken)).Select(ApiKeyDto.From).ToList());
 
+    /// <inheritdoc />
     public async Task<Result<ApiKeyDto>> Handle(GetApiKeyQuery query, CancellationToken cancellationToken) =>
-        await keys.GetAsync(query.Id, cancellationToken) is { } key ? ApiKeyDto.From(key) : Error.NotFound("API key not found");
+        await keys.GetAsync(query.Id, cancellationToken) is { } key ? ApiKeyDto.From(key) : ApiKeyErrors.NotFound();
 }
 
 /// <summary>Creates an API key for a service account. The full key is returned once; only the hash of the secret is stored (API-01 RN-2).</summary>
+/// <param name="Name">The display name of the key.</param>
+/// <param name="UserId">The service account that owns the key.</param>
+/// <param name="Scopes">The permission codes the key is restricted to, or null for no restriction.</param>
+/// <param name="ExpiresAt">The expiry, or null.</param>
 [Audited(PermissionCodes.IntegrationsApiKeysManage)]
 public sealed record CreateApiKeyCommand(string Name, Guid UserId, IReadOnlyList<string>? Scopes, DateTimeOffset? ExpiresAt) : ICommand<CreatedApiKeyDto>;
 
+/// <summary>Handles <see cref="CreateApiKeyCommand" />.</summary>
+/// <param name="keys">The API key repository.</param>
+/// <param name="users">The user repository.</param>
+/// <param name="roles">The role repository, used to validate the scopes.</param>
+/// <param name="generator">Generates the secret.</param>
+/// <param name="hasher">Hashes the secret.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class CreateApiKeyCommandHandler(
     IApiKeyRepository keys,
     IUserRepository users,
@@ -42,24 +54,25 @@ internal sealed class CreateApiKeyCommandHandler(
     IEventBus events,
     IClock clock) : ICommandHandler<CreateApiKeyCommand, CreatedApiKeyDto>
 {
+    /// <inheritdoc />
     public async Task<Result<CreatedApiKeyDto>> Handle(CreateApiKeyCommand command, CancellationToken cancellationToken)
     {
         var user = await users.GetAsync(command.UserId, cancellationToken);
         if (user is null || user.IsDisabled)
         {
-            return Error.Validation("user_id", "must be an existing active user", "unknown_user");
+            return ApiKeyErrors.UnknownUser();
         }
 
         if (!user.IsServiceAccount)
         {
-            return Error.Validation("user_id", "API keys belong to service accounts; create the user with is_service_account", "not_service_account");
+            return ApiKeyErrors.OwnerNotServiceAccount();
         }
 
         var scopes = command.Scopes ?? [];
         var unknown = await roles.GetUnknownPermissionCodesAsync(scopes, cancellationToken);
         if (unknown.Count > 0)
         {
-            return Error.Validation("scopes", $"unknown permissions: {string.Join(", ", unknown)}", "unknown_permission");
+            return RoleErrors.UnknownPermissions("scopes", unknown);
         }
 
         var id = Guid.CreateVersion7();
@@ -85,9 +98,21 @@ internal sealed class CreateApiKeyCommandHandler(
 }
 
 /// <summary>PATCH of an API key (name, scopes, expiry), guarded by <c>If-Match</c>.</summary>
+/// <param name="Id">The key identifier.</param>
+/// <param name="ExpectedVersion">The version the client last saw.</param>
+/// <param name="Name">The new name, or null to keep it.</param>
+/// <param name="Scopes">The new scopes, or null to keep them.</param>
+/// <param name="ExpiresAt">The new expiry, or null to keep it.</param>
+/// <param name="ClearExpiry">Whether to remove the expiry.</param>
 [Audited(PermissionCodes.IntegrationsApiKeysManage)]
 public sealed record UpdateApiKeyCommand(Guid Id, int ExpectedVersion, string? Name, IReadOnlyList<string>? Scopes, DateTimeOffset? ExpiresAt, bool ClearExpiry) : ICommand<ApiKeyDto>;
 
+/// <summary>Handles <see cref="UpdateApiKeyCommand" />.</summary>
+/// <param name="keys">The API key repository.</param>
+/// <param name="roles">The role repository, used to validate the scopes.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class UpdateApiKeyCommandHandler(
     IApiKeyRepository keys,
     IRoleRepository roles,
@@ -95,12 +120,13 @@ internal sealed class UpdateApiKeyCommandHandler(
     IAuditLog audit,
     IClock clock) : ICommandHandler<UpdateApiKeyCommand, ApiKeyDto>
 {
+    /// <inheritdoc />
     public async Task<Result<ApiKeyDto>> Handle(UpdateApiKeyCommand command, CancellationToken cancellationToken)
     {
         var key = await keys.GetAsync(command.Id, cancellationToken);
         if (key is null)
         {
-            return Error.NotFound("API key not found");
+            return ApiKeyErrors.NotFound();
         }
 
         var version = key.EnsureVersion(command.ExpectedVersion);
@@ -114,7 +140,7 @@ internal sealed class UpdateApiKeyCommandHandler(
             var unknown = await roles.GetUnknownPermissionCodesAsync(command.Scopes, cancellationToken);
             if (unknown.Count > 0)
             {
-                return Error.Validation("scopes", $"unknown permissions: {string.Join(", ", unknown)}", "unknown_permission");
+                return RoleErrors.UnknownPermissions("scopes", unknown);
             }
         }
 
@@ -131,9 +157,17 @@ internal sealed class UpdateApiKeyCommandHandler(
     }
 }
 
+/// <summary>Revokes an API key (idempotent).</summary>
+/// <param name="Id">The key identifier.</param>
 [Audited(PermissionCodes.IntegrationsApiKeysManage)]
 public sealed record RevokeApiKeyCommand(Guid Id) : ICommand<ApiKeyDto>;
 
+/// <summary>Handles <see cref="RevokeApiKeyCommand" />.</summary>
+/// <param name="keys">The API key repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class RevokeApiKeyCommandHandler(
     IApiKeyRepository keys,
     IIdentityUnitOfWork unitOfWork,
@@ -141,12 +175,13 @@ internal sealed class RevokeApiKeyCommandHandler(
     IEventBus events,
     IClock clock) : ICommandHandler<RevokeApiKeyCommand, ApiKeyDto>
 {
+    /// <inheritdoc />
     public async Task<Result<ApiKeyDto>> Handle(RevokeApiKeyCommand command, CancellationToken cancellationToken)
     {
         var key = await keys.GetAsync(command.Id, cancellationToken);
         if (key is null)
         {
-            return Error.NotFound("API key not found");
+            return ApiKeyErrors.NotFound();
         }
 
         if (key.Revoke(clock.UtcNow))

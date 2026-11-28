@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Catalog.Application.Categories;
-using OpenPos.Modules.Catalog.Application.Products;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Json;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.ValueObjects;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Endpoints;
 
+/// <summary>Body of <c>POST /categories</c>.</summary>
+/// <param name="Id">Optional client-generated identifier (idempotent creation).</param>
+/// <param name="Name">Category name.</param>
+/// <param name="ParentId">Parent category, or <c>null</c> for a root category.</param>
+/// <param name="CodePrefix">Prefix used when generating SKUs of the products of this category.</param>
+/// <param name="TaxProfileId">Tax profile inherited by the products of this category.</param>
+/// <param name="SortOrder">Position among its siblings.</param>
+/// <param name="Color">Display color of the category in the POS.</param>
 public sealed record CreateCategoryRequest(Guid? Id, string Name, Guid? ParentId, string? CodePrefix, Guid? TaxProfileId, int? SortOrder, string? Color);
 
+/// <summary>PATCH body of a category: absent leaves a field unchanged; an explicit null clears <c>parent_id</c>, <c>tax_profile_id</c> or <c>color</c>.</summary>
+/// <param name="Name">New name.</param>
+/// <param name="ParentId">New parent category.</param>
+/// <param name="CodePrefix">New SKU prefix.</param>
+/// <param name="TaxProfileId">New default tax profile.</param>
+/// <param name="SortOrder">New position among its siblings.</param>
+/// <param name="Color">New display color.</param>
+/// <param name="Status">New status (active or archived).</param>
 public sealed record UpdateCategoryRequest(
     string? Name,
     Patchable<Guid?> ParentId,
@@ -24,6 +29,14 @@ public sealed record UpdateCategoryRequest(
     Patchable<string?> Color,
     ItemStatus? Status);
 
+/// <summary>Variant of a product being created.</summary>
+/// <param name="Id">Optional client-generated identifier.</param>
+/// <param name="Sku">SKU; generated from the category prefix when omitted.</param>
+/// <param name="NameSuffix">Text appended to the product name to tell variants apart.</param>
+/// <param name="Price">Selling price.</param>
+/// <param name="Cost">Unit cost.</param>
+/// <param name="LowStockThreshold">Quantity at or below which the low-stock alert fires.</param>
+/// <param name="Barcodes">Barcodes of the variant.</param>
 public sealed record CreateVariantRequest(
     Guid? Id,
     string? Sku,
@@ -33,6 +46,21 @@ public sealed record CreateVariantRequest(
     [property: QuantityString] decimal? LowStockThreshold,
     IReadOnlyList<BarcodeInput>? Barcodes);
 
+/// <summary>Body of <c>POST /products</c>: the product and its first variant.</summary>
+/// <param name="Id">Optional client-generated identifier.</param>
+/// <param name="CategoryId">Category of the product.</param>
+/// <param name="Name">Product name.</param>
+/// <param name="Description">Free-text description.</param>
+/// <param name="Brand">Brand.</param>
+/// <param name="TaxProfileId">Tax profile; falls back to the category and the default profile.</param>
+/// <param name="TrackStock">Whether stock is tracked.</param>
+/// <param name="SellBy">How the product is sold (unit, weight...).</param>
+/// <param name="Uom">Unit of measure.</param>
+/// <param name="AllowZeroPrice">Whether it may be sold at price zero.</param>
+/// <param name="AllowNegativeStock">Whether it may be sold without stock.</param>
+/// <param name="NoDiscount">Whether discounts are forbidden on it.</param>
+/// <param name="ImageAssetId">Image asset of the product.</param>
+/// <param name="Variant">First variant.</param>
 public sealed record CreateProductRequest(
     Guid? Id,
     Guid? CategoryId,
@@ -50,9 +78,26 @@ public sealed record CreateProductRequest(
     CreateVariantRequest Variant);
 
 /// <summary>Variant fields editable through the product PATCH. Prices go through <c>PUT /variants/{id}/price</c>. The threshold is a JSON number.</summary>
+/// <param name="Sku">New SKU.</param>
+/// <param name="NameSuffix">New name suffix.</param>
+/// <param name="LowStockThreshold">New low-stock threshold.</param>
+/// <param name="Barcodes">Replacement list of barcodes.</param>
 public sealed record UpdateVariantRequest(string? Sku, Patchable<string?> NameSuffix, Patchable<decimal?> LowStockThreshold, IReadOnlyList<BarcodeInput>? Barcodes);
 
 /// <summary>PATCH body: absent leaves a field unchanged; an explicit null clears description, brand, category_id, tax_profile_id or image_asset_id.</summary>
+/// <param name="Name">New name.</param>
+/// <param name="Description">New description.</param>
+/// <param name="Brand">New brand.</param>
+/// <param name="CategoryId">New category.</param>
+/// <param name="TaxProfileId">New tax profile.</param>
+/// <param name="TrackStock">New stock-tracking flag.</param>
+/// <param name="SellBy">New sell-by mode.</param>
+/// <param name="Uom">New unit of measure.</param>
+/// <param name="AllowZeroPrice">New zero-price flag.</param>
+/// <param name="AllowNegativeStock">New negative-stock flag.</param>
+/// <param name="NoDiscount">New no-discount flag.</param>
+/// <param name="ImageAssetId">New image asset.</param>
+/// <param name="Variant">Variant fields to change.</param>
 public sealed record UpdateProductRequest(
     string? Name,
     Patchable<string?> Description,
@@ -68,6 +113,10 @@ public sealed record UpdateProductRequest(
     Patchable<Guid?> ImageAssetId,
     UpdateVariantRequest? Variant);
 
+/// <summary>Body of <c>PUT /variants/{id}/price</c>.</summary>
+/// <param name="Price">New selling price.</param>
+/// <param name="Cost">New unit cost, when it changes too.</param>
+/// <param name="Reason">Why the price changed (kept in the price history).</param>
 public sealed record ChangePriceRequest([property: MoneyString] decimal Price, [property: MoneyString] decimal? Cost, string? Reason);
 
 internal static class CatalogEndpoints
@@ -83,7 +132,7 @@ internal static class CatalogEndpoints
 
         categories.MapPost("/", async (CreateCategoryRequest body, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new CreateCategoryCommand(body.Id, body.Name, body.ParentId, body.CodePrefix, body.TaxProfileId, body.SortOrder, body.Color), ct))
-                .ToCreatedResult(c => $"/api/v1/categories/{c.Id}"))
+                .ToCreatedResult(value => $"/api/v1/categories/{value.Id}"))
             .WithSummary("Creates a category (up to 4 levels: CATEGORY_DEPTH_EXCEEDED)")
             .RequirePermission(PermissionCodes.CatalogCategoriesManage);
 
@@ -133,7 +182,7 @@ internal static class CatalogEndpoints
                         body.NoDiscount,
                         body.ImageAssetId,
                         new CreateVariantInput(body.Variant.Id, body.Variant.Sku, body.Variant.NameSuffix, body.Variant.Price, body.Variant.Cost, body.Variant.LowStockThreshold, body.Variant.Barcodes)),
-                    ct)).ToCreatedResult(p => $"/api/v1/products/{p.Id}"))
+                    ct)).ToCreatedResult(value => $"/api/v1/products/{value.Id}"))
             .WithSummary("Creates a product with its default variant (SKU generated from the category prefix when omitted)")
             .RequirePermission(PermissionCodes.CatalogProductsCreate);
 

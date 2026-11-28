@@ -1,15 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Catalog.Contracts;
-using OpenPos.Modules.Inventory.Application.Abstractions;
-using OpenPos.Modules.Inventory.Application.Ledger;
-using OpenPos.Modules.Inventory.Contracts.Events;
-using OpenPos.Modules.Inventory.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Inventory.Application.Adjustments;
 
@@ -18,6 +7,15 @@ namespace OpenPos.Modules.Inventory.Application.Adjustments;
 /// marks the adjustment POSTED (and the original REVERSED for a reversal), audits it and publishes <c>stock.adjusted</c>.
 /// Runs inside the command transaction, so any failure rolls everything back.
 /// </summary>
+/// <param name="catalog">Reads variant data from the Catalog module.</param>
+/// <param name="engine">Applies the movements to the ledger.</param>
+/// <param name="store">Persistence port of the ledger.</param>
+/// <param name="settings">Inventory settings store.</param>
+/// <param name="permissions">Evaluates the approval permission.</param>
+/// <param name="actor">The current caller.</param>
+/// <param name="clock">Source of the current instant.</param>
+/// <param name="audit">Audit log.</param>
+/// <param name="events">Outbox publisher.</param>
 public sealed class AdjustmentPoster(
     ICatalogReader catalog,
     StockLedgerEngine engine,
@@ -30,6 +28,9 @@ public sealed class AdjustmentPoster(
     IEventBus events)
 {
     /// <summary>Variants must exist, be live and track stock (NOT_TRACKED); returns them for later use.</summary>
+    /// <param name="variantIds">The variants of the adjustment lines.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The variants by id, or the first failure.</returns>
     public async Task<Result<IReadOnlyDictionary<Guid, SellableVariant>>> LoadVariantsAsync(IEnumerable<Guid> variantIds, CancellationToken cancellationToken)
     {
         var ids = variantIds.Distinct().ToArray();
@@ -38,36 +39,42 @@ public sealed class AdjustmentPoster(
         {
             if (!variants.TryGetValue(id, out var variant))
             {
-                return Error.NotFound($"Variant {id} not found");
+                return StockLevelErrors.VariantNotFound(id);
             }
 
             if (variant.IsDeleted)
             {
-                return Error.From(ErrorCodes.VariantInactive, detail: $"{variant.Sku} was deleted");
+                return StockLevelErrors.VariantDeleted(variant.Sku);
             }
 
             if (!variant.TrackStock)
             {
-                return Error.From(ErrorCodes.NotTracked, detail: $"{variant.Sku} does not track stock");
+                return StockLevelErrors.NotTracked(variant.Sku);
             }
         }
 
         return Result<IReadOnlyDictionary<Guid, SellableVariant>>.Success(variants);
     }
 
+    /// <summary>Applies the movements of the adjustment, checks approval and marks it POSTED (the original REVERSED for a reversal).</summary>
+    /// <param name="adjustment">The adjustment to post.</param>
+    /// <param name="original">The adjustment being reverted, or null.</param>
+    /// <param name="auditAction">Audit action name to record.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or the failure that rejected the posting.</returns>
     public async Task<Result> PostAsync(StockAdjustment adjustment, StockAdjustment? original, string auditAction, CancellationToken cancellationToken)
     {
         var intents = adjustment.Lines
-            .Select(l => new MovementIntent(
-                l.VariantId,
-                l.QuantityDelta > 0 ? MovementType.AdjustmentIn : MovementType.AdjustmentOut,
-                l.QuantityDelta,
-                l.QuantityDelta > 0 ? l.UnitCost : null,
+            .Select(line => new MovementIntent(
+                line.VariantId,
+                line.QuantityDelta > 0 ? MovementType.AdjustmentIn : MovementType.AdjustmentOut,
+                line.QuantityDelta,
+                line.QuantityDelta > 0 ? line.UnitCost : null,
                 "ADJUSTMENT",
                 adjustment.Id,
                 adjustment.ReasonCode,
                 adjustment.Note,
-                l.Id))
+                line.Id))
             .ToList();
 
         var prepared = await engine.PrepareAsync(new PostingRequest(adjustment.BranchId, OfflineOrigin: false, intents), cancellationToken);
@@ -86,18 +93,15 @@ public sealed class AdjustmentPoster(
             {
                 store.DiscardChanges();
                 return decision.Error.Code == ErrorCodes.Forbidden
-                    ? Error.From(ErrorCodes.AdjustmentApprovalRequired, detail: $"The adjustment is worth {total:0.####}, above the approval threshold of {inventorySettings.AdjustmentApprovalThreshold:0.####}")
-                        .WithExtension("value", total.ToString("F4", System.Globalization.CultureInfo.InvariantCulture))
-                        .WithExtension("threshold", inventorySettings.AdjustmentApprovalThreshold.ToString("F4", System.Globalization.CultureInfo.InvariantCulture))
+                    ? StockAdjustmentErrors.ApprovalRequired(total, inventorySettings.AdjustmentApprovalThreshold)
                     : decision.Error;
             }
         }
 
         var costs = posting.Movements
-            .Where(m => m.Intent.CorrelationId is not null)
-            .GroupBy(m => m.Intent.CorrelationId!.Value)
-            .ToDictionary(g => g.Key, g => g.First().Applied.UnitCost);
-
+            .Where(planned => planned.Intent.CorrelationId is not null)
+            .GroupBy(planned => planned.Intent.CorrelationId!.Value)
+            .ToDictionary(group => group.Key, group => group.First().Applied.UnitCost);
         var now = clock.UtcNow;
         var posted = adjustment.Post(actor.UserId, now, costs, total);
         if (posted.IsFailure)
@@ -117,7 +121,6 @@ public sealed class AdjustmentPoster(
         }
 
         await engine.CommitAsync(posting, cancellationToken);
-
         await audit.RecordAsync(
             new AuditEntry(
                 auditAction,
@@ -131,11 +134,10 @@ public sealed class AdjustmentPoster(
                     adjustment.Note,
                     reverses_id = adjustment.ReversesId,
                     total_value = total,
-                    lines = adjustment.Lines.Select(l => new { l.VariantId, l.QuantityDelta, l.UnitCost }),
+                    lines = adjustment.Lines.Select(line => new { line.VariantId, line.QuantityDelta, line.UnitCost }),
                 },
                 BranchId: adjustment.BranchId),
             cancellationToken);
-
         await events.PublishAsync(
             new StockAdjusted(adjustment.Id, adjustment.Number, adjustment.BranchId, adjustment.ReversesId is null ? "POSTED" : "REVERSAL_POSTED", adjustment.ReasonCode, adjustment.ReversesId, adjustment.Lines.Count, total),
             adjustment.BranchId,

@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -16,26 +12,26 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var (admin, branch) = await AdminAndBranchAsync();
         var (supervisor, user) = await CreateSupervisorClientAsync();
         var vaso = await CreateVariantAsync(admin, "Vaso", "VAS-1");
-        (await ImportInitialStockAsync(admin, branch, "sku,quantity,unit_cost\nVAS-1,10,500\n")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await ImportInitialStockAsync(admin, branch, "sku,quantity,unit_cost\nVAS-1,10,500\n")).StatusCode);
 
         var response = await AdjustAsync(supervisor, branch, "DAMAGE", [Line(vaso.Id, "-2")]);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
         var body = await ReadAsync(response);
-        body["status"]!.GetValue<string>().ShouldBe("POSTED");
-        body["code"]!.GetValue<string>().ShouldBe("AJ-000001");
-        body["lines"]![0]!["quantity_delta"]!.GetValue<string>().ShouldBe("-2.000");
-        body["lines"]![0]!["unit_cost"]!.GetValue<string>().ShouldBe("500.0000"); // the average at which the stock left
-        (await OnHandAsync(branch, vaso.Id)).ShouldBe(8m);
+        Assert.Equal("POSTED", body["status"]!.GetValue<string>());
+        Assert.Equal("AJ-000001", body["code"]!.GetValue<string>());
+        Assert.Equal("-2.000", body["lines"]![0]!["quantity_delta"]!.GetValue<string>());
+        Assert.Equal("500.0000", body["lines"]![0]!["unit_cost"]!.GetValue<string>()); // the average at which the stock left
+        Assert.Equal(8m, (await OnHandAsync(branch, vaso.Id)));
 
         var movements = await ReadAsync(await admin.GetAsync($"/api/v1/stock/{vaso.Id}/movements?branch_id={branch}"));
         var latest = movements["data"]![0]!;
-        latest["type"]!.GetValue<string>().ShouldBe("ADJUSTMENT_OUT");
-        latest["quantity"]!.GetValue<string>().ShouldBe("-2.000");
-        latest["balance_after"]!.GetValue<string>().ShouldBe("8.000");
-        latest["created_by"]!.GetValue<Guid>().ShouldBe(user.Id);
-        latest["source_type"]!.GetValue<string>().ShouldBe("ADJUSTMENT");
-        latest["reason_code"]!.GetValue<string>().ShouldBe("DAMAGE");
+        Assert.Equal("ADJUSTMENT_OUT", latest["type"]!.GetValue<string>());
+        Assert.Equal("-2.000", latest["quantity"]!.GetValue<string>());
+        Assert.Equal("8.000", latest["balance_after"]!.GetValue<string>());
+        Assert.Equal(user.Id, latest["created_by"]!.GetValue<Guid>());
+        Assert.Equal("ADJUSTMENT", latest["source_type"]!.GetValue<string>());
+        Assert.Equal("DAMAGE", latest["reason_code"]!.GetValue<string>());
     }
 
     [Fact]
@@ -46,20 +42,20 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, item.Id, "5");
 
         var draft = await ReadAsync(await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-1")], post: false));
-        draft["status"]!.GetValue<string>().ShouldBe("DRAFT");
-        (await OnHandAsync(branch, item.Id)).ShouldBe(5m);
-        (await MovementCountAsync(item.Id, "ADJUSTMENT_OUT")).ShouldBe(0);
+        Assert.Equal("DRAFT", draft["status"]!.GetValue<string>());
+        Assert.Equal(5m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(0, (await MovementCountAsync(item.Id, "ADJUSTMENT_OUT")));
 
         var posted = await admin.PostAsync($"/api/v1/stock-adjustments/{draft["id"]!.GetValue<Guid>()}/post", null);
 
-        posted.StatusCode.ShouldBe(HttpStatusCode.OK, await posted.Content.ReadAsStringAsync());
-        (await ReadAsync(posted))["status"]!.GetValue<string>().ShouldBe("POSTED");
-        (await OnHandAsync(branch, item.Id)).ShouldBe(4m);
+        Assert.True(HttpStatusCode.OK == posted.StatusCode, await posted.Content.ReadAsStringAsync());
+        Assert.Equal("POSTED", (await ReadAsync(posted))["status"]!.GetValue<string>());
+        Assert.Equal(4m, (await OnHandAsync(branch, item.Id)));
 
         var again = await admin.PostAsync($"/api/v1/stock-adjustments/{draft["id"]!.GetValue<Guid>()}/post", null);
-        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(again)).ShouldBe("INVALID_STATE");
-        (await OnHandAsync(branch, item.Id)).ShouldBe(4m);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("INVALID_STATE", (await CodeOf(again)));
+        Assert.Equal(4m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -70,18 +66,18 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, item.Id, "5");
 
         var none = await AdjustAsync(admin, branch, null, [Line(item.Id, "-1")]);
-        none.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(none)).ShouldBe("REASON_REQUIRED");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, none.StatusCode);
+        Assert.Equal("REASON_REQUIRED", (await CodeOf(none)));
 
         var shortNote = await AdjustAsync(admin, branch, "OTHER", [Line(item.Id, "-1")], note: "poco");
-        shortNote.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(shortNote)).ShouldBe("REASON_REQUIRED");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, shortNote.StatusCode);
+        Assert.Equal("REASON_REQUIRED", (await CodeOf(shortNote)));
 
         var unknown = await AdjustAsync(admin, branch, "NOPE", [Line(item.Id, "-1")]);
-        unknown.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
 
-        (await AdjustAsync(admin, branch, "OTHER", [Line(item.Id, "-1")], note: "se cayó al piso")).StatusCode.ShouldBe(HttpStatusCode.Created);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(4m);
+        Assert.Equal(HttpStatusCode.Created, (await AdjustAsync(admin, branch, "OTHER", [Line(item.Id, "-1")], note: "se cayó al piso")).StatusCode);
+        Assert.Equal(4m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -91,13 +87,13 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var item = await CreateVariantAsync(admin, "Cuchara");
 
         var reasons = (await ReadAsync(await admin.GetAsync("/api/v1/adjustment-reasons")))["data"]!.AsArray();
-        reasons.Select(r => r!["code"]!.GetValue<string>()).ShouldBe(["DAMAGE", "EXPIRY", "THEFT", "INTERNAL_USE", "CORRECTION", "OTHER"]);
-        reasons.Single(r => r!["code"]!.GetValue<string>() == "OTHER")!["requires_note"]!.GetValue<bool>().ShouldBeTrue();
+        Assert.Equal(new[] { "DAMAGE", "EXPIRY", "THEFT", "INTERNAL_USE", "CORRECTION", "OTHER" }, reasons.Select(node => node!["code"]!.GetValue<string>()));
+        Assert.True(reasons.Single(node => node!["code"]!.GetValue<string>() == "OTHER")!["requires_note"]!.GetValue<bool>());
 
         var response = await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "3", "10")]);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await MovementCountAsync(item.Id)).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, (await MovementCountAsync(item.Id)));
     }
 
     [Fact]
@@ -114,19 +110,19 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var response = await AdjustAsync(admin, branch, "DAMAGE", [Line(a.Id, "-5"), Line(b.Id, "-2"), Line(c.Id, "-1")]);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var (code, body) = await ProblemAsync(response);
-        code.ShouldBe("INSUFFICIENT_STOCK");
+        Assert.Equal("INSUFFICIENT_STOCK", code);
         var variants = body["variants"]!.AsArray();
-        variants.Count.ShouldBe(2);
-        variants.Single(v => v!["sku"]!.GetValue<string>() == "INS-A")!["available"]!.GetValue<string>().ShouldBe("3.000");
-        variants.Single(v => v!["sku"]!.GetValue<string>() == "INS-A")!["requested"]!.GetValue<string>().ShouldBe("5.000");
-        variants.Single(v => v!["sku"]!.GetValue<string>() == "INS-B")!["available"]!.GetValue<string>().ShouldBe("1.000");
-        body["detail"]!.GetValue<string>().ShouldContain("INS-A");
-        (await OnHandAsync(branch, c.Id)).ShouldBe(10m);
-        (await OnHandAsync(branch, a.Id)).ShouldBe(3m);
-        (await OutboxCountAsync("stock.movement_recorded")).ShouldBe(outboxBefore);
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_adjustments WHERE reason_code = 'DAMAGE'")).ShouldBe(0);
+        Assert.Equal(2, variants.Count);
+        Assert.Equal("3.000", variants.Single(node => node!["sku"]!.GetValue<string>() == "INS-A")!["available"]!.GetValue<string>());
+        Assert.Equal("5.000", variants.Single(node => node!["sku"]!.GetValue<string>() == "INS-A")!["requested"]!.GetValue<string>());
+        Assert.Equal("1.000", variants.Single(node => node!["sku"]!.GetValue<string>() == "INS-B")!["available"]!.GetValue<string>());
+        Assert.Contains("INS-A", body["detail"]!.GetValue<string>());
+        Assert.Equal(10m, (await OnHandAsync(branch, c.Id)));
+        Assert.Equal(3m, (await OnHandAsync(branch, a.Id)));
+        Assert.Equal(outboxBefore, (await OutboxCountAsync("stock.movement_recorded")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_adjustments WHERE reason_code = 'DAMAGE'")));
     }
 
     [Fact]
@@ -137,8 +133,8 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var response = await AdjustAsync(admin, branch, "CORRECTION", [Line(item.Id, "-3")]);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        (await OnHandAsync(branch, item.Id)).ShouldBe(-3m);
+        Assert.True(HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal(-3m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -149,9 +145,9 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var response = await AdjustAsync(admin, branch, "CORRECTION", [Line(service.Id, "1", "10")]);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(response)).ShouldBe("NOT_TRACKED");
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_adjustments")).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("NOT_TRACKED", (await CodeOf(response)));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_adjustments")));
     }
 
     [Fact]
@@ -161,7 +157,7 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var response = await AdjustAsync(admin, branch, "CORRECTION", [Line(Guid.NewGuid(), "1", "10")]);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
@@ -172,16 +168,16 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         await ReceiveAsync(admin, branch, item.Id, "10", "100");
         await ReceiveAsync(admin, branch, item.Id, "10", "200");
-        (await AvgCostAsync(branch, item.Id)).ShouldBe(150m);
+        Assert.Equal(150m, (await AvgCostAsync(branch, item.Id)));
         var exit = await ReadAsync(await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-4")]));
-        exit["lines"]![0]!["unit_cost"]!.GetValue<string>().ShouldBe("150.0000");
+        Assert.Equal("150.0000", exit["lines"]![0]!["unit_cost"]!.GetValue<string>());
 
         var stock = await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&q=caf"));
         var row = stock["data"]!.AsArray().Single()!;
-        row["sku"]!.GetValue<string>().ShouldBe("CAF-1");
-        row["avg_cost"]!.GetValue<string>().ShouldBe("150.0000");
-        row["on_hand"]!.GetValue<string>().ShouldBe("16.000");
-        row["available"]!.GetValue<string>().ShouldBe("16.000");
+        Assert.Equal("CAF-1", row["sku"]!.GetValue<string>());
+        Assert.Equal("150.0000", row["avg_cost"]!.GetValue<string>());
+        Assert.Equal("16.000", row["on_hand"]!.GetValue<string>());
+        Assert.Equal("16.000", row["available"]!.GetValue<string>());
     }
 
     [Fact]
@@ -191,9 +187,9 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var item = await CreateVariantAsync(admin, "Azúcar", cost: "800.0000");
 
         await ReceiveAsync(admin, branch, item.Id, "10", unitCost: null);
-        (await AvgCostAsync(branch, item.Id)).ShouldBe(800m);
+        Assert.Equal(800m, (await AvgCostAsync(branch, item.Id)));
         await ReceiveAsync(admin, branch, item.Id, "5", unitCost: null);
-        (await AvgCostAsync(branch, item.Id)).ShouldBe(800m);
+        Assert.Equal(800m, (await AvgCostAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -204,26 +200,26 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, item.Id, "10", "300");
         var original = await ReadAsync(await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-4")]));
         var originalId = original["id"]!.GetValue<Guid>();
-        (await OnHandAsync(branch, item.Id)).ShouldBe(6m);
+        Assert.Equal(6m, (await OnHandAsync(branch, item.Id)));
 
         var response = await admin.PostAsJsonAsync($"/api/v1/stock-adjustments/{originalId}/reverse", new { note = "conteo equivocado" });
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
         var reversal = await ReadAsync(response);
-        reversal["reverses_id"]!.GetValue<Guid>().ShouldBe(originalId);
-        reversal["status"]!.GetValue<string>().ShouldBe("POSTED");
-        reversal["lines"]![0]!["quantity_delta"]!.GetValue<string>().ShouldBe("4.000");
-        (await OnHandAsync(branch, item.Id)).ShouldBe(10m);
-        (await AvgCostAsync(branch, item.Id)).ShouldBe(300m);
-        (await ReadAsync(await admin.GetAsync($"/api/v1/stock-adjustments/{originalId}")))["status"]!.GetValue<string>().ShouldBe("REVERSED");
+        Assert.Equal(originalId, reversal["reverses_id"]!.GetValue<Guid>());
+        Assert.Equal("POSTED", reversal["status"]!.GetValue<string>());
+        Assert.Equal("4.000", reversal["lines"]![0]!["quantity_delta"]!.GetValue<string>());
+        Assert.Equal(10m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(300m, (await AvgCostAsync(branch, item.Id)));
+        Assert.Equal("REVERSED", (await ReadAsync(await admin.GetAsync($"/api/v1/stock-adjustments/{originalId}")))["status"]!.GetValue<string>());
 
         var second = await admin.PostAsJsonAsync($"/api/v1/stock-adjustments/{originalId}/reverse", new { });
-        second.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(second)).ShouldBe("INVALID_STATE");
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("INVALID_STATE", (await CodeOf(second)));
 
         var reverseTheReversal = await admin.PostAsJsonAsync($"/api/v1/stock-adjustments/{reversal["id"]!.GetValue<Guid>()}/reverse", new { });
-        reverseTheReversal.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(10m);
+        Assert.Equal(HttpStatusCode.Conflict, reverseTheReversal.StatusCode);
+        Assert.Equal(10m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -232,17 +228,17 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var (admin, branch) = await AdminAndBranchAsync();
         var item = await CreateVariantAsync(admin, "Bandeja");
         var draft = await ReadAsync(await AdjustAsync(admin, branch, "CORRECTION", [Line(item.Id, "5", "10")], post: false));
-        (await admin.PostAsJsonAsync($"/api/v1/stock-adjustments/{draft["id"]!.GetValue<Guid>()}/reverse", new { })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/v1/stock-adjustments/{draft["id"]!.GetValue<Guid>()}/reverse", new { })).StatusCode);
 
         var entry = await ReadAsync(await AdjustAsync(admin, branch, "CORRECTION", [Line(item.Id, "5", "10")]));
-        (await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-4")])).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-4")])).StatusCode);
 
         var response = await admin.PostAsJsonAsync($"/api/v1/stock-adjustments/{entry["id"]!.GetValue<Guid>()}/reverse", new { });
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(response)).ShouldBe("INSUFFICIENT_STOCK");
-        (await ReadAsync(await admin.GetAsync($"/api/v1/stock-adjustments/{entry["id"]!.GetValue<Guid>()}")))["status"]!.GetValue<string>().ShouldBe("POSTED");
-        (await OnHandAsync(branch, item.Id)).ShouldBe(1m);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("INSUFFICIENT_STOCK", (await CodeOf(response)));
+        Assert.Equal("POSTED", (await ReadAsync(await admin.GetAsync($"/api/v1/stock-adjustments/{entry["id"]!.GetValue<Guid>()}")))["status"]!.GetValue<string>());
+        Assert.Equal(1m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -257,10 +253,10 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var page = await ReadAsync(await admin.GetAsync($"/api/v1/stock-adjustments?branch_id={branch}&limit=2"));
 
-        page["data"]!.AsArray().Select(a => a!["code"]!.GetValue<string>()).ShouldBe(["AJ-000003", "AJ-000002"]);
+        Assert.Equal(new[] { "AJ-000003", "AJ-000002" }, page["data"]!.AsArray().Select(node => node!["code"]!.GetValue<string>()));
         var next = await ReadAsync(await admin.GetAsync($"/api/v1/stock-adjustments?branch_id={branch}&limit=2&cursor={Uri.EscapeDataString(page["next_cursor"]!.GetValue<string>())}"));
-        next["data"]!.AsArray().Select(a => a!["code"]!.GetValue<string>()).ShouldBe(["AJ-000001"]);
-        next["next_cursor"].ShouldBeNull();
+        Assert.Equal(new[] { "AJ-000001" }, next["data"]!.AsArray().Select(node => node!["code"]!.GetValue<string>()));
+        Assert.Null(next["next_cursor"]);
     }
 
     // ---- approval above the value threshold ----
@@ -274,20 +270,20 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var clerk = CreateAuthenticatedClient("inventory.adjust", "inventory.read");
 
         var small = await AdjustAsync(clerk, branch, "DAMAGE", [Line(item.Id, "-1")]); // 300,000
-        small.StatusCode.ShouldBe(HttpStatusCode.Created, await small.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.Created == small.StatusCode, await small.Content.ReadAsStringAsync());
 
         var big = await AdjustAsync(clerk, branch, "DAMAGE", [Line(item.Id, "-2")]); // 600,000
 
-        big.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, big.StatusCode);
         var (code, body) = await ProblemAsync(big);
-        code.ShouldBe("ADJUSTMENT_APPROVAL_REQUIRED");
-        body["threshold"]!.GetValue<string>().ShouldBe("500000.0000");
-        body["value"]!.GetValue<string>().ShouldBe("600000.0000");
-        (await OnHandAsync(branch, item.Id)).ShouldBe(9m);
+        Assert.Equal("ADJUSTMENT_APPROVAL_REQUIRED", code);
+        Assert.Equal("500000.0000", body["threshold"]!.GetValue<string>());
+        Assert.Equal("600000.0000", body["value"]!.GetValue<string>());
+        Assert.Equal(9m, (await OnHandAsync(branch, item.Id)));
 
         // The approve permission (or an administrator) posts it directly.
-        (await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-2")])).StatusCode.ShouldBe(HttpStatusCode.Created);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(7m);
+        Assert.Equal(HttpStatusCode.Created, (await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-2")])).StatusCode);
+        Assert.Equal(7m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -300,7 +296,7 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var clerk = CreateAuthenticatedClient("inventory.adjust", "inventory.read");
 
         var tokenResponse = await clerk.PostAsJsonAsync("/api/v1/auth/override", new { supervisor_username = supervisor.Username, pin = supervisor.Pin, permission = "inventory.adjust.approve" }, Json);
-        tokenResponse.StatusCode.ShouldBe(HttpStatusCode.OK, await tokenResponse.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == tokenResponse.StatusCode, await tokenResponse.Content.ReadAsStringAsync());
         var token = (await ReadAsync(tokenResponse))["override_token"]!.GetValue<string>();
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/stock-adjustments")
@@ -310,11 +306,11 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         request.Headers.Add("X-Override-Token", token);
         var response = await clerk.SendAsync(request);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        (await OnHandAsync(branch, item.Id)).ShouldBe(3m);
-        (await ScalarAsync<long>(
+        Assert.True(HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal(3m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(1, (await ScalarAsync<long>(
             "SELECT count(*) FROM platform.audit_log WHERE action = 'inventory.adjustment.posted' AND authorized_by = @sup",
-            ("sup", supervisor.Id))).ShouldBe(1);
+            ("sup", supervisor.Id))));
 
         // The token is single use.
         using var replay = new HttpRequestMessage(HttpMethod.Post, "/api/v1/stock-adjustments")
@@ -323,8 +319,8 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         };
         replay.Headers.Add("X-Override-Token", token);
         var again = await clerk.SendAsync(replay);
-        again.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(3m);
+        Assert.Equal(HttpStatusCode.Unauthorized, again.StatusCode);
+        Assert.Equal(3m, (await OnHandAsync(branch, item.Id)));
     }
 
     [Fact]
@@ -335,17 +331,17 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, item.Id, "10", "100000");
         var clerk = CreateAuthenticatedClient("inventory.adjust", "inventory.read");
 
-        (await ReadAsync(await clerk.GetAsync("/api/v1/settings/inventory")))["adjustment_approval_threshold"]!.GetValue<string>().ShouldBe("500000.0000");
+        Assert.Equal("500000.0000", (await ReadAsync(await clerk.GetAsync("/api/v1/settings/inventory")))["adjustment_approval_threshold"]!.GetValue<string>());
         var forbidden = await clerk.PutAsJsonAsync("/api/v1/settings/inventory", new { adjustment_approval_threshold = "100000.0000" }, Json);
-        forbidden.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
 
-        (await AdjustAsync(clerk, branch, "DAMAGE", [Line(item.Id, "-5")])).StatusCode.ShouldBe(HttpStatusCode.Created); // exactly 500,000: not above
+        Assert.Equal(HttpStatusCode.Created, (await AdjustAsync(clerk, branch, "DAMAGE", [Line(item.Id, "-5")])).StatusCode); // exactly 500,000: not above
         var updated = await admin.PutAsJsonAsync("/api/v1/settings/inventory", new { adjustment_approval_threshold = "100000.0000" }, Json);
-        updated.StatusCode.ShouldBe(HttpStatusCode.OK, await updated.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == updated.StatusCode, await updated.Content.ReadAsStringAsync());
 
         var blocked = await AdjustAsync(clerk, branch, "DAMAGE", [Line(item.Id, "-2")]); // 200,000
-        blocked.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await CodeOf(blocked)).ShouldBe("ADJUSTMENT_APPROVAL_REQUIRED");
+        Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+        Assert.Equal("ADJUSTMENT_APPROVAL_REQUIRED", (await CodeOf(blocked)));
     }
 
     // ---- initial stock ----
@@ -359,23 +355,23 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var response = await ImportInitialStockAsync(admin, branch, "sku,quantity,unit_cost\nINI-A,12,1500.5\nini-b,6,\n");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var body = await ReadAsync(response);
-        body["rows"]!.GetValue<int>().ShouldBe(2);
-        body["applied"]!.GetValue<int>().ShouldBe(2);
-        (await OnHandAsync(branch, a.Id)).ShouldBe(12m);
-        (await AvgCostAsync(branch, a.Id)).ShouldBe(1500.5m);
-        (await AvgCostAsync(branch, b.Id)).ShouldBe(700m); // no cost in the file: the catalog cost
-        (await MovementCountAsync(a.Id, "INITIAL")).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT source_type FROM inventory.stock_movements WHERE variant_id = @v", ("v", a.Id))).ShouldBe("INITIAL_IMPORT");
+        Assert.Equal(2, body["rows"]!.GetValue<int>());
+        Assert.Equal(2, body["applied"]!.GetValue<int>());
+        Assert.Equal(12m, (await OnHandAsync(branch, a.Id)));
+        Assert.Equal(1500.5m, (await AvgCostAsync(branch, a.Id)));
+        Assert.Equal(700m, (await AvgCostAsync(branch, b.Id))); // no cost in the file: the catalog cost
+        Assert.Equal(1, (await MovementCountAsync(a.Id, "INITIAL")));
+        Assert.Equal("INITIAL_IMPORT", (await ScalarAsync<string>("SELECT source_type FROM inventory.stock_movements WHERE variant_id = @v", ("v", a.Id))));
 
         var second = await ImportInitialStockAsync(admin, branch, "sku,quantity,unit_cost\nINI-A,5,1\n");
 
-        second.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         var (code, problem) = await ProblemAsync(second);
-        code.ShouldBe("INITIAL_STOCK_NOT_ALLOWED");
-        problem["errors"]![0]!["field"]!.GetValue<string>().ShouldBe("rows[1].sku");
-        (await OnHandAsync(branch, a.Id)).ShouldBe(12m);
+        Assert.Equal("INITIAL_STOCK_NOT_ALLOWED", code);
+        Assert.Equal("rows[1].sku", problem["errors"]![0]!["field"]!.GetValue<string>());
+        Assert.Equal(12m, (await OnHandAsync(branch, a.Id)));
     }
 
     [Fact]
@@ -388,9 +384,9 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var response = await ImportInitialStockAsync(admin, branch, "sku,quantity,unit_cost\nALL-2,10,100\nALL-1,5,100\n");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(response)).ShouldBe("INITIAL_STOCK_NOT_ALLOWED");
-        (await MovementCountAsync(fresh.Id)).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("INITIAL_STOCK_NOT_ALLOWED", (await CodeOf(response)));
+        Assert.Equal(0, (await MovementCountAsync(fresh.Id)));
     }
 
     [Fact]
@@ -402,14 +398,14 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var response = await ImportInitialStockAsync(admin, branch, "sku,quantity,unit_cost\nBAD-1,5,10\nNOPE,1,1\nBAD-SVC,1,1\nBAD-1,2,2\n");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var (code, body) = await ProblemAsync(response);
-        code.ShouldBe("VALIDATION_FAILED");
-        var errors = body["errors"]!.AsArray().Select(e => (Field: e!["field"]!.GetValue<string>(), Code: e["code"]!.GetValue<string>())).ToList();
-        errors.ShouldContain(("rows[2].sku", "SKU_NOT_FOUND"));
-        errors.ShouldContain(("rows[3].sku", "NOT_TRACKED"));
-        errors.ShouldContain(("rows[4].sku", "DUPLICATE_SKU"));
-        (await MovementCountAsync(ok.Id)).ShouldBe(0);
+        Assert.Equal("VALIDATION_FAILED", code);
+        var errors = body["errors"]!.AsArray().Select(node => (Field: node!["field"]!.GetValue<string>(), Code: node["code"]!.GetValue<string>())).ToList();
+        Assert.Contains(("rows[2].sku", "SKU_NOT_FOUND"), errors);
+        Assert.Contains(("rows[3].sku", "NOT_TRACKED"), errors);
+        Assert.Contains(("rows[4].sku", "DUPLICATE_SKU"), errors);
+        Assert.Equal(0, (await MovementCountAsync(ok.Id)));
     }
 
     [Fact]
@@ -418,17 +414,17 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var (admin, branch) = await AdminAndBranchAsync();
         var item = await CreateVariantAsync(admin, "Semi", "SEM-1");
 
-        (await ImportInitialStockAsync(admin, branch, "sku;quantity;unit_cost\nSEM-1;3;10\n")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(3m);
+        Assert.Equal(HttpStatusCode.OK, (await ImportInitialStockAsync(admin, branch, "sku;quantity;unit_cost\nSEM-1;3;10\n")).StatusCode);
+        Assert.Equal(3m, (await OnHandAsync(branch, item.Id)));
 
         var noHeader = await ImportInitialStockAsync(admin, branch, "foo,bar\n1,2\n");
-        noHeader.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(noHeader)).ShouldBe("MISSING_HEADER");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noHeader.StatusCode);
+        Assert.Equal("MISSING_HEADER", (await CodeOf(noHeader)));
 
         using var form = new MultipartFormDataContent { { new ByteArrayContent([0xFF, 0xFE, 0x00, 0xC3, 0x28]), "file", "stock.csv" } };
         var encoding = await admin.PostAsync($"/api/v1/imports/initial-stock?branch_id={branch}", form);
-        encoding.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await CodeOf(encoding)).ShouldBe("INVALID_ENCODING");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, encoding.StatusCode);
+        Assert.Equal("INVALID_ENCODING", (await CodeOf(encoding)));
     }
 
     // ---- events, audit, idempotency, permissions ----
@@ -446,12 +442,12 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var movementsBefore = await OutboxCountAsync("stock.movement_recorded");
         var adjustedBefore = await OutboxCountAsync("stock.adjusted");
 
-        (await AdjustAsync(admin, branch, "DAMAGE", [Line(a.Id, "-1"), Line(b.Id, "-1"), Line(c.Id, "-1")])).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await AdjustAsync(admin, branch, "DAMAGE", [Line(a.Id, "-1"), Line(b.Id, "-1"), Line(c.Id, "-1")])).StatusCode);
 
-        (await OutboxCountAsync("stock.movement_recorded")).ShouldBe(movementsBefore + 3);
-        (await OutboxCountAsync("stock.adjusted")).ShouldBe(adjustedBefore + 1);
+        Assert.Equal(movementsBefore + 3, (await OutboxCountAsync("stock.movement_recorded")));
+        Assert.Equal(adjustedBefore + 1, (await OutboxCountAsync("stock.adjusted")));
         var payload = await ScalarAsync<string>("SELECT payload::text FROM platform.outbox WHERE type = 'stock.movement_recorded' ORDER BY occurred_at DESC LIMIT 1");
-        JsonNode.Parse(payload!)!["type"]!.GetValue<string>().ShouldBe("ADJUSTMENT_OUT");
+        Assert.Equal("ADJUSTMENT_OUT", JsonNode.Parse(payload!)!["type"]!.GetValue<string>());
     }
 
     [Fact]
@@ -462,13 +458,13 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, item.Id, "6");
         await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-3")]);
         await SellAsync(branch, Guid.NewGuid(), true, (item.Id, 9m));
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE dispatched_at IS NULL")).ShouldBeGreaterThan(0);
+        Assert.True(((await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE dispatched_at IS NULL"))) > 0);
 
-        (await DispatchOutboxAsync()).ShouldBeGreaterThan(0);
+        Assert.True(((await DispatchOutboxAsync())) > 0);
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE dispatched_at IS NULL")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE last_error IS NOT NULL")).ShouldBe(0);
-        (await OutboxCountAsync("stock.negative_detected")).ShouldBe(1);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE dispatched_at IS NULL")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE last_error IS NOT NULL")));
+        Assert.Equal(1, (await OutboxCountAsync("stock.negative_detected")));
     }
 
     [Fact]
@@ -480,9 +476,9 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var posted = await ReadAsync(await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-1")]));
         await admin.PostAsJsonAsync($"/api/v1/stock-adjustments/{posted["id"]!.GetValue<Guid>()}/reverse", new { });
 
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'inventory.adjustment.posted' AND entity_id = @id", ("id", posted["id"]!.GetValue<string>()))).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'inventory.adjustment.reversed'")).ShouldBe(1);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action LIKE 'inventory.adjustment.%' AND actor_id IS NULL")).ShouldBe(0);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'inventory.adjustment.posted' AND entity_id = @id", ("id", posted["id"]!.GetValue<string>()))));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'inventory.adjustment.reversed'")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action LIKE 'inventory.adjustment.%' AND actor_id IS NULL")));
     }
 
     [Fact]
@@ -496,14 +492,14 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var first = await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-2")], idempotencyKey: key);
         var second = await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-2")], idempotencyKey: key);
 
-        first.StatusCode.ShouldBe(HttpStatusCode.Created);
-        second.StatusCode.ShouldBe(HttpStatusCode.Created);
-        (await ReadAsync(second))["id"]!.GetValue<Guid>().ShouldBe((await ReadAsync(first))["id"]!.GetValue<Guid>());
-        (await OnHandAsync(branch, item.Id)).ShouldBe(3m);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal((await ReadAsync(first))["id"]!.GetValue<Guid>(), (await ReadAsync(second))["id"]!.GetValue<Guid>());
+        Assert.Equal(3m, (await OnHandAsync(branch, item.Id)));
 
         var different = await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-1")], idempotencyKey: key);
-        different.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await CodeOf(different)).ShouldBe("IDEMPOTENCY_CONFLICT");
+        Assert.Equal(HttpStatusCode.Conflict, different.StatusCode);
+        Assert.Equal("IDEMPOTENCY_CONFLICT", (await CodeOf(different)));
     }
 
     [Fact]
@@ -515,12 +511,12 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var cashier = await CreateCashierClientAsync();
 
         var stock = await cashier.Client.GetAsync("/api/v1/stock"); // branch from the token
-        stock.StatusCode.ShouldBe(HttpStatusCode.OK, await stock.Content.ReadAsStringAsync());
-        (await ReadAsync(stock))["data"]![0]!["on_hand"]!.GetValue<string>().ShouldBe("7.000");
+        Assert.True(HttpStatusCode.OK == stock.StatusCode, await stock.Content.ReadAsStringAsync());
+        Assert.Equal("7.000", (await ReadAsync(stock))["data"]![0]!["on_hand"]!.GetValue<string>());
 
-        (await AdjustAsync(cashier.Client, branch, "DAMAGE", [Line(item.Id, "-1")])).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ImportInitialStockAsync(cashier.Client, branch, "sku,quantity\nLEC-1,1\n")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(7m);
+        Assert.Equal(HttpStatusCode.Forbidden, (await AdjustAsync(cashier.Client, branch, "DAMAGE", [Line(item.Id, "-1")])).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ImportInitialStockAsync(cashier.Client, branch, "sku,quantity\nLEC-1,1\n")).StatusCode);
+        Assert.Equal(7m, (await OnHandAsync(branch, item.Id)));
     }
 
     // ---- reads ----
@@ -541,12 +537,12 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         {
             var url = $"/api/v1/stock/{item.Id}/movements?branch_id={branch}&limit=2" + (cursor is null ? string.Empty : $"&cursor={Uri.EscapeDataString(cursor)}");
             var page = await ReadAsync(await admin.GetAsync(url));
-            seen.AddRange(page["data"]!.AsArray().Select(m => m!["quantity"]!.GetValue<string>()));
+            seen.AddRange(page["data"]!.AsArray().Select(node => node!["quantity"]!.GetValue<string>()));
             cursor = page["next_cursor"]?.GetValue<string>();
         }
         while (cursor is not null);
 
-        seen.ShouldBe(["5.000", "4.000", "3.000", "2.000", "1.000"]);
+        Assert.Equal(new[] { "5.000", "4.000", "3.000", "2.000", "1.000" }, seen);
     }
 
     [Fact]
@@ -561,20 +557,20 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, noThreshold.Id, "1");
 
         var lowOnly = await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&filter[low]=true"));
-        lowOnly["data"]!.AsArray().Select(r => r!["sku"]!.GetValue<string>()).ShouldBe(["LST-1"]);
-        lowOnly["data"]![0]!["is_low"]!.GetValue<bool>().ShouldBeTrue();
-        lowOnly["data"]![0]!["threshold"]!.GetValue<string>().ShouldBe("5.000");
+        Assert.Equal(new[] { "LST-1" }, lowOnly["data"]!.AsArray().Select(node => node!["sku"]!.GetValue<string>()));
+        Assert.True(lowOnly["data"]![0]!["is_low"]!.GetValue<bool>());
+        Assert.Equal("5.000", lowOnly["data"]![0]!["threshold"]!.GetValue<string>());
 
         var arroz = await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&q=ARROZ"));
-        arroz["data"]!.AsArray().Select(r => r!["sku"]!.GetValue<string>()).Order().ShouldBe(["LST-1", "LST-2"]);
-        (await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&q=lst-3")))["data"]!.AsArray().Count.ShouldBe(1);
-        (await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&q=zzz")))["data"]!.AsArray().Count.ShouldBe(0);
+        Assert.Equal(new[] { "LST-1", "LST-2" }, arroz["data"]!.AsArray().Select(node => node!["sku"]!.GetValue<string>()).Order());
+        Assert.Single((await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&q=lst-3")))["data"]!.AsArray());
+        Assert.Empty((await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&q=zzz")))["data"]!.AsArray());
 
         var paged = await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&limit=2"));
-        paged["data"]!.AsArray().Count.ShouldBe(2);
-        paged["next_cursor"].ShouldNotBeNull();
+        Assert.Equal(2, paged["data"]!.AsArray().Count);
+        Assert.NotNull(paged["next_cursor"]);
         var rest = await ReadAsync(await admin.GetAsync($"/api/v1/stock?branch_id={branch}&limit=2&cursor={Uri.EscapeDataString(paged["next_cursor"]!.GetValue<string>())}"));
-        rest["data"]!.AsArray().Count.ShouldBe(1);
+        Assert.Single(rest["data"]!.AsArray());
     }
 
     // ---- ledger integrity ----
@@ -587,10 +583,10 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, item.Id, "3");
 
         // The migration revokes UPDATE and DELETE on the ledger from the restricted role the application is meant to connect with.
-        (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'inventory.stock_movements', 'INSERT')")).ShouldBeTrue();
-        (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'inventory.stock_movements', 'UPDATE')")).ShouldBeFalse();
-        (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'inventory.stock_movements', 'DELETE')")).ShouldBeFalse();
-        (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'inventory.stock_levels', 'UPDATE')")).ShouldBeTrue();
+        Assert.True((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'inventory.stock_movements', 'INSERT')")));
+        Assert.False((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'inventory.stock_movements', 'UPDATE')")));
+        Assert.False((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'inventory.stock_movements', 'DELETE')")));
+        Assert.True((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'inventory.stock_levels', 'UPDATE')")));
     }
 
     [Fact]
@@ -626,16 +622,16 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
                     if (sales.Count > 0)
                     {
                         var index = random.Next(0, sales.Count);
-                        (await WithLedgerAsync(l => l.ReverseSaleAsync(sales[index]))).IsSuccess.ShouldBeTrue();
+                        Assert.True((await WithLedgerAsync(ledger => ledger.ReverseSaleAsync(sales[index]))).IsSuccess);
                     }
 
                     break;
             }
 
-            (await OnHandAsync(branch, item.Id)).ShouldBe(await MovementSumAsync(branch, item.Id), $"after step {step}");
+            Assert.True((await MovementSumAsync(branch, item.Id)) == ((await OnHandAsync(branch, item.Id))), $"after step {step}");
         }
 
-        saleNumber.ShouldBeGreaterThan(0);
+        Assert.True(saleNumber > 0);
 
         // Each balance_after is the previous one plus the quantity, in ledger order.
         var rows = await WithScopeAsync(async sp =>
@@ -657,10 +653,10 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         foreach (var (quantity, balance) in rows)
         {
             running += quantity;
-            balance.ShouldBe(running);
+            Assert.Equal(running, balance);
         }
 
-        rows.Count.ShouldBeGreaterThan(10);
+        Assert.True(rows.Count > 10);
     }
 
     // ---- concurrency ----
@@ -674,12 +670,12 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-1")])));
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(10);
-        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(40);
-        (await OnHandAsync(branch, item.Id)).ShouldBe(0m);
-        (await MovementSumAsync(branch, item.Id)).ShouldBe(0m);
-        (await MovementCountAsync(item.Id, "ADJUSTMENT_OUT")).ShouldBe(10);
-        (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_adjustments WHERE status = 'POSTED' AND reason_code = 'DAMAGE'")).ShouldBe(10);
+        Assert.Equal(10, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(40, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict));
+        Assert.Equal(0m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal(0m, (await MovementSumAsync(branch, item.Id)));
+        Assert.Equal(10, (await MovementCountAsync(item.Id, "ADJUSTMENT_OUT")));
+        Assert.Equal(10, (await ScalarAsync<long>("SELECT count(*) FROM inventory.stock_adjustments WHERE status = 'POSTED' AND reason_code = 'DAMAGE'")));
     }
 
     [Fact]
@@ -691,11 +687,11 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         await ReceiveAsync(admin, branch, a.Id, "100");
         await ReceiveAsync(admin, branch, b.Id, "100");
 
-        var tasks = Enumerable.Range(0, 20).Select(i => AdjustAsync(admin, branch, "DAMAGE", i % 2 == 0 ? [Line(a.Id, "-1"), Line(b.Id, "-1")] : [Line(b.Id, "-1"), Line(a.Id, "-1")]));
+        var tasks = Enumerable.Range(0, 20).Select(index => AdjustAsync(admin, branch, "DAMAGE", index % 2 == 0 ? [Line(a.Id, "-1"), Line(b.Id, "-1")] : [Line(b.Id, "-1"), Line(a.Id, "-1")]));
         var responses = await Task.WhenAll(tasks);
 
-        responses.ShouldAllBe(r => r.StatusCode == HttpStatusCode.Created);
-        (await OnHandAsync(branch, a.Id)).ShouldBe(80m);
-        (await OnHandAsync(branch, b.Id)).ShouldBe(80m);
+        Assert.True(responses.All(httpResponse => httpResponse.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(80m, (await OnHandAsync(branch, a.Id)));
+        Assert.Equal(80m, (await OnHandAsync(branch, b.Id)));
     }
 }

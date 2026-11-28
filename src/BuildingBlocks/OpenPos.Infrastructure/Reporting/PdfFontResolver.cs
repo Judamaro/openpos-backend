@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using PdfSharp.Fonts;
 
 namespace OpenPos.Infrastructure.Reporting;
 
@@ -32,7 +31,8 @@ public sealed class PdfFontResolver : IFontResolver
         _family = family;
     }
 
-    /// <summary>Installs the resolver once per process. Throws when no usable font family exists on the machine.</summary>
+    /// <summary>Installs the resolver once per process.</summary>
+    /// <exception cref="InvalidOperationException">No usable font family exists on the machine.</exception>
     public static void EnsureInstalled()
     {
         lock (Gate)
@@ -51,6 +51,7 @@ public sealed class PdfFontResolver : IFontResolver
         }
     }
 
+    /// <inheritdoc />
     public FontResolverInfo? ResolveTypeface(string familyName, bool isBold, bool isItalic)
     {
         var face = (isBold, isItalic) switch
@@ -64,6 +65,7 @@ public sealed class PdfFontResolver : IFontResolver
         return new FontResolverInfo(face);
     }
 
+    /// <inheritdoc />
     public byte[]? GetFont(string faceName) => _files.TryGetValue(faceName, out var path) ? File.ReadAllBytes(path) : null;
 
     private static PdfFontResolver Create()
@@ -78,7 +80,7 @@ public sealed class PdfFontResolver : IFontResolver
                     index.TryAdd(Path.GetFileName(file), file);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 // An unreadable directory only means fewer candidates.
             }

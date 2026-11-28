@@ -66,7 +66,7 @@ public sealed class SalesPricingTests(OpenPosFixture fixture) : SalesTestBase(fi
         Assert.Equal(500m, Dec(sale["lines"]![0]!["tax_amount"]));
         Assert.Equal("IVA 19%", sale["lines"]![1]!["taxes"]![0]!["name"]!.GetValue<string>());
         Assert.Equal(1900m, Dec(sale["lines"]![1]!["tax_amount"]));
-        Assert.Equal(["IVA 5%", "IVA 19%"], sale["tax_breakdown"]!.AsArray().Select(b => b!["name"]!.GetValue<string>()));
+        Assert.Equal(new[] { "IVA 5%", "IVA 19%" }, sale["tax_breakdown"]!.AsArray().Select(node => node!["name"]!.GetValue<string>()));
         Assert.Equal(2400m, Total(sale, "tax_total"));
         Assert.Equal(22400m, Total(sale));
     }
@@ -106,11 +106,11 @@ public sealed class SalesPricingTests(OpenPosFixture fixture) : SalesTestBase(fi
         sale = await OkAsync(await TryDocumentDiscountAsync(till.Client, sale, "PERCENT", "7.5"));
 
         var lines = sale["lines"]!.AsArray();
-        Assert.Equal(Total(sale), lines.Sum(l => Dec(l!["total"])));
-        Assert.Equal(Total(sale, "subtotal"), lines.Sum(l => Dec(l!["net_amount"])));
-        Assert.Equal(Total(sale, "tax_total"), lines.Sum(l => Dec(l!["tax_amount"])));
+        Assert.Equal(Total(sale), lines.Sum(node => Dec(node!["total"])));
+        Assert.Equal(Total(sale, "subtotal"), lines.Sum(node => Dec(node!["net_amount"])));
+        Assert.Equal(Total(sale, "tax_total"), lines.Sum(node => Dec(node!["tax_amount"])));
         Assert.Equal(Total(sale, "subtotal") + Total(sale, "tax_total"), Total(sale));
-        Assert.Equal(Total(sale, "tax_total"), sale["tax_breakdown"]!.AsArray().Sum(x => Dec(x!["tax_amount"])));
+        Assert.Equal(Total(sale, "tax_total"), sale["tax_breakdown"]!.AsArray().Sum(node => Dec(node!["tax_amount"])));
 
         Assert.Equal(Total(sale), (await ScalarAsync<decimal>("SELECT total FROM sales.sales WHERE id = @id", ("id", IdOf(sale)))));
         Assert.Equal(Total(sale), (await ScalarAsync<decimal>("SELECT sum(total) FROM sales.sale_lines WHERE sale_id = @id", ("id", IdOf(sale)))));
@@ -185,7 +185,7 @@ public sealed class SalesPricingTests(OpenPosFixture fixture) : SalesTestBase(fi
         Assert.Equal(0m, Dec(excluded["lines"]![1]!["document_discount_share"]));
         Assert.Equal(300m, Dec(excluded["lines"]![2]!["line_discount"]));
         Assert.Equal(310m, Dec(excluded["lines"]![2]!["document_discount_share"]));
-        Assert.Equal([239m, 131m, 150m], excluded["lines"]![2]!["taxes"]!.AsArray().Select(t => Dec(t!["amount"])));
+        Assert.Equal(new[] { 239m, 131m, 150m }, excluded["lines"]![2]!["taxes"]!.AsArray().Select(node => Dec(node!["amount"])));
         Assert.Equal(1300m, Total(excluded, "discount_total"));
         Assert.Equal(5310m + 1009m + 4000m + 2390m + 239m + 131m + 150m, Total(excluded));
         Assert.Equal(1000m, Dec(excluded["document_discount_amount"]));

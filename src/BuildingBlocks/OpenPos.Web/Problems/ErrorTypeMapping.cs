@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Web.Problems;
 
-public static class ErrorTypeMapping
+/// <summary>Maps <see cref="ErrorType"/> categories to HTTP status codes.</summary>
+internal static class ErrorTypeMapping
 {
+    /// <summary>Gets the HTTP status code for an error category.</summary>
+    /// <param name="type">The error category.</param>
+    /// <returns>The HTTP status code; 500 for categories without a specific mapping.</returns>
     public static int ToStatusCode(ErrorType type) => type switch
     {
         ErrorType.Validation => StatusCodes.Status422UnprocessableEntity,

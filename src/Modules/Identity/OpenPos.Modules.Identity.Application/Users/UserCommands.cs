@@ -1,26 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Contracts.Events;
-using OpenPos.Modules.Identity.Application.Services;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Identity.Application.Users;
 
 /// <summary>A requested assignment of a role (by id or code) to a branch (null = all branches).</summary>
+/// <param name="RoleId">The role identifier, or null when <paramref name="RoleCode" /> is given.</param>
+/// <param name="RoleCode">The role code, or null when <paramref name="RoleId" /> is given.</param>
+/// <param name="BranchId">The branch, or null for all branches.</param>
 public sealed record RoleAssignmentInput(Guid? RoleId, string? RoleCode, Guid? BranchId);
 
 /// <summary>Resolves requested assignments to roles and branches, rejecting unknown ones.</summary>
+/// <param name="roles">The role repository.</param>
+/// <param name="branches">Resolves branches.</param>
 internal sealed class AssignmentResolver(IRoleRepository roles, IBranchDirectory branches)
 {
+    /// <summary>Resolves the requested assignments.</summary>
+    /// <param name="inputs">The requested assignments, or null for none.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The distinct assignments, or a validation error on the first unknown role or branch.</returns>
     public async Task<Result<IReadOnlyList<RoleAssignment>>> ResolveAsync(IReadOnlyList<RoleAssignmentInput>? inputs, CancellationToken cancellationToken)
     {
         var result = new List<RoleAssignment>();
@@ -32,12 +28,12 @@ internal sealed class AssignmentResolver(IRoleRepository roles, IBranchDirectory
                 : !string.IsNullOrWhiteSpace(input.RoleCode) ? await roles.GetByCodeAsync(input.RoleCode.Trim().ToLowerInvariant(), cancellationToken) : null;
             if (role is null)
             {
-                return Error.Validation($"{field}.role", "unknown role", "unknown_role");
+                return UserErrors.UnknownRole(field);
             }
 
             if (input.BranchId is { } branchId && await branches.GetAsync(branchId, cancellationToken) is null)
             {
-                return Error.Validation($"{field}.branch_id", "unknown branch", "unknown_branch");
+                return UserErrors.UnknownBranch($"{field}.branch_id");
             }
 
             result.Add(new RoleAssignment(role.Id, input.BranchId));
@@ -48,11 +44,20 @@ internal sealed class AssignmentResolver(IRoleRepository roles, IBranchDirectory
 }
 
 /// <summary>Audit entries and events of user administration, shared by the commands.</summary>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
+/// <param name="roles">The role repository, used to name the roles in the audit entries.</param>
 internal sealed class UserAdministrationRecorder(IAuditLog audit, IEventBus events, IRoleRepository roles)
 {
+    /// <summary>Audits the assignments that were granted and revoked.</summary>
+    /// <param name="user">The user whose assignments changed.</param>
+    /// <param name="added">The assignments that were granted.</param>
+    /// <param name="removed">The assignments that were revoked.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>A task that completes when the entries were recorded.</returns>
     public async Task AssignmentsChangedAsync(User user, IReadOnlyList<RoleAssignment> added, IReadOnlyList<RoleAssignment> removed, CancellationToken cancellationToken)
     {
-        var codes = (await roles.GetByIdsAsync(added.Concat(removed).Select(a => a.RoleId).Distinct().ToList(), cancellationToken)).ToDictionary(r => r.Id, r => r.Code);
+        var codes = (await roles.GetByIdsAsync(added.Concat(removed).Select(assignment => assignment.RoleId).Distinct().ToList(), cancellationToken)).ToDictionary(role => role.Id, role => role.Code);
         foreach (var assignment in added)
         {
             await audit.RecordAsync(
@@ -68,11 +73,24 @@ internal sealed class UserAdministrationRecorder(IAuditLog audit, IEventBus even
         }
     }
 
+    /// <summary>Publishes <c>user.updated</c>.</summary>
+    /// <param name="user">The updated user.</param>
+    /// <param name="fields">The names of the fields that changed.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>A task that completes when the event was published.</returns>
     public Task UserUpdatedAsync(User user, IReadOnlyList<string> fields, CancellationToken cancellationToken) =>
         events.PublishAsync(new UserUpdated(user.Id, user.Username, fields), cancellationToken: cancellationToken);
 }
 
 /// <summary>Creates a user (CFG-02). Service accounts need no password; they can only be used through API keys.</summary>
+/// <param name="Username">The username.</param>
+/// <param name="FullName">The full name.</param>
+/// <param name="Email">The email address, or null.</param>
+/// <param name="Password">The initial password; optional for service accounts.</param>
+/// <param name="Pin">The optional PIN.</param>
+/// <param name="IsServiceAccount">Whether the user is a service account.</param>
+/// <param name="MustChangePassword">Whether the user must change the password at the first login; defaults to true for people.</param>
+/// <param name="Roles">The initial role assignments.</param>
 public sealed record CreateUserCommand(
     string Username,
     string FullName,
@@ -83,17 +101,31 @@ public sealed record CreateUserCommand(
     bool? MustChangePassword,
     IReadOnlyList<RoleAssignmentInput>? Roles) : ICommand<UserDto>;
 
-public sealed class CreateUserCommandValidator : AbstractValidator<CreateUserCommand>
+/// <summary>Validates <see cref="CreateUserCommand" />.</summary>
+internal sealed class CreateUserCommandValidator : AbstractValidator<CreateUserCommand>
 {
+    /// <summary>Initializes a new instance of the <see cref="CreateUserCommandValidator" /> class.</summary>
     public CreateUserCommandValidator()
     {
-        RuleFor(c => c.Username).NotEmpty().MaximumLength(64);
-        RuleFor(c => c.FullName).NotEmpty().MaximumLength(200);
-        RuleFor(c => c.Password).MaximumLength(1024);
-        RuleFor(c => c.Password).NotEmpty().When(c => !c.IsServiceAccount).WithMessage("is required");
+        RuleFor(command => command.Username).NotEmpty().MaximumLength(64);
+        RuleFor(command => command.FullName).NotEmpty().MaximumLength(200);
+        RuleFor(command => command.Password).MaximumLength(1024);
+        RuleFor(command => command.Password).NotEmpty().When(command => !command.IsServiceAccount).WithMessage("is required");
     }
 }
 
+/// <summary>Handles <see cref="CreateUserCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the created user back.</param>
+/// <param name="passwordPolicy">Applies the password policy.</param>
+/// <param name="pinService">Validates the PIN.</param>
+/// <param name="assignments">Resolves the requested assignments.</param>
+/// <param name="recorder">Audits the assignments and publishes events.</param>
+/// <param name="hasher">Hashes the password and PIN.</param>
+/// <param name="generator">Generates the password of service accounts.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class CreateUserCommandHandler(
     IUserRepository users,
     IIdentityUnitOfWork unitOfWork,
@@ -107,6 +139,7 @@ internal sealed class CreateUserCommandHandler(
     IAuditLog audit,
     IEventBus events) : ICommandHandler<CreateUserCommand, UserDto>
 {
+    /// <inheritdoc />
     public async Task<Result<UserDto>> Handle(CreateUserCommand command, CancellationToken cancellationToken)
     {
         var username = User.NormalizeUsername(command.Username);
@@ -117,12 +150,12 @@ internal sealed class CreateUserCommandHandler(
 
         if (await users.UsernameExistsAsync(username.Value, cancellationToken))
         {
-            return Error.From(ErrorCodes.UsernameTaken, detail: $"The username '{username.Value}' is already in use");
+            return UserErrors.UsernameTaken(username.Value);
         }
 
         if (!string.IsNullOrWhiteSpace(command.Email) && await users.EmailExistsAsync(command.Email.Trim().ToLowerInvariant(), null, cancellationToken))
         {
-            return Error.Validation("email", "is already in use", "email_taken");
+            return UserErrors.EmailTaken();
         }
 
         string password;
@@ -165,7 +198,7 @@ internal sealed class CreateUserCommandHandler(
         {
             if (command.IsServiceAccount)
             {
-                return Error.Validation("pin", "service accounts cannot have a PIN", "pin_not_allowed");
+                return UserErrors.ServiceAccountCannotHavePin();
             }
 
             var pin = await pinService.ValidateAsync(command.Pin, user.Value, cancellationToken);
@@ -195,8 +228,19 @@ internal sealed class CreateUserCommandHandler(
 }
 
 /// <summary>PATCH of a user's profile, guarded by <c>If-Match</c>. Null leaves a field unchanged; "" clears email or avatar.</summary>
+/// <param name="Id">The user identifier.</param>
+/// <param name="ExpectedVersion">The version the client last saw.</param>
+/// <param name="FullName">The new full name, or null to keep it.</param>
+/// <param name="Email">The new email, or null to keep it.</param>
+/// <param name="AvatarUrl">The new avatar URL, or null to keep it.</param>
 public sealed record UpdateUserCommand(Guid Id, int ExpectedVersion, string? FullName, string? Email, string? AvatarUrl) : ICommand<UserDto>;
 
+/// <summary>Handles <see cref="UpdateUserCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the updated user back.</param>
+/// <param name="recorder">Publishes <c>user.updated</c>.</param>
+/// <param name="audit">The audit log.</param>
 internal sealed class UpdateUserCommandHandler(
     IUserRepository users,
     IIdentityUnitOfWork unitOfWork,
@@ -204,12 +248,13 @@ internal sealed class UpdateUserCommandHandler(
     UserAdministrationRecorder recorder,
     IAuditLog audit) : ICommandHandler<UpdateUserCommand, UserDto>
 {
+    /// <inheritdoc />
     public async Task<Result<UserDto>> Handle(UpdateUserCommand command, CancellationToken cancellationToken)
     {
         var user = await users.GetAsync(command.Id, cancellationToken);
         if (user is null)
         {
-            return Error.NotFound("User not found");
+            return UserErrors.NotFound();
         }
 
         var version = user.EnsureVersion(command.ExpectedVersion);
@@ -220,7 +265,7 @@ internal sealed class UpdateUserCommandHandler(
 
         if (!string.IsNullOrWhiteSpace(command.Email) && await users.EmailExistsAsync(command.Email.Trim().ToLowerInvariant(), user.Id, cancellationToken))
         {
-            return Error.Validation("email", "is already in use", "email_taken");
+            return UserErrors.EmailTaken();
         }
 
         var before = new { user.FullName, user.Email, user.AvatarUrl };
@@ -244,8 +289,18 @@ internal sealed class UpdateUserCommandHandler(
 }
 
 /// <summary>Disables a user: tokens die with the sessions. Refuses to disable the last active administrator.</summary>
+/// <param name="Id">The user identifier.</param>
 public sealed record DisableUserCommand(Guid Id) : ICommand<UserDto>;
 
+/// <summary>Handles <see cref="DisableUserCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="adminGuard">Protects the last administrator.</param>
+/// <param name="sessions">Revokes the sessions of the user.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the user back.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class DisableUserCommandHandler(
     IUserRepository users,
     IAdminGuard adminGuard,
@@ -256,18 +311,19 @@ internal sealed class DisableUserCommandHandler(
     IEventBus events,
     IClock clock) : ICommandHandler<DisableUserCommand, UserDto>
 {
+    /// <inheritdoc />
     public async Task<Result<UserDto>> Handle(DisableUserCommand command, CancellationToken cancellationToken)
     {
         await adminGuard.LockAsync(cancellationToken);
         var user = await users.GetAsync(command.Id, cancellationToken);
         if (user is null)
         {
-            return Error.NotFound("User not found");
+            return UserErrors.NotFound();
         }
 
         if (user.IsActive && user.HasRole(SystemRoles.AdminId) && await adminGuard.CountOtherActiveAdminsAsync(user.Id, cancellationToken) == 0)
         {
-            return Error.From(ErrorCodes.LastAdmin, detail: "At least one active administrator must remain");
+            return UserErrors.LastAdmin();
         }
 
         if (!user.IsDisabled)
@@ -283,8 +339,16 @@ internal sealed class DisableUserCommandHandler(
     }
 }
 
+/// <summary>Re-enables a disabled user.</summary>
+/// <param name="Id">The user identifier.</param>
 public sealed record EnableUserCommand(Guid Id) : ICommand<UserDto>;
 
+/// <summary>Handles <see cref="EnableUserCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the user back.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class EnableUserCommandHandler(
     IUserRepository users,
     IIdentityUnitOfWork unitOfWork,
@@ -292,12 +356,13 @@ internal sealed class EnableUserCommandHandler(
     IAuditLog audit,
     IEventBus events) : ICommandHandler<EnableUserCommand, UserDto>
 {
+    /// <inheritdoc />
     public async Task<Result<UserDto>> Handle(EnableUserCommand command, CancellationToken cancellationToken)
     {
         var user = await users.GetAsync(command.Id, cancellationToken);
         if (user is null)
         {
-            return Error.NotFound("User not found");
+            return UserErrors.NotFound();
         }
 
         if (user.IsDisabled)
@@ -314,8 +379,20 @@ internal sealed class EnableUserCommandHandler(
 }
 
 /// <summary>Administrator resets a password: sets <c>must_change_password</c> and revokes the user's sessions. Without <c>Password</c> a temporary one is generated and returned once.</summary>
+/// <param name="Id">The user identifier.</param>
+/// <param name="Password">The new password, or null to generate a temporary one.</param>
 public sealed record ResetPasswordCommand(Guid Id, string? Password) : ICommand<PasswordResetDto>;
 
+/// <summary>Handles <see cref="ResetPasswordCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="passwordPolicy">Applies the password policy.</param>
+/// <param name="hasher">Hashes the password.</param>
+/// <param name="generator">Generates the temporary password.</param>
+/// <param name="sessions">Revokes the sessions of the user.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class ResetPasswordCommandHandler(
     IUserRepository users,
     PasswordPolicyService passwordPolicy,
@@ -327,12 +404,13 @@ internal sealed class ResetPasswordCommandHandler(
     IEventBus events,
     IClock clock) : ICommandHandler<ResetPasswordCommand, PasswordResetDto>
 {
+    /// <inheritdoc />
     public async Task<Result<PasswordResetDto>> Handle(ResetPasswordCommand command, CancellationToken cancellationToken)
     {
         var user = await users.GetAsync(command.Id, cancellationToken);
         if (user is null)
         {
-            return Error.NotFound("User not found");
+            return UserErrors.NotFound();
         }
 
         var generated = string.IsNullOrEmpty(command.Password);
@@ -357,8 +435,17 @@ internal sealed class ResetPasswordCommandHandler(
 }
 
 /// <summary>Sets the user's PIN (4 to 6 digits, not trivial, not used by another user of the branch) or clears it when <c>Pin</c> is null.</summary>
+/// <param name="Id">The user identifier.</param>
+/// <param name="Pin">The new PIN, or null to clear it.</param>
 public sealed record ResetPinCommand(Guid Id, string? Pin) : ICommand<UserDto>;
 
+/// <summary>Handles <see cref="ResetPinCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="pinService">Validates the PIN.</param>
+/// <param name="hasher">Hashes the PIN.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the user back.</param>
+/// <param name="audit">The audit log.</param>
 internal sealed class ResetPinCommandHandler(
     IUserRepository users,
     PinService pinService,
@@ -367,12 +454,13 @@ internal sealed class ResetPinCommandHandler(
     IIdentityReadModel readModel,
     IAuditLog audit) : ICommandHandler<ResetPinCommand, UserDto>
 {
+    /// <inheritdoc />
     public async Task<Result<UserDto>> Handle(ResetPinCommand command, CancellationToken cancellationToken)
     {
         var user = await users.GetAsync(command.Id, cancellationToken);
         if (user is null)
         {
-            return Error.NotFound("User not found");
+            return UserErrors.NotFound();
         }
 
         if (command.Pin is null)
@@ -383,7 +471,7 @@ internal sealed class ResetPinCommandHandler(
         {
             if (user.IsServiceAccount)
             {
-                return Error.Validation("pin", "service accounts cannot have a PIN", "pin_not_allowed");
+                return UserErrors.ServiceAccountCannotHavePin();
             }
 
             var pin = await pinService.ValidateAsync(command.Pin, user, cancellationToken);
@@ -402,8 +490,15 @@ internal sealed class ResetPinCommandHandler(
 }
 
 /// <summary>Administrator unlock (SEG-03 RN-3).</summary>
+/// <param name="Id">The user identifier.</param>
 public sealed record UnlockUserCommand(Guid Id) : ICommand<UserDto>;
 
+/// <summary>Handles <see cref="UnlockUserCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the user back.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class UnlockUserCommandHandler(
     IUserRepository users,
     IIdentityUnitOfWork unitOfWork,
@@ -411,12 +506,13 @@ internal sealed class UnlockUserCommandHandler(
     IAuditLog audit,
     IClock clock) : ICommandHandler<UnlockUserCommand, UserDto>
 {
+    /// <inheritdoc />
     public async Task<Result<UserDto>> Handle(UnlockUserCommand command, CancellationToken cancellationToken)
     {
         var user = await users.GetAsync(command.Id, cancellationToken);
         if (user is null)
         {
-            return Error.NotFound("User not found");
+            return UserErrors.NotFound();
         }
 
         user.Unlock(clock.UtcNow);
@@ -427,8 +523,18 @@ internal sealed class UnlockUserCommandHandler(
 }
 
 /// <summary>Replaces the role assignments of a user. Bumps <c>perm_version</c>; refuses to remove the admin role from the last active administrator.</summary>
+/// <param name="Id">The user identifier.</param>
+/// <param name="Roles">The complete new set of role assignments.</param>
 public sealed record SetUserRolesCommand(Guid Id, IReadOnlyList<RoleAssignmentInput> Roles) : ICommand<UserDto>;
 
+/// <summary>Handles <see cref="SetUserRolesCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="adminGuard">Protects the last administrator.</param>
+/// <param name="assignments">Resolves the requested assignments.</param>
+/// <param name="recorder">Audits the assignments and publishes events.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="readModel">Reads the user back.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class SetUserRolesCommandHandler(
     IUserRepository users,
     IAdminGuard adminGuard,
@@ -438,13 +544,14 @@ internal sealed class SetUserRolesCommandHandler(
     IIdentityReadModel readModel,
     IEventBus events) : ICommandHandler<SetUserRolesCommand, UserDto>
 {
+    /// <inheritdoc />
     public async Task<Result<UserDto>> Handle(SetUserRolesCommand command, CancellationToken cancellationToken)
     {
         await adminGuard.LockAsync(cancellationToken);
         var user = await users.GetAsync(command.Id, cancellationToken);
         if (user is null)
         {
-            return Error.NotFound("User not found");
+            return UserErrors.NotFound();
         }
 
         var resolved = await assignments.ResolveAsync(command.Roles, cancellationToken);
@@ -453,10 +560,10 @@ internal sealed class SetUserRolesCommandHandler(
             return resolved.Error;
         }
 
-        var staysAdmin = resolved.Value.Any(a => a.RoleId == SystemRoles.AdminId);
+        var staysAdmin = resolved.Value.Any(assignment => assignment.RoleId == SystemRoles.AdminId);
         if (user.IsActive && user.HasRole(SystemRoles.AdminId) && !staysAdmin && await adminGuard.CountOtherActiveAdminsAsync(user.Id, cancellationToken) == 0)
         {
-            return Error.From(ErrorCodes.LastAdmin, detail: "At least one active administrator must remain");
+            return UserErrors.LastAdmin();
         }
 
         var (added, removed) = user.ReplaceRoles(resolved.Value);
@@ -472,17 +579,31 @@ internal sealed class SetUserRolesCommandHandler(
 }
 
 /// <summary>Self-service password change (SEG-03): verifies the current password and applies the policy. Other sessions are revoked.</summary>
+/// <param name="Current">The current password.</param>
+/// <param name="New">The new password.</param>
 public sealed record ChangeOwnPasswordCommand(string Current, string New) : ICommand;
 
-public sealed class ChangeOwnPasswordCommandValidator : AbstractValidator<ChangeOwnPasswordCommand>
+/// <summary>Validates <see cref="ChangeOwnPasswordCommand" />.</summary>
+internal sealed class ChangeOwnPasswordCommandValidator : AbstractValidator<ChangeOwnPasswordCommand>
 {
+    /// <summary>Initializes a new instance of the <see cref="ChangeOwnPasswordCommandValidator" /> class.</summary>
     public ChangeOwnPasswordCommandValidator()
     {
-        RuleFor(c => c.Current).NotEmpty().MaximumLength(1024);
-        RuleFor(c => c.New).NotEmpty().MaximumLength(1024);
+        RuleFor(command => command.Current).NotEmpty().MaximumLength(1024);
+        RuleFor(command => command.New).NotEmpty().MaximumLength(1024);
     }
 }
 
+/// <summary>Handles <see cref="ChangeOwnPasswordCommand" />.</summary>
+/// <param name="users">The user repository.</param>
+/// <param name="passwordPolicy">Applies the password policy.</param>
+/// <param name="hasher">Verifies and hashes passwords.</param>
+/// <param name="sessions">Revokes the other sessions of the user.</param>
+/// <param name="unitOfWork">Flushes the changes.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
+/// <param name="actor">The current actor.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class ChangeOwnPasswordCommandHandler(
     IUserRepository users,
     PasswordPolicyService passwordPolicy,
@@ -494,16 +615,17 @@ internal sealed class ChangeOwnPasswordCommandHandler(
     ICurrentActor actor,
     IClock clock) : ICommandHandler<ChangeOwnPasswordCommand>
 {
+    /// <inheritdoc />
     public async Task<Result> Handle(ChangeOwnPasswordCommand command, CancellationToken cancellationToken)
     {
         if (actor.UserId is not { } userId || await users.GetAsync(userId, cancellationToken) is not { } user)
         {
-            return Error.From(ErrorCodes.Unauthenticated);
+            return AuthErrors.Unauthenticated();
         }
 
         if (user.IsServiceAccount || !hasher.Verify(command.Current, user.PasswordHash))
         {
-            return Error.From(ErrorCodes.InvalidCredentials, detail: "The current password is not correct");
+            return AuthErrors.WrongCurrentPassword();
         }
 
         var policy = await passwordPolicy.ValidateAsync(command.New, user.Username, null, cancellationToken);

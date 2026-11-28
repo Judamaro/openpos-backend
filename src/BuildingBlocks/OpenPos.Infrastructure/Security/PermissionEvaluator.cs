@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Infrastructure.Security;
 
 /// <summary>Evaluates permissions against <see cref="ICurrentActor.Permissions"/> and, when missing, a valid override grant.</summary>
+/// <param name="actor">The current actor whose permissions are evaluated.</param>
+/// <param name="sensitive">Tells which permissions an override may grant.</param>
+/// <param name="consumer">Redeems override tokens; absent in hosts without the Identity module.</param>
 internal sealed class PermissionEvaluator(ICurrentActor actor, ISensitivePermissionCatalog sensitive, IOverrideTokenConsumer? consumer = null) : IPermissionEvaluator
 {
+    /// <inheritdoc />
     public bool Has(string permission) => actor.IsAuthenticated && actor.Permissions.Contains(permission);
 
+    /// <inheritdoc />
     public Result<PermissionDecision> RequireOrOverride(string permission)
     {
         if (Has(permission))
@@ -25,6 +27,7 @@ internal sealed class PermissionEvaluator(ICurrentActor actor, ISensitivePermiss
         return Error.From(ErrorCodes.Forbidden, detail: permission);
     }
 
+    /// <inheritdoc />
     public async Task<Result<PermissionDecision>> RequireOrOverrideAsync(string permission, CancellationToken cancellationToken = default)
     {
         var immediate = RequireOrOverride(permission);
@@ -47,55 +50,3 @@ internal sealed class PermissionEvaluator(ICurrentActor actor, ISensitivePermiss
         return new PermissionDecision(ViaOverride: true, AuthorizedBy: grant.Value.AuthorizedBy);
     }
 }
-
-internal sealed class SensitivePermissionCatalog : ISensitivePermissionCatalog
-{
-    public bool IsSensitive(string permission) => PermissionCodes.IsSensitive(permission);
-}
-
-/// <summary>Actor used outside HTTP (worker jobs, CLI, migrations): unauthenticated service context without permissions.</summary>
-internal sealed class BackgroundActor : ICurrentActor, IActorImpersonation
-{
-    private Guid? _userId;
-    private string? _username;
-
-    public bool IsAuthenticated => false;
-
-    public Guid? UserId => _userId;
-
-    public string? Username => _username ?? "system";
-
-    public void ActAs(Guid userId, string? username)
-    {
-        _userId = userId;
-        _username = username;
-    }
-
-    public Guid? BranchId => null;
-
-    public Guid? TerminalId => null;
-
-    public Guid? RegisterId => null;
-
-    public Guid? SessionId => null;
-
-    public IReadOnlySet<string> Permissions { get; } = new HashSet<string>();
-
-    public RoleLimits RoleLimits => RoleLimits.Unlimited;
-
-    public OverrideGrant? OverrideGrant => null;
-
-    public string? OverrideToken => null;
-
-    public void GrantOverride(OverrideGrant grant) =>
-        throw new InvalidOperationException("Overrides exist only for authenticated HTTP requests.");
-
-    public string? Ip => null;
-
-    public string? UserAgent => null;
-
-    public string? RequestId => null;
-
-    public bool IsServiceAccount => true;
-}
-

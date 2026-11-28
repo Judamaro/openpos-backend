@@ -1,36 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Catalog.Contracts;
-using OpenPos.Modules.Inventory.Application.Abstractions;
-using OpenPos.Modules.Inventory.Application.Ledger;
-using OpenPos.Modules.Inventory.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Security;
 
 namespace OpenPos.Modules.Inventory.Application.Imports;
 
-/// <summary>One row of the initial-stock CSV (<c>sku,quantity,unit_cost</c>). <paramref name="Row"/> is the 1-based data row for error reports.</summary>
-public sealed record InitialStockRow(int Row, [property: SensitiveDataExempt] string Sku, decimal Quantity, decimal? UnitCost);
-
-/// <summary>Limits of the synchronous initial-stock import.</summary>
-public static class InitialStockLimits
-{
-    public const int MaxRows = 10_000;
-    public const int MaxBytes = 5 * 1024 * 1024;
-}
-
-public sealed record InitialStockImportResult(Guid ImportId, int Rows, int Applied);
-
-/// <summary>
-/// POST /imports/initial-stock. All or nothing: every row is checked first (unknown SKU, NOT_TRACKED, quantity, cost, duplicates and
-/// INITIAL_STOCK_NOT_ALLOWED when the variant already has movements in the branch) and any failure writes nothing.
-/// </summary>
-[Audited(PermissionCodes.InventoryAdjust)]
-public sealed record ImportInitialStockCommand(Guid? BranchId, IReadOnlyList<InitialStockRow> Rows) : ICommand<InitialStockImportResult>;
-
+/// <summary>Handler of <see cref="ImportInitialStockCommand"/>.</summary>
+/// <param name="catalog">Reads variant data from the Catalog module.</param>
+/// <param name="store">Persistence port of the ledger.</param>
+/// <param name="engine">Applies the movements to the ledger.</param>
+/// <param name="actor">The current caller.</param>
+/// <param name="audit">Audit log.</param>
 internal sealed class InitialStockHandler(
     ICatalogReader catalog,
     IStockLedgerStore store,
@@ -38,6 +15,7 @@ internal sealed class InitialStockHandler(
     ICurrentActor actor,
     IAuditLog audit) : ICommandHandler<ImportInitialStockCommand, InitialStockImportResult>
 {
+    /// <inheritdoc />
     public async Task<Result<InitialStockImportResult>> Handle(ImportInitialStockCommand command, CancellationToken cancellationToken)
     {
         var branch = BranchResolver.Resolve(command.BranchId, actor);
@@ -48,15 +26,15 @@ internal sealed class InitialStockHandler(
 
         if (command.Rows.Count == 0)
         {
-            return Error.Validation("rows", "the file has no data rows", "required");
+            return StockImportErrors.NoRows();
         }
 
         if (command.Rows.Count > InitialStockLimits.MaxRows)
         {
-            return Error.From(ErrorCodes.LineLimitExceeded, detail: $"at most {InitialStockLimits.MaxRows} rows are accepted");
+            return StockImportErrors.TooManyRows(InitialStockLimits.MaxRows);
         }
 
-        var variants = await catalog.FindBySkusAsync([.. command.Rows.Select(r => r.Sku)], cancellationToken);
+        var variants = await catalog.FindBySkusAsync([.. command.Rows.Select(row => row.Sku)], cancellationToken);
         var errors = new List<FieldError>();
         var seen = new HashSet<Guid>();
         var resolved = new List<(InitialStockRow Row, SellableVariant Variant)>();
@@ -95,27 +73,28 @@ internal sealed class InitialStockHandler(
         if (errors.Count == 0)
         {
             // Lock first so a concurrent first movement cannot slip in between the check and the write.
-            var ids = resolved.Select(r => r.Variant.VariantId).ToArray();
+            var ids = resolved.Select(entry => entry.Variant.VariantId).ToArray();
             await store.LockLevelsAsync(branch.Value, ids, cancellationToken);
             var used = await store.VariantsWithMovementsAsync(branch.Value, ids, cancellationToken);
             errors.AddRange(resolved
-                .Where(r => used.Contains(r.Variant.VariantId))
-                .Select(r => new FieldError($"rows[{r.Row.Row}].sku", ErrorCodes.InitialStockNotAllowed, $"{r.Variant.Sku} already has stock movements in this branch")));
+                .Where(entry => used.Contains(entry.Variant.VariantId))
+                .Select(entry => new FieldError($"rows[{entry.Row.Row}].sku", ErrorCodes.InitialStockNotAllowed, $"{entry.Variant.Sku} already has stock movements in this branch")));
         }
 
         if (errors.Count > 0)
         {
             store.DiscardChanges();
-            var code = errors.Any(e => e.Code == ErrorCodes.InitialStockNotAllowed)
+            var code = errors.Any(error => error.Code == ErrorCodes.InitialStockNotAllowed)
                 ? ErrorCodes.InitialStockNotAllowed
-                : errors.Select(e => e.Code).Distinct().Count() == 1 && ErrorCodes.IsKnown(errors[0].Code) ? errors[0].Code : ErrorCodes.ValidationFailed;
-            return Error.From(code, detail: $"{errors.Count} row(s) were rejected; nothing was imported", errors: errors);
+                : errors.Select(error => error.Code).Distinct().Count() == 1 && ErrorCodes.IsKnown(errors[0].Code) ? errors[0].Code : ErrorCodes.ValidationFailed;
+            return StockImportErrors.Rejected(code, errors);
         }
 
         var importId = Guid.CreateVersion7();
         var intents = resolved
-            .Select(r => new MovementIntent(r.Variant.VariantId, MovementType.Initial, r.Row.Quantity, r.Row.UnitCost ?? r.Variant.Cost, "INITIAL_IMPORT", importId, null, null))
+            .Select(entry => new MovementIntent(entry.Variant.VariantId, MovementType.Initial, entry.Row.Quantity, entry.Row.UnitCost ?? entry.Variant.Cost, "INITIAL_IMPORT", importId, null, null))
             .ToList();
+
         var prepared = await engine.PrepareAsync(new PostingRequest(branch.Value, OfflineOrigin: false, intents), cancellationToken);
         if (prepared.IsFailure)
         {

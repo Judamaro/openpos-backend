@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Modules.Cash.Domain;
 
 namespace OpenPos.Modules.Cash.Tests;
 
@@ -30,17 +29,17 @@ public sealed class ExpectedCashTests
     [Theory]
     [MemberData(nameof(Cases))]
     public void Expected_cash_is_float_plus_cash_sales_plus_in_minus_out_minus_cash_refunds(decimal openingFloat, LedgerRow[] rows, decimal expected) =>
-        ExpectedCashCalculator.Totals(openingFloat, rows).ExpectedCash.ShouldBe(expected);
+        Assert.Equal(expected, ExpectedCashCalculator.Totals(openingFloat, rows).ExpectedCash);
 
     [Fact]
     public void The_closing_scenario_of_the_spec_expects_250000()
     {
         var totals = ExpectedCashCalculator.Totals(100000m, [Row(EntryType.SalePayment, PaymentKind.Cash, 350000m), Row(EntryType.MovementOut, PaymentKind.Cash, 200000m)]);
 
-        totals.CashSales.ShouldBe(350000m);
-        totals.MovementsOut.ShouldBe(200000m);
-        totals.ExpectedCash.ShouldBe(250000m);
-        CashDifferencePolicy.Difference(249000m, totals.ExpectedCash).ShouldBe(-1000m);
+        Assert.Equal(350000m, totals.CashSales);
+        Assert.Equal(200000m, totals.MovementsOut);
+        Assert.Equal(250000m, totals.ExpectedCash);
+        Assert.Equal(-1000m, CashDifferencePolicy.Difference(249000m, totals.ExpectedCash));
     }
 
     [Fact]
@@ -49,9 +48,9 @@ public sealed class ExpectedCashTests
         // PAG-02: 11900 paid with a 50000 bill: the drawer grows by 11900, not by 50000.
         var entry = CashSessionEntry.ForSalePayment(Guid.NewGuid(), Guid.NewGuid(), 0, Cash, PaymentKind.Cash, 11900m, 50000m, 38100m);
 
-        entry.IsSuccess.ShouldBeTrue();
-        entry.Value.Amount.ShouldBe(11900m);
-        entry.Value.Type.ShouldBe(EntryType.SalePayment);
+        Assert.True(entry.IsSuccess);
+        Assert.Equal(11900m, entry.Value.Amount);
+        Assert.Equal(EntryType.SalePayment, entry.Value.Type);
     }
 
     [Fact]
@@ -59,8 +58,8 @@ public sealed class ExpectedCashTests
     {
         var entry = CashSessionEntry.ForSalePayment(Guid.NewGuid(), Guid.NewGuid(), 1, Card, PaymentKind.Card, 15700m, null, 0m);
 
-        entry.Value.Amount.ShouldBe(15700m);
-        entry.Value.KindSnapshot.ShouldBe(PaymentKind.Card);
+        Assert.Equal(15700m, entry.Value.Amount);
+        Assert.Equal(PaymentKind.Card, entry.Value.KindSnapshot);
     }
 
     [Fact]
@@ -68,8 +67,8 @@ public sealed class ExpectedCashTests
     {
         var entry = CashSessionEntry.ForSalePayment(Guid.NewGuid(), Guid.NewGuid(), 0, Cash, PaymentKind.Cash, 1000m, 1000m, 1000m);
 
-        entry.IsFailure.ShouldBeTrue();
-        entry.Error.Code.ShouldBe("TENDERED_LESS_THAN_AMOUNT");
+        Assert.True(entry.IsFailure);
+        Assert.Equal("TENDERED_LESS_THAN_AMOUNT", entry.Error.Code);
     }
 
     [Fact]
@@ -86,9 +85,9 @@ public sealed class ExpectedCashTests
 
         var byMethod = ExpectedCashCalculator.ByMethod(rows);
 
-        byMethod.Count.ShouldBe(2);
-        byMethod.Single(m => m.MethodId == Card).Expected.ShouldBe(15000m);
-        byMethod.Single(m => m.MethodId == Transfer).Expected.ShouldBe(99000m);
+        Assert.Equal(2, byMethod.Count);
+        Assert.Equal(15000m, byMethod.Single(item => item.MethodId == Card).Expected);
+        Assert.Equal(99000m, byMethod.Single(item => item.MethodId == Transfer).Expected);
     }
 
     [Fact]
@@ -103,31 +102,12 @@ public sealed class ExpectedCashTests
                 .ToList();
 
             var expected = opening
-                + rows.Where(r => r is { Type: EntryType.SalePayment, Kind: PaymentKind.Cash }).Sum(r => r.Amount)
-                + rows.Where(r => r.Type == EntryType.MovementIn).Sum(r => r.Amount)
-                - rows.Where(r => r.Type is EntryType.MovementOut or EntryType.VaultDrop).Sum(r => r.Amount)
-                - rows.Where(r => r is { Type: EntryType.SaleRefund, Kind: PaymentKind.Cash }).Sum(r => r.Amount);
+                + rows.Where(row => row is { Type: EntryType.SalePayment, Kind: PaymentKind.Cash }).Sum(row => row.Amount)
+                + rows.Where(row => row.Type == EntryType.MovementIn).Sum(row => row.Amount)
+                - rows.Where(row => row.Type is EntryType.MovementOut or EntryType.VaultDrop).Sum(row => row.Amount)
+                - rows.Where(row => row is { Type: EntryType.SaleRefund, Kind: PaymentKind.Cash }).Sum(row => row.Amount);
 
-            ExpectedCashCalculator.Totals(opening, rows).ExpectedCash.ShouldBe(expected);
+            Assert.Equal(expected, ExpectedCashCalculator.Totals(opening, rows).ExpectedCash);
         }
     }
-}
-
-public sealed class DifferencePolicyTests
-{
-    [Theory]
-    [InlineData(-1000, 2000, false)]
-    [InlineData(-2000, 2000, false)]
-    [InlineData(-2001, 2000, true)]
-    [InlineData(-15000, 2000, true)]
-    [InlineData(0, 2000, false)]
-    [InlineData(5000, 2000, true)]
-    [InlineData(1, 0, true)]
-    [InlineData(0, 0, false)]
-    public void Out_of_tolerance_is_strictly_beyond_the_tolerance_in_either_direction(int difference, int tolerance, bool outOfTolerance) =>
-        CashDifferencePolicy.IsOutOfTolerance(difference, tolerance).ShouldBe(outOfTolerance);
-
-    [Fact]
-    public void The_difference_is_counted_minus_expected() =>
-        CashDifferencePolicy.Difference(249000m, 250000m).ShouldBe(-1000m);
 }

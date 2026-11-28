@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Json;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Cash.Application.Settings;
 
+/// <summary>Cash settings of a register as the API returns them.</summary>
+/// <param name="RegisterId">Register identifier.</param>
+/// <param name="AllowSharedSession">Whether several cashiers may share a session of the register.</param>
+/// <param name="BlindClose">Whether the expected amounts stay hidden until the session closes.</param>
+/// <param name="OpeningDifferenceThreshold">Opening-float difference that needs a note.</param>
+/// <param name="ClosingTolerance">Largest closing difference accepted without approval.</param>
+/// <param name="WithdrawalApprovalThreshold">Withdrawal amount above which a supervisor must approve; null means never.</param>
 public sealed record RegisterCashSettingsDto(
     Guid RegisterId,
     bool AllowSharedSession,
@@ -18,10 +17,15 @@ public sealed record RegisterCashSettingsDto(
     [property: MoneyString] decimal ClosingTolerance,
     [property: MoneyString] decimal? WithdrawalApprovalThreshold)
 {
+    /// <summary>Maps the entity to its DTO.</summary>
+    /// <param name="s">The s.</param>
+    /// <returns>The DTO.</returns>
     public static RegisterCashSettingsDto From(RegisterCashSettings s) =>
         new(s.RegisterId, s.AllowSharedSession, s.BlindClose, s.OpeningDifferenceThreshold, s.ClosingTolerance, s.WithdrawalApprovalThreshold);
 }
 
+/// <summary>GET /registers/{id}/cash-settings: the cash settings of a register (defaults when none were stored).</summary>
+/// <param name="RegisterId">Register identifier.</param>
 public sealed record GetRegisterCashSettingsQuery(Guid RegisterId) : IQuery<RegisterCashSettingsDto>;
 
 /// <summary>PUT: every field is replaced (absent values take their defaults), so the body always describes the whole configuration.</summary>

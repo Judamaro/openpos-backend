@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Npgsql;
-using OpenPos.Modules.Cash.Infrastructure.Persistence;
-using OpenPos.Modules.Customers.Infrastructure.Persistence;
-using OpenPos.Modules.Identity.Infrastructure.Seed;
-using Respawn;
-using Testcontainers.PostgreSql;
 
 namespace OpenPos.IntegrationTests.Infrastructure;
 

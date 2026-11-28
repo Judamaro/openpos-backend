@@ -17,7 +17,7 @@ internal sealed class DiscountReasonRow
 /// <summary>DbContext of the <c>sales</c> schema: sales, their lines and line taxes, and the discount reasons.</summary>
 /// <param name="options">The options.</param>
 /// <param name="services">The services.</param>
-public sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, ModuleDbContextServices? services = null)
+internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, ModuleDbContextServices? services = null)
     : ModuleDbContext(options, services)
 {
     /// <summary>The schema name.</summary>

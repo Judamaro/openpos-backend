@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.Modules.Identity.Domain.Security;
 
 /// <summary>PIN rules of CFG-03 RN-2: 4 to 6 digits and not trivial. (Uniqueness within a branch needs the hashes and lives in the application layer.)</summary>
 public static class PinPolicy
 {
+    /// <summary>The fewest digits of a PIN.</summary>
     public const int MinLength = 4;
+    /// <summary>The most digits of a PIN.</summary>
     public const int MaxLength = 6;
 
     /// <summary>Common PINs that are not caught by the structural rules (keypad patterns, years, popular choices).</summary>
@@ -19,19 +20,25 @@ public static class PinPolicy
         "102030", "135790", "654123", "789456", "456789", "987654", "321654", "123654", "159357", "202020", "101010", "111222",
     };
 
+    /// <summary>Validates the shape of a PIN and rejects trivial ones.</summary>
+    /// <param name="pin">The candidate PIN.</param>
+    /// <returns>Success, or a validation error on <c>pin</c>.</returns>
     public static Result Validate(string? pin)
     {
         if (pin is null || pin.Length is < MinLength or > MaxLength || !pin.All(char.IsAsciiDigit))
         {
-            return Error.Validation("pin", "must be 4 to 6 digits", "invalid_pin");
+            return PasswordErrors.InvalidPin();
         }
 
-        return IsTrivial(pin) ? Error.Validation("pin", "is too easy to guess", "trivial_pin") : Result.Success();
+        return IsTrivial(pin) ? PasswordErrors.TrivialPin() : Result.Success();
     }
 
+    /// <summary>Tells whether a PIN is trivial: blacklisted, repeated digits, a straight run or a repeated block.</summary>
+    /// <param name="pin">The PIN.</param>
+    /// <returns>True when the PIN is too easy to guess.</returns>
     public static bool IsTrivial(string pin)
     {
-        if (Blacklist.Contains(pin) || pin.All(c => c == pin[0]))
+        if (Blacklist.Contains(pin) || pin.All(digit => digit == pin[0]))
         {
             return true;
         }
@@ -45,7 +52,7 @@ public static class PinPolicy
         // A short block repeated: 1212, 123123, 4545 ...
         for (var size = 1; size <= pin.Length / 2; size++)
         {
-            if (pin.Length % size == 0 && Enumerable.Range(0, pin.Length).All(i => pin[i] == pin[i % size]))
+            if (pin.Length % size == 0 && Enumerable.Range(0, pin.Length).All(index => pin[index] == pin[index % size]))
             {
                 return true;
             }

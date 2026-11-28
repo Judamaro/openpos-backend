@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Cash.Contracts;
-using OpenPos.SharedKernel;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -20,17 +12,17 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var session = await OpenAsync(cashier.Client, cashier.RegisterId);
 
-        session["status"]!.GetValue<string>().ShouldBe("OPEN");
-        session["register_id"]!.GetValue<Guid>().ShouldBe(cashier.RegisterId);
-        session["branch_id"]!.GetValue<Guid>().ShouldBe(cashier.BranchId);
-        session["opened_by"]!.GetValue<Guid>().ShouldBe(cashier.User.Id);
-        session["number"]!.GetValue<long>().ShouldBe(1);
-        Dec(session["opening_float"]).ShouldBe(100000m);
-        session["currency"]!.GetValue<string>().ShouldBe("COP");
-        session["allow_shared"]!.GetValue<bool>().ShouldBeFalse();
-        session["blind_close"]!.GetValue<bool>().ShouldBeTrue();
-        Dec(session["closing_tolerance"]).ShouldBe(2000m);
-        session["suggested_float"].ShouldBeNull();
+        Assert.Equal("OPEN", session["status"]!.GetValue<string>());
+        Assert.Equal(cashier.RegisterId, session["register_id"]!.GetValue<Guid>());
+        Assert.Equal(cashier.BranchId, session["branch_id"]!.GetValue<Guid>());
+        Assert.Equal(cashier.User.Id, session["opened_by"]!.GetValue<Guid>());
+        Assert.Equal(1, session["number"]!.GetValue<long>());
+        Assert.Equal(100000m, Dec(session["opening_float"]));
+        Assert.Equal("COP", session["currency"]!.GetValue<string>());
+        Assert.False(session["allow_shared"]!.GetValue<bool>());
+        Assert.True(session["blind_close"]!.GetValue<bool>());
+        Assert.Equal(2000m, Dec(session["closing_tolerance"]));
+        Assert.Null(session["suggested_float"]);
     }
 
     [Fact]
@@ -40,10 +32,10 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var session = await OpenAsync(cashier.Client, cashier.RegisterId);
 
-        (await OutboxCountAsync("cash_session.opened")).ShouldBe(1);
-        (await AuditCountAsync("cash.session.opened")).ShouldBe(1);
+        Assert.Equal(1, (await OutboxCountAsync("cash_session.opened")));
+        Assert.Equal(1, (await AuditCountAsync("cash.session.opened")));
         var payload = await ScalarAsync<string>("SELECT payload::text FROM platform.outbox WHERE type = 'cash_session.opened'");
-        payload!.ShouldContain(IdOf(session).ToString());
+        Assert.Contains(IdOf(session).ToString(), payload!);
     }
 
     [Fact]
@@ -53,10 +45,10 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var session = await OpenAsync(cashier.Client, cashier.RegisterId, openingFloat: null, breakdown: new[] { new { value = "50000", count = 1 }, new { value = "20000", count = 2 }, new { value = "1000", count = 5 } });
 
-        Dec(session["opening_float"]).ShouldBe(95000m);
-        session["opening_breakdown"]!["50000"]!.GetValue<int>().ShouldBe(1);
-        session["opening_breakdown"]!["20000"]!.GetValue<int>().ShouldBe(2);
-        session["opening_breakdown"]!["1000"]!.GetValue<int>().ShouldBe(5);
+        Assert.Equal(95000m, Dec(session["opening_float"]));
+        Assert.Equal(1, session["opening_breakdown"]!["50000"]!.GetValue<int>());
+        Assert.Equal(2, session["opening_breakdown"]!["20000"]!.GetValue<int>());
+        Assert.Equal(5, session["opening_breakdown"]!["1000"]!.GetValue<int>());
     }
 
     [Fact]
@@ -66,8 +58,8 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var response = await TryOpenAsync(cashier.Client, cashier.RegisterId, "100000.0000", breakdown: new[] { new { value = "50000", count = 1 } });
 
-        (await FailureAsync(response)).ShouldBe((HttpStatusCode.UnprocessableEntity, "BREAKDOWN_MISMATCH"));
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions")).ShouldBe(0);
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "BREAKDOWN_MISMATCH"), (await FailureAsync(response)));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions")));
     }
 
     [Fact]
@@ -78,8 +70,8 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var response = await TryOpenAsync(cashier.Client, cashier.RegisterId, openingFloat: null, breakdown: new[] { new { value = "7777", count = 1 } });
 
         var problem = await ReadAsync(response);
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        problem["errors"]![0]!["code"]!.GetValue<string>().ShouldBe("invalid_denomination");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_denomination", problem["errors"]![0]!["code"]!.GetValue<string>());
     }
 
     [Fact]
@@ -89,7 +81,7 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var body = await GetOkAsync(cashier.Client, "/api/v1/currencies/COP/denominations");
 
-        body.ToJsonString().ShouldContain("100000");
+        Assert.Contains("100000", body.ToJsonString());
     }
 
     [Fact]
@@ -97,10 +89,10 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var cashier = await CreateCashierClientAsync();
 
-        (await TryOpenAsync(cashier.Client, cashier.RegisterId, openingFloat: null)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await TryOpenAsync(cashier.Client, cashier.RegisterId, "-5.0000")).StatusCode.ShouldBeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity);
-        (await PostAsync(cashier.Client, "/api/v1/cash-sessions", new { opening_float = "1.0000" })).StatusCode.ShouldBeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity);
-        (await TryOpenAsync(cashier.Client, Guid.CreateVersion7())).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.BadRequest, (await TryOpenAsync(cashier.Client, cashier.RegisterId, openingFloat: null)).StatusCode);
+        Assert.Contains((await TryOpenAsync(cashier.Client, cashier.RegisterId, "-5.0000")).StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity });
+        Assert.Contains((await PostAsync(cashier.Client, "/api/v1/cash-sessions", new { opening_float = "1.0000" })).StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity });
+        Assert.Equal(HttpStatusCode.NotFound, (await TryOpenAsync(cashier.Client, Guid.CreateVersion7())).StatusCode);
     }
 
     [Fact]
@@ -111,12 +103,12 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         await CloseSessionAsync(cashier.Client, IdOf(first), counted: "100000.0000", floatLeft: "60000.0000");
 
         var none = await GetAsync(cashier.Client, $"/api/v1/registers/{cashier.RegisterId}/current-session");
-        none.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        Dec((await ReadAsync(none))["suggested_float"]).ShouldBe(60000m);
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        Assert.Equal(60000m, Dec((await ReadAsync(none))["suggested_float"]));
 
         var second = await OpenAsync(cashier.Client, cashier.RegisterId, "60000.0000");
-        Dec(second["suggested_float"]).ShouldBe(60000m);
-        second["number"]!.GetValue<long>().ShouldBe(2);
+        Assert.Equal(60000m, Dec(second["suggested_float"]));
+        Assert.Equal(2, second["number"]!.GetValue<long>());
     }
 
     [Fact]
@@ -125,11 +117,11 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var cashier = await CreateCashierClientAsync();
         await CloseSessionAsync(cashier.Client, IdOf(await OpenAsync(cashier.Client, cashier.RegisterId)), counted: "100000.0000", floatLeft: "60000.0000");
 
-        (await FailureAsync(await TryOpenAsync(cashier.Client, cashier.RegisterId, "80000.0000"))).ShouldBe((HttpStatusCode.UnprocessableEntity, "OPENING_NOTE_REQUIRED"));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "OPENING_NOTE_REQUIRED"), (await FailureAsync(await TryOpenAsync(cashier.Client, cashier.RegisterId, "80000.0000"))));
 
         var session = await OpenAsync(cashier.Client, cashier.RegisterId, "80000.0000", note: "Se agregaron 20000 de la caja menor");
-        session["opening_note"]!.GetValue<string>().ShouldBe("Se agregaron 20000 de la caja menor");
-        Dec(session["suggested_float"]).ShouldBe(60000m);
+        Assert.Equal("Se agregaron 20000 de la caja menor", session["opening_note"]!.GetValue<string>());
+        Assert.Equal(60000m, Dec(session["suggested_float"]));
     }
 
     [Fact]
@@ -137,12 +129,12 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var cashier = await CreateCashierClientAsync();
         var admin = await CreateAdminClientAsync();
-        (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { opening_difference_threshold = "5000.0000" }, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { opening_difference_threshold = "5000.0000" }, null)).StatusCode);
         await CloseSessionAsync(cashier.Client, IdOf(await OpenAsync(cashier.Client, cashier.RegisterId)), counted: "100000.0000", floatLeft: "60000.0000");
 
         var within = await OpenAsync(cashier.Client, cashier.RegisterId, "63000.0000");
 
-        within["opening_note"].ShouldBeNull();
+        Assert.Null(within["opening_note"]);
     }
 
     [Fact]
@@ -153,13 +145,13 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var responses = await Task.WhenAll(TryOpenAsync(first.Client, first.RegisterId), TryOpenAsync(second.Client, second.RegisterId));
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(1);
-        var loser = responses.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(1, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Created));
+        var loser = responses.Single(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict);
         var problem = await ReadAsync(loser);
-        problem["code"]!.GetValue<string>().ShouldBe("SESSION_ALREADY_OPEN");
-        var winner = responses.Single(r => r.StatusCode == HttpStatusCode.Created);
-        problem["existing_id"]!.GetValue<Guid>().ShouldBe(IdOf(await ReadAsync(winner)));
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions")).ShouldBe(1);
+        Assert.Equal("SESSION_ALREADY_OPEN", problem["code"]!.GetValue<string>());
+        var winner = responses.Single(httpResponse => httpResponse.StatusCode == HttpStatusCode.Created);
+        Assert.Equal(IdOf(await ReadAsync(winner)), problem["existing_id"]!.GetValue<Guid>());
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions")));
     }
 
     [Fact]
@@ -170,9 +162,9 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => TryOpenAsync(admin, setup.RegisterId)));
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(1);
-        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(7);
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions WHERE status IN ('OPEN', 'CLOSING')")).ShouldBe(1);
+        Assert.Equal(1, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(7, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions WHERE status IN ('OPEN', 'CLOSING')")));
     }
 
     [Fact]
@@ -184,9 +176,9 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var again = await TryOpenAsync(cashier.Client, cashier.RegisterId);
 
         var problem = await ReadAsync(again);
-        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        problem["code"]!.GetValue<string>().ShouldBe("SESSION_ALREADY_OPEN");
-        problem["existing_id"]!.GetValue<Guid>().ShouldBe(IdOf(session));
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("SESSION_ALREADY_OPEN", problem["code"]!.GetValue<string>());
+        Assert.Equal(IdOf(session), problem["existing_id"]!.GetValue<Guid>());
     }
 
     [Fact]
@@ -205,8 +197,8 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
             ("b", cashier.BranchId),
             ("u", cashier.User.Id));
 
-        var ex = await Should.ThrowAsync<PostgresException>(duplicate);
-        ex.SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
+        var ex = await Assert.ThrowsAsync<PostgresException>(duplicate);
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, ex.SqlState);
     }
 
     [Fact]
@@ -215,7 +207,7 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var cashier = await CreateCashierClientAsync();
         await CloseSessionAsync(cashier.Client, IdOf(await OpenAsync(cashier.Client, cashier.RegisterId)), counted: "100000.0000");
 
-        (await TryOpenAsync(cashier.Client, cashier.RegisterId, "50000.0000", note: "ok")).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await TryOpenAsync(cashier.Client, cashier.RegisterId, "50000.0000", note: "ok")).StatusCode);
     }
 
     [Fact]
@@ -225,10 +217,10 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var session = await OpenAsync(cashier.Client, cashier.RegisterId);
 
         var current = await GetOkAsync(cashier.Client, $"/api/v1/registers/{cashier.RegisterId}/current-session");
-        IdOf(current).ShouldBe(IdOf(session));
+        Assert.Equal(IdOf(session), IdOf(current));
 
         await StartClosingAsync(cashier.Client, IdOf(session));
-        (await GetOkAsync(cashier.Client, $"/api/v1/registers/{cashier.RegisterId}/current-session"))["status"]!.GetValue<string>().ShouldBe("CLOSING");
+        Assert.Equal("CLOSING", (await GetOkAsync(cashier.Client, $"/api/v1/registers/{cashier.RegisterId}/current-session"))["status"]!.GetValue<string>());
     }
 
     [Fact]
@@ -240,17 +232,17 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         await SellAsync(id, 350000m);
         await SellAsync(id, 11900m, tendered: 50000m, change: 38100m);
         await SellByCardAsync(id, 15700m);
-        (await MoveAsync(cashier.Client, id, "OUT", "200000.0000", "VAULT_DROP")).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "OUT", "200000.0000", "VAULT_DROP")).StatusCode);
 
         var live = await GetSessionAsync(admin, id);
 
         var summary = live["summary"]!;
-        Dec(summary["opening_float"]).ShouldBe(100000m);
-        Dec(summary["cash_sales"]).ShouldBe(361900m);
-        Dec(summary["movements_out"]).ShouldBe(200000m);
-        Dec(summary["expected_cash"]).ShouldBe(261900m);
-        var card = live["method_totals"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "card")!;
-        Dec(card["expected_amount"]).ShouldBe(15700m);
+        Assert.Equal(100000m, Dec(summary["opening_float"]));
+        Assert.Equal(361900m, Dec(summary["cash_sales"]));
+        Assert.Equal(200000m, Dec(summary["movements_out"]));
+        Assert.Equal(261900m, Dec(summary["expected_cash"]));
+        var card = live["method_totals"]!.AsArray().Single(node => node!["code"]!.GetValue<string>() == "card")!;
+        Assert.Equal(15700m, Dec(card["expected_amount"]));
     }
 
     [Fact]
@@ -262,21 +254,21 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         await SellAsync(id, 50000m);
 
         var hidden = await GetSessionAsync(cashier.Client, id);
-        hidden["expected_hidden"]!.GetValue<bool>().ShouldBeTrue();
-        hidden["summary"].ShouldBeNull();
-        hidden["expected_cash"].ShouldBeNull();
-        hidden["method_totals"]!.AsArray().ShouldBeEmpty();
+        Assert.True(hidden["expected_hidden"]!.GetValue<bool>());
+        Assert.Null(hidden["summary"]);
+        Assert.Null(hidden["expected_cash"]);
+        Assert.Empty(hidden["method_totals"]!.AsArray());
 
         await StartClosingAsync(cashier.Client, id);
-        (await GetSessionAsync(cashier.Client, id))["expected_hidden"]!.GetValue<bool>().ShouldBeTrue();
-        (await GetSessionAsync(admin, id))["expected_hidden"]!.GetValue<bool>().ShouldBeFalse();
+        Assert.True((await GetSessionAsync(cashier.Client, id))["expected_hidden"]!.GetValue<bool>());
+        Assert.False((await GetSessionAsync(admin, id))["expected_hidden"]!.GetValue<bool>());
 
         await DeclareAsync(cashier.Client, id, "150000.0000");
         await CloseAsync(cashier.Client, id);
         var closed = await GetSessionAsync(cashier.Client, id);
-        closed["expected_hidden"]!.GetValue<bool>().ShouldBeFalse();
-        Dec(closed["expected_cash"]).ShouldBe(150000m);
-        Dec(closed["cash_difference"]).ShouldBe(0m);
+        Assert.False(closed["expected_hidden"]!.GetValue<bool>());
+        Assert.Equal(150000m, Dec(closed["expected_cash"]));
+        Assert.Equal(0m, Dec(closed["cash_difference"]));
     }
 
     [Fact]
@@ -284,14 +276,14 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var cashier = await CreateCashierClientAsync();
         var admin = await CreateAdminClientAsync();
-        (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { blind_close = false }, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { blind_close = false }, null)).StatusCode);
         var id = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
         await SellAsync(id, 50000m);
 
         var live = await GetSessionAsync(cashier.Client, id);
 
-        live["expected_hidden"]!.GetValue<bool>().ShouldBeFalse();
-        Dec(live["summary"]!["expected_cash"]).ShouldBe(150000m);
+        Assert.False(live["expected_hidden"]!.GetValue<bool>());
+        Assert.Equal(150000m, Dec(live["summary"]!["expected_cash"]));
     }
 
     [Fact]
@@ -302,9 +294,9 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var (supervisor, _) = await CreateSupervisorClientAsync();
         var id = IdOf(await OpenAsync(owner.Client, owner.RegisterId));
 
-        (await GetAsync(other.Client, $"/api/v1/cash-sessions/{id}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await GetAsync(supervisor, $"/api/v1/cash-sessions/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await GetAsync(owner.Client, $"/api/v1/cash-sessions/{Guid.CreateVersion7()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(other.Client, $"/api/v1/cash-sessions/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(supervisor, $"/api/v1/cash-sessions/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(owner.Client, $"/api/v1/cash-sessions/{Guid.CreateVersion7()}")).StatusCode);
     }
 
     [Fact]
@@ -313,8 +305,8 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var setup = await CompleteSetupAsync();
         var nobody = CreateAuthenticatedClient(PermissionCodes.CashSessionReadOwn);
 
-        (await TryOpenAsync(nobody, setup.RegisterId)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await TryOpenAsync(Client, setup.RegisterId)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Forbidden, (await TryOpenAsync(nobody, setup.RegisterId)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await TryOpenAsync(Client, setup.RegisterId)).StatusCode);
     }
 
     [Fact]
@@ -326,10 +318,10 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var first = await TryOpenAsync(cashier.Client, cashier.RegisterId, idempotencyKey: key);
         var replay = await TryOpenAsync(cashier.Client, cashier.RegisterId, idempotencyKey: key);
 
-        first.StatusCode.ShouldBe(HttpStatusCode.Created);
-        replay.StatusCode.ShouldBe(HttpStatusCode.Created);
-        IdOf(await ReadAsync(replay)).ShouldBe(IdOf(await ReadAsync(first)));
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions")).ShouldBe(1);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal(IdOf(await ReadAsync(first)), IdOf(await ReadAsync(replay)));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions")));
     }
 
     // ----- the gateway Sales passes through ----------------------------------------------------------------------------------
@@ -343,13 +335,13 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var found = await WithScopeAsync(sp => sp.GetRequiredService<ICashSessionGateway>().GetOpenSessionForRegisterAsync(cashier.RegisterId));
         var byId = await WithScopeAsync(sp => sp.GetRequiredService<ICashSessionGateway>().GetSessionAsync(IdOf(session)));
 
-        found.ShouldNotBeNull();
-        found.Id.ShouldBe(IdOf(session));
-        found.OpenedBy.ShouldBe(cashier.User.Id);
-        found.Status.ShouldBe(CashSessionState.Open);
-        found.AllowShared.ShouldBeFalse();
-        byId!.RegisterId.ShouldBe(cashier.RegisterId);
-        (await WithScopeAsync(sp => sp.GetRequiredService<ICashSessionGateway>().GetOpenSessionForRegisterAsync(Guid.CreateVersion7()))).ShouldBeNull();
+        Assert.NotNull(found);
+        Assert.Equal(IdOf(session), found.Id);
+        Assert.Equal(cashier.User.Id, found.OpenedBy);
+        Assert.Equal(CashSessionState.Open, found.Status);
+        Assert.False(found.AllowShared);
+        Assert.Equal(cashier.RegisterId, byId!.RegisterId);
+        Assert.Null((await WithScopeAsync(sp => sp.GetRequiredService<ICashSessionGateway>().GetOpenSessionForRegisterAsync(Guid.CreateVersion7()))));
     }
 
     [Fact]
@@ -358,8 +350,8 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var cashier = await CreateCashierClientAsync();
         var id = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
 
-        (await EnsureCanSellAsync(id, cashier.User.Id)).IsSuccess.ShouldBeTrue();
-        (await EnsureCanSellAsync(Guid.CreateVersion7(), cashier.User.Id)).Error.Code.ShouldBe("NO_OPEN_CASH_SESSION");
+        Assert.True((await EnsureCanSellAsync(id, cashier.User.Id)).IsSuccess);
+        Assert.Equal("NO_OPEN_CASH_SESSION", (await EnsureCanSellAsync(Guid.CreateVersion7(), cashier.User.Id)).Error.Code);
     }
 
     [Fact]
@@ -371,8 +363,8 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var result = await EnsureCanSellAsync(id, other.User.Id, canUseShared: true);
 
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("FORBIDDEN");
+        Assert.True(result.IsFailure);
+        Assert.Equal("FORBIDDEN", result.Error.Code);
     }
 
     [Fact]
@@ -381,14 +373,14 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var owner = await CreateCashierClientAsync();
         var other = await CreateCashierClientAsync();
         var admin = await CreateAdminClientAsync();
-        (await PutAsync(admin, $"/api/v1/registers/{owner.RegisterId}/cash-settings", new { allow_shared_session = true }, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{owner.RegisterId}/cash-settings", new { allow_shared_session = true }, null)).StatusCode);
         var session = await OpenAsync(owner.Client, owner.RegisterId);
         var id = IdOf(session);
 
-        session["allow_shared"]!.GetValue<bool>().ShouldBeTrue();
-        (await EnsureCanSellAsync(id, other.User.Id, canUseShared: true)).IsSuccess.ShouldBeTrue();
-        (await EnsureCanSellAsync(id, other.User.Id, canUseShared: false)).Error.Code.ShouldBe("FORBIDDEN");
-        (await GetAsync(other.Client, $"/api/v1/cash-sessions/{id}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.True(session["allow_shared"]!.GetValue<bool>());
+        Assert.True((await EnsureCanSellAsync(id, other.User.Id, canUseShared: true)).IsSuccess);
+        Assert.Equal("FORBIDDEN", (await EnsureCanSellAsync(id, other.User.Id, canUseShared: false)).Error.Code);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(other.Client, $"/api/v1/cash-sessions/{id}")).StatusCode);
     }
 
     [Fact]
@@ -399,8 +391,8 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var admin = await CreateAdminClientAsync();
         var id = IdOf(await OpenAsync(owner.Client, owner.RegisterId));
 
-        (await PutAsync(admin, $"/api/v1/registers/{owner.RegisterId}/cash-settings", new { allow_shared_session = true }, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{owner.RegisterId}/cash-settings", new { allow_shared_session = true }, null)).StatusCode);
 
-        (await EnsureCanSellAsync(id, other.User.Id, canUseShared: true)).IsFailure.ShouldBeTrue();
+        Assert.True((await EnsureCanSellAsync(id, other.User.Id, canUseShared: true)).IsFailure);
     }
 }

@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Cash.Application.Movements;
-using OpenPos.Modules.Cash.Application.PaymentMethods;
-using OpenPos.Modules.Cash.Application.Reports;
-using OpenPos.Modules.Cash.Application.Sessions;
-using OpenPos.Modules.Cash.Application.Settings;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Json;
-using OpenPos.SharedKernel.Results;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Cash.Infrastructure.Endpoints;
 
+/// <summary>Body of <c>POST /payment-methods</c>.</summary>
+/// <param name="Id">Identifier.</param>
+/// <param name="Code">Unique code of the method.</param>
+/// <param name="Name">Name.</param>
+/// <param name="Kind">Kind of payment (cash, card...).</param>
+/// <param name="RequiresReference">Whether a payment reference must be captured.</param>
+/// <param name="OpensDrawer">Whether paying with it opens the cash drawer.</param>
+/// <param name="PluginProvider">Plugin that processes the payments of the method, when any.</param>
+/// <param name="SortOrder">Position in the POS.</param>
+/// <param name="BranchIds">Branches where the method is offered; null means every branch.</param>
 public sealed record CreatePaymentMethodRequest(
     Guid? Id,
     string? Code,
@@ -26,6 +23,15 @@ public sealed record CreatePaymentMethodRequest(
     int? SortOrder,
     IReadOnlyList<Guid>? BranchIds);
 
+/// <summary>PATCH body of a payment method: absent fields stay unchanged.</summary>
+/// <param name="Name">Name.</param>
+/// <param name="Kind">Kind of payment (cash, card...).</param>
+/// <param name="RequiresReference">Whether a payment reference must be captured.</param>
+/// <param name="OpensDrawer">Whether paying with it opens the cash drawer.</param>
+/// <param name="PluginProvider">Plugin that processes the payments of the method, when any.</param>
+/// <param name="SortOrder">Position in the POS.</param>
+/// <param name="Status">Lifecycle status.</param>
+/// <param name="BranchIds">Branches where the method is offered; null means every branch.</param>
 public sealed record UpdatePaymentMethodRequest(
     string? Name,
     PaymentKind? Kind,
@@ -44,10 +50,22 @@ public sealed record RegisterCashSettingsRequest(
     [property: MoneyString] decimal? ClosingTolerance,
     Patchable<decimal?> WithdrawalApprovalThreshold);
 
+/// <summary>One denomination of a cash count: how many bills or coins of a value.</summary>
+/// <param name="Value">The value.</param>
+/// <param name="Count">Number of pieces.</param>
 public sealed record BreakdownLineRequest([property: MoneyString] decimal Value, int Count);
 
+/// <summary>Counted amount of a non-cash payment method at closing.</summary>
+/// <param name="MethodId">The method identifier.</param>
+/// <param name="Amount">Amount in the session currency.</param>
 public sealed record MethodCountRequest(Guid MethodId, [property: MoneyString] decimal Amount);
 
+/// <summary>Body of <c>POST /cash-sessions</c>: opens the session of a register.</summary>
+/// <param name="Id">Identifier.</param>
+/// <param name="RegisterId">Register identifier.</param>
+/// <param name="OpeningFloat">Cash left in the drawer at opening.</param>
+/// <param name="OpeningBreakdown">The opening breakdown.</param>
+/// <param name="Note">Closing note.</param>
 public sealed record OpenSessionRequest(
     Guid? Id,
     Guid? RegisterId,
@@ -55,14 +73,29 @@ public sealed record OpenSessionRequest(
     IReadOnlyList<BreakdownLineRequest>? OpeningBreakdown,
     string? Note);
 
+/// <summary>Body of the cash declaration (<c>start-closing</c>): what the cashier counted.</summary>
+/// <param name="CountedCash">Cash the cashier counted.</param>
+/// <param name="Breakdown">The breakdown.</param>
+/// <param name="MethodCounts">Counted amounts of the other payment methods.</param>
+/// <param name="FloatLeft">Cash left in the drawer for the next session.</param>
 public sealed record DeclareRequest(
     [property: MoneyString] decimal? CountedCash,
     IReadOnlyList<BreakdownLineRequest>? Breakdown,
     IReadOnlyList<MethodCountRequest>? MethodCounts,
     [property: MoneyString] decimal? FloatLeft);
 
+/// <summary>Body of the closing of a cash session.</summary>
+/// <param name="Note">Closing note.</param>
 public sealed record CloseSessionRequest(string? Note);
 
+/// <summary>Body of <c>POST /cash-sessions/{id}/movements</c>: a cash-in or cash-out.</summary>
+/// <param name="Id">Identifier.</param>
+/// <param name="Type">Direction of the movement.</param>
+/// <param name="Amount">Amount in the session currency.</param>
+/// <param name="ReasonCode">The reason code.</param>
+/// <param name="Note">Closing note.</param>
+/// <param name="ReferenceType">Type of the document the movement refers to.</param>
+/// <param name="ReferenceId">Identifier of that document.</param>
 public sealed record RecordMovementRequest(
     Guid? Id,
     MovementType? Type,
@@ -72,6 +105,8 @@ public sealed record RecordMovementRequest(
     string? ReferenceType,
     Guid? ReferenceId);
 
+/// <summary>Body of the reversal of a cash movement.</summary>
+/// <param name="Note">Closing note.</param>
 public sealed record ReverseMovementRequest(string? Note);
 
 internal static class CashEndpoints
@@ -111,7 +146,7 @@ internal static class CashEndpoints
                         body.PluginProvider,
                         body.SortOrder ?? 100,
                         body.BranchIds),
-                    ct)).ToCreatedResult(m => $"/api/v1/payment-methods/{m.Id}"))
+                    ct)).ToCreatedResult(value => $"/api/v1/payment-methods/{value.Id}"))
             .WithSummary("Creates a payment method (CODE_TAKEN when the code exists)")
             .RequirePermission(PermissionCodes.SettingsPaymentsManage);
 
@@ -167,10 +202,10 @@ internal static class CashEndpoints
                             body.Id,
                             registerId,
                             body.OpeningFloat,
-                            body.OpeningBreakdown?.Select(l => new BreakdownLine(l.Value, l.Count)).ToList(),
+                            body.OpeningBreakdown?.Select(line => new BreakdownLine(line.Value, line.Count)).ToList(),
                             body.Note,
                             key.Value),
-                        ct)).ToCreatedResult(s => $"/api/v1/cash-sessions/{s.Id}"))
+                        ct)).ToCreatedResult(value => $"/api/v1/cash-sessions/{value.Id}"))
             .WithSummary("Opens the cash session of a register with its float (SESSION_ALREADY_OPEN with the existing id, BREAKDOWN_MISMATCH, OPENING_NOTE_REQUIRED)")
             .RequirePermission(PermissionCodes.CashSessionOpen)
             .WithIdempotencyKey();
@@ -196,8 +231,8 @@ internal static class CashEndpoints
                     new DeclareCashCommand(
                         id,
                         body.CountedCash,
-                        body.Breakdown?.Select(l => new BreakdownLine(l.Value, l.Count)).ToList(),
-                        body.MethodCounts?.Select(m => new MethodCountInput(m.MethodId, m.Amount)).ToList(),
+                        body.Breakdown?.Select(line => new BreakdownLine(line.Value, line.Count)).ToList(),
+                        body.MethodCounts?.Select(item => new MethodCountInput(item.MethodId, item.Amount)).ToList(),
                         body.FloatLeft),
                     ct)).ToHttpResult())
             .WithSummary("The count of the cashier (cash total or breakdown, vouchers per non-cash method, float left); returns the differences and can be repeated while CLOSING")
@@ -215,9 +250,9 @@ internal static class CashEndpoints
 
         sessions.MapGet("/{id:guid}/z-report", async (Guid id, HttpRequest request, IDispatcher dispatcher, CancellationToken ct) =>
             {
-                var pdf = request.Headers.Accept.Any(a => a is not null && a.Contains("application/pdf", StringComparison.OrdinalIgnoreCase));
+                var pdf = request.Headers.Accept.Any(item => item is not null && item.Contains("application/pdf", StringComparison.OrdinalIgnoreCase));
                 return (await dispatcher.Query(new GetZReportQuery(id, pdf), ct))
-                    .ToHttpResult(r => r.Pdf is { } file ? Results.File(file.Content, file.ContentType) : Results.Ok(r.Report));
+                    .ToHttpResult(value => value.Pdf is { } file ? Results.File(file.Content, file.ContentType) : Results.Ok(value.Report));
             })
             .WithSummary("Z report of a CLOSED session: JSON, or PDF with Accept: application/pdf")
             .RequirePermission(PermissionCodes.CashSessionReadOwn);
@@ -232,7 +267,7 @@ internal static class CashEndpoints
                         ? Error.Validation("amount", "is required", "required").ToProblem()
                         : (await dispatcher.Send(
                             new RecordCashMovementCommand(id, body.Id, type, amount, body.ReasonCode, body.Note, body.ReferenceType, body.ReferenceId, key.Value),
-                            ct)).ToCreatedResult(m => $"/api/v1/cash-sessions/{m.SessionId}/movements"))
+                            ct)).ToCreatedResult(value => $"/api/v1/cash-sessions/{value.SessionId}/movements"))
             .WithTags("Cash movements")
             .WithSummary("Records money in (IN) or out (OUT) of the drawer. INSUFFICIENT_CASH, CASH_MOVEMENT_APPROVAL_REQUIRED above the threshold, SESSION_NOT_OPEN, REASON_REQUIRED")
             .RequirePermission(PermissionCodes.CashMovementCreate)
@@ -245,7 +280,7 @@ internal static class CashEndpoints
             .RequirePermission(PermissionCodes.CashSessionReadOwn);
 
         endpoints.MapPost("/cash-movements/{id:guid}/reverse", async (Guid id, ReverseMovementRequest? body, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new ReverseCashMovementCommand(id, body?.Note, key.Value), ct)).ToCreatedResult(m => $"/api/v1/cash-sessions/{m.SessionId}/movements"))
+                (await dispatcher.Send(new ReverseCashMovementCommand(id, body?.Note, key.Value), ct)).ToCreatedResult(value => $"/api/v1/cash-sessions/{value.SessionId}/movements"))
             .WithTags("Cash movements")
             .WithSummary("Records the inverse movement that references the original (the original then shows reversed = true); only while the session is OPEN")
             .RequirePermission(PermissionCodes.CashMovementCreate)
@@ -265,7 +300,7 @@ internal static class CashEndpoints
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
                 (await dispatcher.Query(new CashDifferencesReportQuery(new CashReportFilters(from, to, branchId, registerId, userId, onlyOutOfTolerance ?? false, format)), ct))
-                    .ToHttpResult(r => r.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : Results.Ok(r.Body)))
+                    .ToHttpResult(value => value.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : Results.Ok(value.Body)))
             .WithTags("Cash reports")
             .WithSummary("Closed sessions with their differences, by opening date in the business time zone (max 366 days). format=csv|pdf needs reports.export. A cashier sees their own sessions (cash.session.read_own), the others need reports.cash.read")
             .RequireAuthenticatedUser();
@@ -281,7 +316,7 @@ internal static class CashEndpoints
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
                 (await dispatcher.Query(new CashDifferencesByCashierQuery(new CashReportFilters(from, to, branchId, registerId, userId, onlyOutOfTolerance ?? false, format)), ct))
-                    .ToHttpResult(r => r.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : Results.Ok(r.Body)))
+                    .ToHttpResult(value => value.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : Results.Ok(value.Body)))
             .WithTags("Cash reports")
             .WithSummary("Differences aggregated by cashier: sessions, surplus, shortage (negative), net, sessions out of tolerance and authorized voids")
             .RequireAuthenticatedUser();

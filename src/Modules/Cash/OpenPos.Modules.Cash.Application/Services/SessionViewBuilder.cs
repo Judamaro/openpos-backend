@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Application.Sessions;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.Modules.Identity.Contracts;
-using OpenPos.Modules.Organization.Contracts;
 
 namespace OpenPos.Modules.Cash.Application.Services;
 
@@ -15,7 +9,7 @@ public sealed record SessionLedgerView(
     IReadOnlyList<MethodExpected> NonCashExpected);
 
 /// <summary>Builds the live summary of a session (CAJ-01) from the ledger, hiding the expected amounts when the blind close asks for it.</summary>
-public sealed class SessionViewBuilder(
+internal sealed class SessionViewBuilder(
     ICashLedgerStore ledger,
     ICashSessionRepository sessions,
     IPaymentMethodRepository methods,
@@ -23,12 +17,20 @@ public sealed class SessionViewBuilder(
     IUserDirectory users,
     CashSessionAccess access)
 {
+    /// <summary>Loads the ledger of a session.</summary>
+    /// <param name="session">The cash session.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>The ledger view.</returns>
     public async Task<SessionLedgerView> LoadLedgerAsync(CashSession session, CancellationToken cancellationToken)
     {
         var rows = await ledger.GetRowsAsync(session.Id, cancellationToken);
         return new SessionLedgerView(rows, ExpectedCashCalculator.Totals(session.OpeningFloat, rows), ExpectedCashCalculator.ByMethod(rows));
     }
 
+    /// <summary>Builds the session view returned by the API.</summary>
+    /// <param name="session">The cash session.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>The session DTO.</returns>
     public async Task<CashSessionDto> BuildAsync(CashSession session, CancellationToken cancellationToken)
     {
         var view = await LoadLedgerAsync(session, cancellationToken);
@@ -88,7 +90,7 @@ public sealed class SessionViewBuilder(
     /// <summary>The per-method rows: the stored totals once closed, otherwise the ledger's expected amounts next to what was declared.</summary>
     public async Task<IReadOnlyList<SessionMethodTotalDto>> MethodTotalsAsync(CashSession session, SessionLedgerView view, bool hideExpected, CancellationToken cancellationToken)
     {
-        var declared = session.DeclaredMethodCounts.ToDictionary(c => c.MethodId, c => c.Amount);
+        var declared = session.DeclaredMethodCounts.ToDictionary(declaredMethodCount => declaredMethodCount.MethodId, item => item.Amount);
         var lines = new List<(Guid MethodId, decimal? Expected, decimal? Counted)>();
 
         if (session.Status == SessionStatus.Closed)
@@ -100,38 +102,41 @@ public sealed class SessionViewBuilder(
         }
         else
         {
-            var ids = view.NonCashExpected.Select(m => m.MethodId).Union(declared.Keys).Distinct();
+            var ids = view.NonCashExpected.Select(item => item.MethodId).Union(declared.Keys).Distinct();
             foreach (var id in ids)
             {
-                var expected = view.NonCashExpected.FirstOrDefault(m => m.MethodId == id)?.Expected ?? 0m;
+                var expected = view.NonCashExpected.FirstOrDefault(item => item.MethodId == id)?.Expected ?? 0m;
                 lines.Add((id, expected, declared.TryGetValue(id, out var counted) ? counted : null));
             }
         }
 
-        var found = await methods.GetManyAsync(lines.Select(l => l.MethodId), cancellationToken);
-        var byId = found.ToDictionary(m => m.Id);
+        var found = await methods.GetManyAsync(lines.Select(line => line.MethodId), cancellationToken);
+        var byId = found.ToDictionary(item => item.Id);
         return
         [
             .. lines
-                .Where(l => byId.ContainsKey(l.MethodId))
-                .Select(l =>
+                .Where(line => byId.ContainsKey(line.MethodId))
+                .Select(line =>
                 {
-                    var method = byId[l.MethodId];
-                    var expected = hideExpected ? null : l.Expected;
+                    var method = byId[line.MethodId];
+                    var expected = hideExpected ? null : line.Expected;
                     return new SessionMethodTotalDto(
                         method.Id,
                         method.Code,
                         method.Name,
                         method.Kind,
                         expected,
-                        l.Counted,
-                        hideExpected || l.Counted is null || l.Expected is null ? null : l.Counted - l.Expected);
+                        line.Counted,
+                        hideExpected || line.Counted is null || line.Expected is null ? null : line.Counted - line.Expected);
                 })
-                .OrderBy(l => byId[l.MethodId].SortOrder)
-                .ThenBy(l => l.Code),
+                .OrderBy(line => byId[line.MethodId].SortOrder)
+                .ThenBy(line => line.Code),
         ];
     }
 
+    /// <summary>Converts a denomination count to its API representation.</summary>
+    /// <param name="breakdown">The denomination count.</param>
+    /// <returns>The counts by denomination, or null.</returns>
     public static IReadOnlyDictionary<string, int>? Format(CashBreakdown? breakdown) =>
-        breakdown?.Counts.ToDictionary(c => c.Key.ToString("0.####", CultureInfo.InvariantCulture), c => c.Value);
+        breakdown?.Counts.ToDictionary(count => count.Key.ToString("0.####", CultureInfo.InvariantCulture), item => item.Value);
 }

@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Catalog.Application.Taxes;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Json;
-using OpenPos.SharedKernel.ValueObjects;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Endpoints;
 
+/// <summary>Body of <c>POST /tax-rates</c>.</summary>
+/// <param name="Name">Rate name.</param>
+/// <param name="Type">Kind of tax (VAT, consumption...).</param>
+/// <param name="Rate">Percentage rate.</param>
+/// <param name="IsCompound">Whether it is computed over the base plus the previous taxes.</param>
+/// <param name="FiscalCode">Code of the tax in the fiscal authority catalog.</param>
+/// <param name="ValidFrom">First day the rate applies.</param>
+/// <param name="ValidTo">Last day the rate applies.</param>
 public sealed record CreateTaxRateRequest(
     string Name,
     TaxRateType Type,
@@ -21,6 +20,14 @@ public sealed record CreateTaxRateRequest(
     DateOnly? ValidTo);
 
 /// <summary>PATCH body: absent leaves a field unchanged; an explicit null clears fiscal_code, valid_from or valid_to.</summary>
+/// <param name="Name">New name.</param>
+/// <param name="Type">New tax kind.</param>
+/// <param name="Rate">New percentage rate.</param>
+/// <param name="IsCompound">New compound flag.</param>
+/// <param name="FiscalCode">New fiscal code.</param>
+/// <param name="ValidFrom">New first day of validity.</param>
+/// <param name="ValidTo">New last day of validity.</param>
+/// <param name="Status">New status.</param>
 public sealed record UpdateTaxRateRequest(
     string? Name,
     TaxRateType? Type,
@@ -31,8 +38,17 @@ public sealed record UpdateTaxRateRequest(
     Patchable<DateOnly?> ValidTo,
     TaxStatus? Status);
 
+/// <summary>Body of <c>POST /tax-profiles</c>.</summary>
+/// <param name="Name">Profile name.</param>
+/// <param name="RateIds">Rates the profile applies.</param>
+/// <param name="IsDefault">Whether it becomes the default profile.</param>
 public sealed record CreateTaxProfileRequest(string Name, IReadOnlyList<Guid>? RateIds, bool? IsDefault);
 
+/// <summary>PATCH body of a tax profile.</summary>
+/// <param name="Name">New name.</param>
+/// <param name="RateIds">Replacement list of rates.</param>
+/// <param name="IsDefault">New default flag.</param>
+/// <param name="Status">New status.</param>
 public sealed record UpdateTaxProfileRequest(string? Name, IReadOnlyList<Guid>? RateIds, bool? IsDefault, TaxStatus? Status);
 
 internal static class TaxEndpoints
@@ -48,7 +64,7 @@ internal static class TaxEndpoints
 
         rates.MapPost("/", async (CreateTaxRateRequest body, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new CreateTaxRateCommand(body.Name, body.Type, body.Rate, body.IsCompound ?? false, body.FiscalCode, body.ValidFrom, body.ValidTo), ct))
-                .ToCreatedResult(r => $"/api/v1/tax-rates/{r.Id}"))
+                .ToCreatedResult(value => $"/api/v1/tax-rates/{value.Id}"))
             .WithSummary("Creates a rate; RATE_PERIOD_OVERLAP when another active rate with the same name and fiscal code overlaps its validity")
             .RequirePermission(PermissionCodes.SettingsTaxesManage);
 
@@ -78,7 +94,7 @@ internal static class TaxEndpoints
             .RequirePermission(PermissionCodes.SettingsTaxesManage);
 
         profiles.MapPost("/", async (CreateTaxProfileRequest body, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new CreateTaxProfileCommand(body.Name, body.RateIds, body.IsDefault), ct)).ToCreatedResult(p => $"/api/v1/tax-profiles/{p.Id}"))
+                (await dispatcher.Send(new CreateTaxProfileCommand(body.Name, body.RateIds, body.IsDefault), ct)).ToCreatedResult(value => $"/api/v1/tax-profiles/{value.Id}"))
             .WithSummary("Creates a profile (the first one becomes the business default)")
             .RequirePermission(PermissionCodes.SettingsTaxesManage);
 

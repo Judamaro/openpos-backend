@@ -1,93 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Organization.Application.Settings;
-using OpenPos.Modules.Organization.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.ValueObjects;
-using OpenPos.Web.Http;
-using OpenPos.SharedKernel.Json;
-using OpenPos.Web.Json;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Organization.Infrastructure.Endpoints;
 
-public sealed record BusinessSettingsResponse(
-    string LegalName,
-    string? TradeName,
-    string TaxId,
-    string? Address,
-    string? City,
-    string CountryCode,
-    string BaseCurrency,
-    string Timezone,
-    string Locale,
-    bool PricesIncludeTax,
-    RoundingMode RoundingMode,
-    [property: MoneyString] decimal? CashRoundingIncrement,
-    bool RequireDiscountReason,
-    Guid? LogoAssetId,
-    Guid? LogoMonoAssetId,
-    bool SetupCompleted,
-    bool CurrencyLocked,
-    int Version) : IVersioned
-{
-    public static BusinessSettingsResponse From(BusinessSettingsDto d) => new(
-        d.LegalName,
-        d.TradeName,
-        d.TaxId,
-        d.Address,
-        d.City,
-        d.CountryCode,
-        d.BaseCurrency,
-        d.Timezone,
-        d.Locale,
-        d.PricesIncludeTax,
-        d.RoundingMode,
-        d.CashRoundingIncrement,
-        d.RequireDiscountReason,
-        d.LogoAssetId,
-        d.LogoMonoAssetId,
-        d.SetupCompleted,
-        d.CurrencyLocked,
-        d.Version);
-}
-
-/// <summary>PATCH body. Absent or null leaves the field unchanged; "" clears an optional text; <c>0</c> clears the cash rounding increment.</summary>
-public sealed record BusinessSettingsPatchRequest(
-    string? LegalName,
-    string? TradeName,
-    string? TaxId,
-    string? Address,
-    string? City,
-    string? CountryCode,
-    string? BaseCurrency,
-    string? Timezone,
-    string? Locale,
-    bool? PricesIncludeTax,
-    RoundingMode? RoundingMode,
-    [property: MoneyString] decimal? CashRoundingIncrement,
-    bool? RequireDiscountReason)
-{
-    public BusinessSettingsPatch ToPatch() => new(
-        LegalName,
-        TradeName,
-        TaxId,
-        Address,
-        City,
-        CountryCode,
-        BaseCurrency,
-        Timezone,
-        Locale,
-        PricesIncludeTax,
-        RoundingMode,
-        CashRoundingIncrement,
-        RequireDiscountReason);
-}
-
+/// <summary>Minimal API routes of the business settings, logo and currencies.</summary>
 internal static class SettingsEndpoints
 {
+    /// <summary>Maps the settings routes.</summary>
+    /// <param name="endpoints">The route builder.</param>
     public static void MapSettingsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/settings/business").WithTags("Settings");
@@ -107,14 +26,14 @@ internal static class SettingsEndpoints
             {
                 if (!request.HasFormContentType)
                 {
-                    return Error.From(ErrorCodes.LogoInvalidType, detail: "Send the logo as multipart/form-data in the 'file' field").ToProblem();
+                    return BusinessSettingsErrors.LogoNotMultipart().ToProblem();
                 }
 
                 var form = await request.ReadFormAsync(ct);
                 var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
                 if (file is null)
                 {
-                    return Error.Validation("file", "is required").ToProblem();
+                    return BusinessSettingsErrors.LogoFileRequired().ToProblem();
                 }
 
                 // Never buffer more than one byte over the limit: the handler answers LOGO_TOO_LARGE.
@@ -143,7 +62,9 @@ internal static class SettingsEndpoints
     }
 }
 
+/// <summary>Upload limit of the logo endpoint.</summary>
 internal static class UploadLogoLimit
 {
+    /// <summary>Maximum size of the logo in bytes.</summary>
     public const long MaxBytes = 1024 * 1024;
 }

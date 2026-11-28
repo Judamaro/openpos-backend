@@ -123,7 +123,7 @@ public static class ReferencePricing
                 Net = Text(net, minor),
                 Tax = Text(lineTax, minor),
                 Total = Text(net + lineTax, minor),
-                Taxes = [.. taxes.Select(t => new ExpectedTax { Name = t.Rule.Name, Base = Text(t.Base, minor), Amount = Text(t.Amount, minor) })],
+                Taxes = [.. taxes.Select(tax => new ExpectedTax { Name = tax.Rule.Name, Base = Text(tax.Base, minor), Amount = Text(tax.Amount, minor) })],
             });
 
             subtotal += net;
@@ -131,7 +131,7 @@ public static class ReferencePricing
             discountTotal += lineDiscount[i] + share[i];
             foreach (var (rule, taxBase, taxAmount) in taxes)
             {
-                var index = groups.FindIndex(g => g.Name == rule.Name && g.Type == rule.Type && Rational.Parse(g.Rate) == Rational.Parse(rule.Rate) && g.Code == rule.FiscalCode);
+                var index = groups.FindIndex(group => group.Name == rule.Name && group.Type == rule.Type && Rational.Parse(group.Rate) == Rational.Parse(rule.Rate) && group.Code == rule.FiscalCode);
                 if (index < 0)
                 {
                     groups.Add((rule.Name, rule.Type, rule.Rate, rule.FiscalCode, taxBase, taxAmount));
@@ -148,7 +148,7 @@ public static class ReferencePricing
         expected.TaxTotal = Text(taxTotal, minor);
         expected.DiscountTotal = Text(discountTotal, minor);
         expected.Total = Text(subtotal + taxTotal, minor);
-        expected.Breakdown = [.. groups.Select(g => new ExpectedBreakdown { Name = g.Name, Type = g.Type, Rate = g.Rate, FiscalCode = g.Code, TaxableBase = Text(g.Base, minor), TaxAmount = Text(g.Amount, minor) })];
+        expected.Breakdown = [.. groups.Select(group => new ExpectedBreakdown { Name = group.Name, Type = group.Type, Rate = group.Rate, FiscalCode = group.Code, TaxableBase = Text(group.Base, minor), TaxAmount = Text(group.Amount, minor) })];
 
         if (c.CashRoundingIncrement is { } incrementText)
         {
@@ -175,7 +175,7 @@ public static class ReferencePricing
             return shares;
         }
 
-        var eligible = Enumerable.Range(0, afterLine.Length).Where(i => c.Lines[i].Discountable && afterLine[i] > Rational.Zero).ToList();
+        var eligible = Enumerable.Range(0, afterLine.Length).Where(index => c.Lines[index].Discountable && afterLine[index] > Rational.Zero).ToList();
         var weight = eligible.Aggregate(Rational.Zero, (sum, i) => sum + afterLine[i]);
         if (eligible.Count == 0)
         {
@@ -194,7 +194,7 @@ public static class ReferencePricing
         }
 
         var residue = discount - eligible.Aggregate(Rational.Zero, (sum, i) => sum + shares[i]);
-        var ranked = eligible.OrderByDescending(i => afterLine[i], Comparer<Rational>.Create((a, b) => a.CompareTo(b))).ThenBy(i => i).ToList();
+        var ranked = eligible.OrderByDescending(index => afterLine[index], Comparer<Rational>.Create((left, right) => left.CompareTo(right))).ThenBy(index => index).ToList();
         var unit = Rational.One / Rational.From((decimal)Math.Pow(10, c.MinorUnits));
         // The residue is a whole number of minor units; hand it out one unit at a time to the largest line that can take it.
         var steps = (residue / unit).Round(0, halfEven: false);

@@ -1,19 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Reporting;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Application.Sessions;
-using OpenPos.Modules.Cash.Domain;
-using OpenPos.Modules.Identity.Contracts;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.Modules.Sales.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Json;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Cash.Application.Reports;
 
@@ -33,12 +18,23 @@ public sealed record ClosedSessionRow(
     Guid? ApprovedBy,
     string? ClosingNote);
 
+/// <summary>Filter of the closed-session read: sessions opened in the half-open interval [<c>FromUtc</c>, <c>ToUtc</c>) that match the optional criteria.</summary>
+/// <param name="FromUtc">Start of the interval (inclusive).</param>
+/// <param name="ToUtc">End of the interval (exclusive).</param>
+/// <param name="BranchId">Branch identifier.</param>
+/// <param name="RegisterId">Register identifier.</param>
+/// <param name="UserId">User (cashier) identifier.</param>
+/// <param name="OnlyOutOfTolerance">Restricts the result to sessions out of tolerance.</param>
 public sealed record ClosedSessionFilter(DateTimeOffset FromUtc, DateTimeOffset ToUtc, Guid? BranchId, Guid? RegisterId, Guid? UserId, bool OnlyOutOfTolerance);
 
+/// <summary>Output format of the cash reports.</summary>
 public enum ReportFormat
 {
+    /// <summary>JSON body.</summary>
     Json,
+    /// <summary>CSV file.</summary>
     Csv,
+    /// <summary>PDF file.</summary>
     Pdf,
 }
 
@@ -49,6 +45,26 @@ public sealed record CashReportFilters(DateOnly? From, DateOnly? To, Guid? Branc
 public sealed record ReportOutput<TBody>(TBody? Body, ExportedFile? File)
     where TBody : class;
 
+/// <summary>One closed session of the cash-differences report (CAJ-03).</summary>
+/// <param name="SessionId">Cash session identifier.</param>
+/// <param name="Number">Consecutive number of the session in its register.</param>
+/// <param name="RegisterId">Register identifier.</param>
+/// <param name="RegisterName">Register name.</param>
+/// <param name="BranchId">Branch identifier.</param>
+/// <param name="BranchName">Branch name.</param>
+/// <param name="OpenedBy">User who opened the session.</param>
+/// <param name="OpenedByName">Name of the user who opened the session.</param>
+/// <param name="OpenedAt">When the session was opened.</param>
+/// <param name="ClosedAt">When the session was closed.</param>
+/// <param name="ExpectedCash">Cash the system expected in the drawer.</param>
+/// <param name="CountedCash">Cash the cashier counted.</param>
+/// <param name="CashDifference">Counted cash minus expected cash (negative is a shortage).</param>
+/// <param name="Tolerance">Closing tolerance in force for the session.</param>
+/// <param name="OutOfTolerance">Whether the difference exceeds the tolerance.</param>
+/// <param name="ApprovedBy">Supervisor who approved the difference.</param>
+/// <param name="ApprovedByName">Name of the approving supervisor.</param>
+/// <param name="Note">Closing note.</param>
+/// <param name="SoldByCashier">Sales of the session split by cashier.</param>
 public sealed record CashDifferenceRowDto(
     Guid SessionId,
     long Number,
@@ -78,6 +94,13 @@ public sealed record CashDifferencesSummary(
     [property: MoneyString] decimal Net,
     int OutOfToleranceSessions);
 
+/// <summary>The cash-differences report (CAJ-03): one row per closed session, with the totals of the filtered sessions.</summary>
+/// <param name="Currency">Currency code of the amounts.</param>
+/// <param name="From">First day of the period.</param>
+/// <param name="To">Last day of the period.</param>
+/// <param name="Data">Report rows.</param>
+/// <param name="Summary">Totals of the filtered sessions.</param>
+/// <param name="NextCursor">Cursor of the next page, or null on the last page.</param>
 public sealed record CashDifferencesReportDto(
     string Currency,
     DateOnly From,
@@ -86,6 +109,15 @@ public sealed record CashDifferencesReportDto(
     CashDifferencesSummary Summary,
     string? NextCursor);
 
+/// <summary>Cash differences of one cashier over the report period (CAJ-03).</summary>
+/// <param name="UserId">User (cashier) identifier.</param>
+/// <param name="Name">Name.</param>
+/// <param name="Sessions">Number of sessions.</param>
+/// <param name="SurplusTotal">Sum of the positive differences.</param>
+/// <param name="ShortageTotal">Sum of the negative differences (a negative number).</param>
+/// <param name="Net">Net difference (surpluses plus shortages).</param>
+/// <param name="OutOfToleranceSessions">Sessions whose difference exceeded the tolerance.</param>
+/// <param name="AuthorizedVoids">Sales voids authorized by a supervisor.</param>
 public sealed record CashierDifferenceDto(
     Guid UserId,
     string? Name,
@@ -96,6 +128,12 @@ public sealed record CashierDifferenceDto(
     int OutOfToleranceSessions,
     int AuthorizedVoids);
 
+/// <summary>The cash-differences-by-cashier report (CAJ-03): one row per cashier.</summary>
+/// <param name="Currency">Currency code of the amounts.</param>
+/// <param name="From">First day of the period.</param>
+/// <param name="To">Last day of the period.</param>
+/// <param name="Data">Report rows.</param>
+/// <param name="NextCursor">Cursor of the next page, or null on the last page.</param>
 public sealed record CashDifferencesByCashierReportDto(
     string Currency,
     DateOnly From,
@@ -107,6 +145,8 @@ public sealed record CashDifferencesByCashierReportDto(
 [Audited(PermissionCodes.ReportsExport)]
 public sealed record CashDifferencesReportQuery(CashReportFilters Filters) : IQuery<ReportOutput<CashDifferencesReportDto>>;
 
+/// <summary>GET /reports/cash-differences-by-cashier: the differences grouped by cashier.</summary>
+/// <param name="Filters">Filters of the report.</param>
 [Audited(PermissionCodes.ReportsExport)]
 public sealed record CashDifferencesByCashierQuery(CashReportFilters Filters) : IQuery<ReportOutput<CashDifferencesByCashierReportDto>>;
 
@@ -147,41 +187,41 @@ internal sealed class CashReportHandlers(
 
         var p = prepared.Value;
         var registers = new Dictionary<Guid, string?>();
-        foreach (var id in p.Rows.Select(r => r.RegisterId).Distinct())
+        foreach (var id in p.Rows.Select(row => row.RegisterId).Distinct())
         {
             registers[id] = (await branches.GetRegisterAsync(id, cancellationToken))?.Name;
         }
 
-        var branchNames = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Name);
+        var branchNames = (await branches.ListAsync(cancellationToken)).ToDictionary(item => item.Id, item => item.Name);
         string? UserName(Guid? id) => id is { } value && p.Users.TryGetValue(value, out var user) ? user.FullName : null;
 
-        var rows = p.Rows.Select(r => new CashDifferenceRowDto(
-            r.Id,
-            r.Number,
-            r.RegisterId,
-            registers.GetValueOrDefault(r.RegisterId),
-            r.BranchId,
-            branchNames.GetValueOrDefault(r.BranchId),
-            r.OpenedBy,
-            UserName(r.OpenedBy),
-            Utc(r.OpenedAt),
-            r.ClosedAt is { } closed ? Utc(closed) : null,
-            r.ExpectedCash,
-            r.CountedCash,
-            r.CashDifference,
-            r.ClosingTolerance,
-            CashDifferencePolicy.IsOutOfTolerance(r.CashDifference, r.ClosingTolerance),
-            r.ApprovedBy,
-            UserName(r.ApprovedBy),
-            r.ClosingNote,
-            [.. (p.Sales.TryGetValue(r.Id, out var sales) ? sales.SoldByCashier : []).Select(c => new ZReportCashier(c.CashierId, UserName(c.CashierId), c.SalesCount, c.Amount))])).ToList();
+        var rows = p.Rows.Select(row => new CashDifferenceRowDto(
+            row.Id,
+            row.Number,
+            row.RegisterId,
+            registers.GetValueOrDefault(row.RegisterId),
+            row.BranchId,
+            branchNames.GetValueOrDefault(row.BranchId),
+            row.OpenedBy,
+            UserName(row.OpenedBy),
+            Utc(row.OpenedAt),
+            row.ClosedAt is { } closed ? Utc(closed) : null,
+            row.ExpectedCash,
+            row.CountedCash,
+            row.CashDifference,
+            row.ClosingTolerance,
+            CashDifferencePolicy.IsOutOfTolerance(row.CashDifference, row.ClosingTolerance),
+            row.ApprovedBy,
+            UserName(row.ApprovedBy),
+            row.ClosingNote,
+            [.. (p.Sales.TryGetValue(row.Id, out var sales) ? sales.SoldByCashier : []).Select(item => new ZReportCashier(item.CashierId, UserName(item.CashierId), item.SalesCount, item.Amount))])).ToList();
 
         var summary = new CashDifferencesSummary(
             rows.Count,
-            rows.Where(r => r.CashDifference > 0).Sum(r => r.CashDifference),
-            rows.Where(r => r.CashDifference < 0).Sum(r => r.CashDifference),
-            rows.Sum(r => r.CashDifference),
-            rows.Count(r => r.OutOfTolerance));
+            rows.Where(row => row.CashDifference > 0).Sum(row => row.CashDifference),
+            rows.Where(row => row.CashDifference < 0).Sum(row => row.CashDifference),
+            rows.Sum(row => row.CashDifference),
+            rows.Count(row => row.OutOfTolerance));
         var body = new CashDifferencesReportDto(p.Currency, p.From, p.To, rows, summary, null);
 
         if (p.Format == ReportFormat.Json)
@@ -207,7 +247,7 @@ internal sealed class CashReportHandlers(
                 TabularColumn.Text("Aprobó"),
                 TabularColumn.Text("Observación"),
             ],
-            [.. rows.Select(r => (IReadOnlyList<object?>)[r.Number, r.RegisterName, r.BranchName, r.OpenedByName, r.OpenedAt, r.ClosedAt, r.ExpectedCash, r.CountedCash, r.CashDifference, r.Tolerance, r.OutOfTolerance, r.ApprovedByName, r.Note])],
+            [.. rows.Select(row => (IReadOnlyList<object?>)[row.Number, row.RegisterName, row.BranchName, row.OpenedByName, row.OpenedAt, row.ClosedAt, row.ExpectedCash, row.CountedCash, row.CashDifference, row.Tolerance, row.OutOfTolerance, row.ApprovedByName, row.Note])],
             Header(p, query.Filters, "Diferencias de caja"));
         return await ExportAsync<CashDifferencesReportDto>(report, p, "cash-differences", rows.Count, cancellationToken);
     }
@@ -222,18 +262,18 @@ internal sealed class CashReportHandlers(
 
         var p = prepared.Value;
         var rows = p.Rows
-            .GroupBy(r => r.OpenedBy)
-            .Select(g => new CashierDifferenceDto(
-                g.Key,
-                p.Users.TryGetValue(g.Key, out var user) ? user.FullName : null,
-                g.Count(),
-                g.Where(r => r.CashDifference > 0).Sum(r => r.CashDifference),
-                g.Where(r => r.CashDifference < 0).Sum(r => r.CashDifference),
-                g.Sum(r => r.CashDifference),
-                g.Count(r => CashDifferencePolicy.IsOutOfTolerance(r.CashDifference, r.ClosingTolerance)),
-                g.Sum(r => p.Sales.TryGetValue(r.Id, out var sales) ? sales.VoidsCount : 0)))
-            .OrderBy(c => c.Net)
-            .ThenBy(c => c.Name)
+            .GroupBy(row => row.OpenedBy)
+            .Select(group => new CashierDifferenceDto(
+                group.Key,
+                p.Users.TryGetValue(group.Key, out var user) ? user.FullName : null,
+                group.Count(),
+                group.Where(row => row.CashDifference > 0).Sum(row => row.CashDifference),
+                group.Where(row => row.CashDifference < 0).Sum(row => row.CashDifference),
+                group.Sum(row => row.CashDifference),
+                group.Count(row => CashDifferencePolicy.IsOutOfTolerance(row.CashDifference, row.ClosingTolerance)),
+                group.Sum(row => p.Sales.TryGetValue(row.Id, out var sales) ? sales.VoidsCount : 0)))
+            .OrderBy(item => item.Net)
+            .ThenBy(item => item.Name)
             .ToList();
         var body = new CashDifferencesByCashierReportDto(p.Currency, p.From, p.To, rows, null);
 
@@ -254,7 +294,7 @@ internal sealed class CashReportHandlers(
                 TabularColumn.Integer("Sesiones fuera de tolerancia"),
                 TabularColumn.Integer("Anulaciones autorizadas"),
             ],
-            [.. rows.Select(r => (IReadOnlyList<object?>)[r.Name, r.Sessions, r.SurplusTotal, r.ShortageTotal, r.Net, r.OutOfToleranceSessions, r.AuthorizedVoids])],
+            [.. rows.Select(row => (IReadOnlyList<object?>)[row.Name, row.Sessions, row.SurplusTotal, row.ShortageTotal, row.Net, row.OutOfToleranceSessions, row.AuthorizedVoids])],
             Header(p, query.Filters, "Diferencias de caja por cajero"));
         return await ExportAsync<CashDifferencesByCashierReportDto>(report, p, "cash-differences-by-cashier", rows.Count, cancellationToken);
     }
@@ -366,9 +406,9 @@ internal sealed class CashReportHandlers(
         var toUtc = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(to.AddDays(1).ToDateTime(TimeOnly.MinValue), zone), TimeSpan.Zero);
 
         var rows = await queries.ListClosedSessionsAsync(new ClosedSessionFilter(fromUtc, toUtc, filters.BranchId, filters.RegisterId, userId, filters.OnlyOutOfTolerance), cancellationToken);
-        var sales = await salesSummary.GetManyAsync([.. rows.Select(r => r.Id)], cancellationToken);
-        var userIds = rows.SelectMany(r => new[] { r.OpenedBy, r.ApprovedBy ?? Guid.Empty })
-            .Concat(sales.Values.SelectMany(s => s.SoldByCashier.Select(c => c.CashierId)))
+        var sales = await salesSummary.GetManyAsync([.. rows.Select(row => row.Id)], cancellationToken);
+        var userIds = rows.SelectMany(row => new[] { row.OpenedBy, row.ApprovedBy ?? Guid.Empty })
+            .Concat(sales.Values.SelectMany(value => value.SoldByCashier.Select(item => item.CashierId)))
             .Where(id => id != Guid.Empty)
             .Distinct();
         var names = await users.GetManyAsync(userIds, cancellationToken);

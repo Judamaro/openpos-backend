@@ -1,26 +1,41 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Globalization;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Application.Products;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Catalog.Application.Imports;
 
+/// <summary>What applying an import row does.</summary>
 public enum RowAction
 {
+    /// <summary>The row creates a product.</summary>
     Create,
+
+    /// <summary>The row updates an existing product.</summary>
     Update,
+
+    /// <summary>The row matches the catalog; nothing changes.</summary>
     Unchanged,
+
+    /// <summary>The row has errors and is skipped.</summary>
     Invalid,
 }
 
 /// <summary>A category the import will create, in creation order (parents first).</summary>
+/// <param name="Id">The id the category will get.</param>
+/// <param name="ParentId">The parent category, or null for a root.</param>
+/// <param name="Name">The name.</param>
 public sealed record PlannedCategory(Guid Id, Guid? ParentId, string Name);
 
 /// <summary>Values read from the file; a null means the column was absent or the cell empty ("leave unchanged" on update, default on create).</summary>
+/// <param name="Name">The product name.</param>
+/// <param name="CategoryId">The category, or null.</param>
+/// <param name="Barcodes">The barcodes of the row.</param>
+/// <param name="Price">The selling price.</param>
+/// <param name="Cost">The cost.</param>
+/// <param name="TaxProfileId">The tax profile.</param>
+/// <param name="TrackStock">Whether the stock is tracked.</param>
+/// <param name="SellBy">Whether the item is sold by unit or by weight.</param>
+/// <param name="Uom">The unit of measure.</param>
+/// <param name="LowStockThreshold">The low-stock threshold.</param>
+/// <param name="Status">The lifecycle status.</param>
 public sealed record ImportValues(
     string? Name,
     Guid? CategoryId,
@@ -34,29 +49,48 @@ public sealed record ImportValues(
     decimal? LowStockThreshold,
     ItemStatus? Status);
 
+/// <summary>What the import will do with one row of the file.</summary>
+/// <param name="Row">The row number in the file.</param>
+/// <param name="Action">The action.</param>
+/// <param name="Sku">The SKU of the row.</param>
+/// <param name="Existing">The current catalog state of the SKU, or null for a new one.</param>
+/// <param name="Values">The values read from the file.</param>
 public sealed record PlannedRow(int Row, RowAction Action, string Sku, ExistingVariant? Existing, ImportValues Values);
 
+/// <summary>The outcome of planning an import.</summary>
+/// <param name="Rows">What happens to each row.</param>
+/// <param name="Issues">The errors and warnings found.</param>
+/// <param name="CategoriesToCreate">The categories to create, parents first.</param>
+/// <param name="Counts">The counters of the plan.</param>
 public sealed record ImportPlan(IReadOnlyList<PlannedRow> Rows, IReadOnlyList<CsvIssue> Issues, IReadOnlyList<PlannedCategory> CategoriesToCreate, ImportCounts Counts);
 
 /// <summary>
 /// Validates a parsed CSV against the current catalog and decides, row by row, what applying it would do (CAT-03). Pure planning: it writes
 /// nothing. Validation and application both call it, so applying always acts on the catalog as it is at that moment.
 /// </summary>
+/// <param name="lookups">The reads of the catalog state.</param>
 internal sealed class ProductImportPlanner(IProductImportLookups lookups)
 {
+    /// <summary>The columns of the CSV format, in export order.</summary>
     public static readonly IReadOnlyList<string> Columns =
         ["sku", "name", "category_path", "barcode", "price", "cost", "tax_profile", "track_stock", "sell_by", "uom", "low_stock_threshold", "status"];
 
+    /// <summary>Plans an import.</summary>
+    /// <param name="document">The parsed file.</param>
+    /// <param name="mode">The import mode.</param>
+    /// <param name="options">The import options.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The plan.</returns>
     public async Task<ImportPlan> PlanAsync(CsvDocument document, ImportMode mode, ImportOptions options, CancellationToken cancellationToken)
     {
         var header = document.Header.ToHashSet(StringComparer.Ordinal);
         var issues = new List<CsvIssue>();
-        foreach (var unknown in document.Header.Where(h => !Columns.Contains(h)))
+        foreach (var unknown in document.Header.Where(column => !Columns.Contains(column)))
         {
             issues.Add(new CsvIssue(1, unknown, "UNKNOWN_COLUMN_IGNORED", $"The column '{unknown}' is not part of the format and was ignored", true));
         }
 
-        var skus = document.Rows.Select(r => Cell(r, "sku")).Where(s => s.Length > 0).Select(s => s.ToLowerInvariant()).Distinct().ToList();
+        var skus = document.Rows.Select(csvRow => Cell(csvRow, "sku")).Where(sku => sku.Length > 0).Select(sku => sku.ToLowerInvariant()).Distinct().ToList();
         var existing = new Dictionary<string, ExistingVariant>(StringComparer.OrdinalIgnoreCase);
         foreach (var chunk in skus.Chunk(5000))
         {
@@ -147,8 +181,8 @@ internal sealed class ProductImportPlanner(IProductImportLookups lookups)
             var cost = Decimal(row, header, "cost", 4, Error);
             var low = Decimal(row, header, "low_stock_threshold", 3, Error);
             var trackStock = Bool(row, header, "track_stock", Error);
-            var sellBy = Enum(row, header, "sell_by", Error, s => s switch { "UNIT" => SellBy.Unit, "WEIGHT" => SellBy.Weight, _ => (SellBy?)null });
-            var status = Enum(row, header, "status", Error, s => s switch { "ACTIVE" => ItemStatus.Active, "ARCHIVED" => ItemStatus.Archived, _ => (ItemStatus?)null });
+            var sellBy = Enum(row, header, "sell_by", Error, text => text switch { "UNIT" => SellBy.Unit, "WEIGHT" => SellBy.Weight, _ => (SellBy?)null });
+            var status = Enum(row, header, "status", Error, text => text switch { "ACTIVE" => ItemStatus.Active, "ARCHIVED" => ItemStatus.Archived, _ => (ItemStatus?)null });
             var uom = Present(row, header, "uom");
 
             Guid? taxProfile = null;
@@ -227,7 +261,7 @@ internal sealed class ProductImportPlanner(IProductImportLookups lookups)
 
             var values = new ImportValues(name, categoryId, barcodes, price, cost, taxProfile, trackStock, sellBy, uom, low, status);
 
-            if (!rowIssues.Any(i => !i.IsWarning))
+            if (!rowIssues.Any(issue => !issue.IsWarning))
             {
                 // Domain rules (uom/sell_by combination, zero price, money limits) are checked with the real domain types.
                 foreach (var failure in DomainChecks(values, current, isCreate))
@@ -236,7 +270,7 @@ internal sealed class ProductImportPlanner(IProductImportLookups lookups)
                 }
             }
 
-            var hasError = rowIssues.Any(i => !i.IsWarning);
+            var hasError = rowIssues.Any(issue => !issue.IsWarning);
             RowAction action;
             if (hasError)
             {
@@ -262,7 +296,7 @@ internal sealed class ProductImportPlanner(IProductImportLookups lookups)
                 unchangedCount += action == RowAction.Unchanged ? 1 : 0;
             }
 
-            if (rowIssues.Any(i => i.IsWarning))
+            if (rowIssues.Any(issue => issue.IsWarning))
             {
                 warningRows++;
             }
@@ -275,42 +309,42 @@ internal sealed class ProductImportPlanner(IProductImportLookups lookups)
         return new ImportPlan(rows, issues, created, new ImportCounts(total, total - errorRows, errorRows, warningRows, createCount, updateCount, unchangedCount));
     }
 
-    private static IEnumerable<CsvIssue> DomainChecks(ImportValues v, ExistingVariant? current, bool isCreate)
+    private static IEnumerable<CsvIssue> DomainChecks(ImportValues values, ExistingVariant? current, bool isCreate)
     {
-        var sellBy = v.SellBy ?? current?.SellBy ?? SellBy.Unit;
-        var uom = v.Uom ?? (v.SellBy is null && current is not null ? current.Uom : sellBy == SellBy.Weight ? "kg" : "unit");
-        var product = Product.Create(new ProductDraft(null, null, v.Name ?? current?.Name ?? "-", null, null, null, true, sellBy, uom, current?.AllowZeroPrice ?? false, false, false, null));
+        var sellBy = values.SellBy ?? current?.SellBy ?? SellBy.Unit;
+        var uom = values.Uom ?? (values.SellBy is null && current is not null ? current.Uom : sellBy == SellBy.Weight ? "kg" : "unit");
+        var product = Product.Create(new ProductDraft(null, null, values.Name ?? current?.Name ?? "-", null, null, null, true, sellBy, uom, current?.AllowZeroPrice ?? false, false, false, null));
         if (product.IsFailure)
         {
             yield return new CsvIssue(0, product.Error.Errors?.FirstOrDefault()?.Field ?? "uom", "INVALID_VALUE", product.Error.Errors?.FirstOrDefault()?.Message ?? product.Error.Message, false);
         }
 
-        var price = v.Price ?? current?.Price ?? 0m;
-        var money = ProductVariant.ValidateMoney(price, v.Cost ?? current?.Cost ?? 0m, current?.AllowZeroPrice ?? false);
-        if (money.IsFailure && (v.Price is not null || isCreate))
+        var price = values.Price ?? current?.Price ?? 0m;
+        var money = ProductVariant.ValidateMoney(price, values.Cost ?? current?.Cost ?? 0m, current?.AllowZeroPrice ?? false);
+        if (money.IsFailure && (values.Price is not null || isCreate))
         {
             var code = money.Error.Code == ErrorCodes.ZeroPriceNotAllowed ? "ZERO_PRICE_NOT_ALLOWED" : "INVALID_VALUE";
             yield return new CsvIssue(0, money.Error.Errors?.FirstOrDefault()?.Field ?? "price", code, money.Error.Detail ?? money.Error.Errors?.FirstOrDefault()?.Message ?? money.Error.Message, false);
         }
     }
 
-    private static bool IsUnchanged(ImportValues v, ExistingVariant e, CategoryTree tree)
+    private static bool IsUnchanged(ImportValues values, ExistingVariant existing, CategoryTree tree)
     {
         _ = tree;
-        return (v.Name is null || v.Name == e.Name)
-            && (v.CategoryId is null || v.CategoryId == e.CategoryId)
-            && v.Barcodes.All(b => e.Barcodes.Contains(b.Value))
-            && (v.Price is null || v.Price == e.Price)
-            && (v.Cost is null || v.Cost == e.Cost)
-            && (v.TaxProfileId is null || v.TaxProfileId == e.TaxProfileId)
-            && (v.TrackStock is null || v.TrackStock == e.TrackStock)
-            && (v.SellBy is null || v.SellBy == e.SellBy)
-            && (v.Uom is null || v.Uom == e.Uom)
-            && (v.LowStockThreshold is null || v.LowStockThreshold == e.LowStockThreshold)
-            && (v.Status is null || v.Status == e.Status);
+        return (values.Name is null || values.Name == existing.Name)
+            && (values.CategoryId is null || values.CategoryId == existing.CategoryId)
+            && values.Barcodes.All(barcode => existing.Barcodes.Contains(barcode.Value))
+            && (values.Price is null || values.Price == existing.Price)
+            && (values.Cost is null || values.Cost == existing.Cost)
+            && (values.TaxProfileId is null || values.TaxProfileId == existing.TaxProfileId)
+            && (values.TrackStock is null || values.TrackStock == existing.TrackStock)
+            && (values.SellBy is null || values.SellBy == existing.SellBy)
+            && (values.Uom is null || values.Uom == existing.Uom)
+            && (values.LowStockThreshold is null || values.LowStockThreshold == existing.LowStockThreshold)
+            && (values.Status is null || values.Status == existing.Status);
     }
 
-    private static bool HasError(List<CsvIssue> issues, string column) => issues.Any(i => !i.IsWarning && i.Column == column);
+    private static bool HasError(List<CsvIssue> issues, string column) => issues.Any(issue => !issue.IsWarning && issue.Column == column);
 
     private static string Cell(CsvRow row, string column) => row.Values.TryGetValue(column, out var value) ? value.Trim() : string.Empty;
 

@@ -1,15 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Collections.Concurrent;
-using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.SharedKernel.Events;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Json;
-using OpenPos.Infrastructure.Options;
-using OpenPos.Infrastructure.Persistence;
 
 namespace OpenPos.Infrastructure.Outbox;
 
@@ -18,6 +7,10 @@ namespace OpenPos.Infrastructure.Outbox;
 /// transaction and scope: <c>SELECT ... FOR UPDATE SKIP LOCKED</c> (so replicas never share an event), inbox rows
 /// give per-handler idempotency, and a failure rolls the handler effects back and schedules a retry with backoff.
 /// </summary>
+/// <param name="scopeFactory">Creates the scope (and transaction) of each delivered event.</param>
+/// <param name="registry">Resolves wire names to payload types.</param>
+/// <param name="options">Batch size and retry settings.</param>
+/// <param name="logger">Logger of the processor.</param>
 internal sealed class OutboxProcessor(
     IServiceScopeFactory scopeFactory,
     IntegrationEventTypeRegistry registry,
@@ -26,6 +19,7 @@ internal sealed class OutboxProcessor(
 {
     private static readonly ConcurrentDictionary<Type, object> Invokers = new();
 
+    /// <inheritdoc />
     public async Task<int> ProcessPendingAsync(CancellationToken cancellationToken = default)
     {
         var settings = options.Value;
@@ -82,7 +76,7 @@ internal sealed class OutboxProcessor(
             {
                 var invoker = (EventInvoker)Invokers.GetOrAdd(
                     payloadType,
-                    static t => Activator.CreateInstance(typeof(EventInvoker<>).MakeGenericType(t))!);
+                    static eventType => Activator.CreateInstance(typeof(EventInvoker<>).MakeGenericType(eventType))!);
                 await invoker.InvokeAsync(scope.ServiceProvider, session, row, cancellationToken);
             }
 
@@ -93,10 +87,10 @@ internal sealed class OutboxProcessor(
             await transaction.CommitAsync(cancellationToken);
             return Outcome.Delivered;
         }
-        catch (Exception ex) when (row is not null && ex is not OperationCanceledException)
+        catch (Exception exception) when (row is not null && exception is not OperationCanceledException)
         {
-            logger.LogError(ex, "Outbox event {EventId} ({EventType}) failed on attempt {Attempt}", row.Id, row.Type, row.Attempts + 1);
-            await RecordFailureAsync(row, ex, settings, cancellationToken);
+            logger.LogError(exception, "Outbox event {EventId} ({EventType}) failed on attempt {Attempt}", row.Id, row.Type, row.Attempts + 1);
+            await RecordFailureAsync(row, exception, settings, cancellationToken);
             return Outcome.Failed;
         }
     }
@@ -131,6 +125,15 @@ internal sealed class OutboxProcessor(
         Failed,
     }
 
+    /// <summary>Projection of a <c>platform.outbox</c> row.</summary>
+    /// <param name="Id">Event identifier.</param>
+    /// <param name="Type">Wire name of the event.</param>
+    /// <param name="OccurredAt">UTC moment at which the event was raised.</param>
+    /// <param name="BranchId">Branch the event belongs to, if any.</param>
+    /// <param name="ActorId">User that caused the event, if any.</param>
+    /// <param name="Payload">JSON payload.</param>
+    /// <param name="SchemaVersion">Version of the payload schema.</param>
+    /// <param name="Attempts">Delivery attempts made so far.</param>
     internal sealed record OutboxRow(Guid Id, string Type, DateTime OccurredAt, Guid? BranchId, Guid? ActorId, string Payload, int SchemaVersion, int Attempts);
 
     private abstract class EventInvoker

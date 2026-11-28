@@ -1,43 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Pagination;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Catalog.Contracts;
-using OpenPos.Modules.Inventory.Application.Abstractions;
-using OpenPos.Modules.Inventory.Application.Ledger;
-using OpenPos.Modules.Inventory.Contracts.Events;
-using OpenPos.Modules.Inventory.Domain;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Inventory.Application.Stock;
 
-public sealed record ListStockQuery(Guid? BranchId, bool LowOnly, string? Q, int? Limit, string? Cursor) : IQuery<CursorPage<StockLevelDto>>;
-
-public sealed record ListStockMovementsQuery(Guid? BranchId, Guid VariantId, int? Limit, string? Cursor) : IQuery<CursorPage<StockMovementDto>>;
-
-public sealed record ReorderSuggestionsQuery(Guid? BranchId) : IQuery<IReadOnlyList<ReorderSuggestionDto>>;
-
-public sealed record ListStockAlertsQuery(Guid? BranchId, string? Status, int? Limit, string? Cursor) : IQuery<CursorPage<StockAlertDto>>;
-
-public sealed record DismissStockAlertCommand(Guid Id) : ICommand<StockAlertDto>;
-
-public sealed record ListStockDiscrepanciesQuery(Guid? BranchId, string? Status, int? Limit, string? Cursor) : IQuery<CursorPage<StockDiscrepancyDto>>;
-
-/// <summary>Marks an OPEN discrepancy RESOLVED once somebody reconciled it (usually with an adjustment).</summary>
-[Audited(PermissionCodes.InventoryAdjust)]
-public sealed record ResolveStockDiscrepancyCommand(Guid Id, string? Note) : ICommand<StockDiscrepancyDto>;
-
-/// <summary>PATCH threshold: sets or (null) clears the branch override. 0 disables alerts in the branch for this variant.</summary>
-public sealed record SetStockThresholdCommand(Guid? BranchId, Guid VariantId, decimal? Threshold) : ICommand<StockLevelDto>;
-
-public sealed record GetInventorySettingsQuery : IQuery<InventorySettingsDto>;
-
-public sealed record UpdateInventorySettingsCommand(decimal AdjustmentApprovalThreshold) : ICommand<InventorySettingsDto>;
-
+/// <summary>Handlers of the stock level, alert, discrepancy and settings requests (INV-01..03).</summary>
+/// <param name="queries">Read side.</param>
+/// <param name="store">Persistence port of the ledger.</param>
+/// <param name="alertRepository">Alert repository.</param>
+/// <param name="discrepancyRepository">Discrepancy repository.</param>
+/// <param name="settingsStore">Inventory settings store.</param>
+/// <param name="catalog">Reads variant data from the Catalog module.</param>
+/// <param name="events">Outbox publisher.</param>
+/// <param name="audit">Audit log.</param>
+/// <param name="actor">The current caller.</param>
+/// <param name="clock">Source of the current instant.</param>
 internal sealed class StockHandlers(
     IInventoryQueries queries,
     IStockLedgerStore store,
@@ -60,6 +35,7 @@ internal sealed class StockHandlers(
     ICommandHandler<SetStockThresholdCommand, StockLevelDto>,
     ICommandHandler<UpdateInventorySettingsCommand, InventorySettingsDto>
 {
+    /// <inheritdoc />
     public async Task<Result<CursorPage<StockLevelDto>>> Handle(ListStockQuery query, CancellationToken cancellationToken)
     {
         var branch = BranchResolver.Resolve(query.BranchId, actor);
@@ -68,6 +44,7 @@ internal sealed class StockHandlers(
             : await queries.ListStockAsync(new StockListFilter(branch.Value, query.LowOnly, query.Q, PageLimits.Normalize(query.Limit), query.Cursor), cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<Result<CursorPage<StockMovementDto>>> Handle(ListStockMovementsQuery query, CancellationToken cancellationToken)
     {
         var branch = BranchResolver.Resolve(query.BranchId, actor);
@@ -76,6 +53,7 @@ internal sealed class StockHandlers(
             : await queries.ListMovementsAsync(branch.Value, query.VariantId, PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<ReorderSuggestionDto>>> Handle(ReorderSuggestionsQuery query, CancellationToken cancellationToken)
     {
         var branch = BranchResolver.Resolve(query.BranchId, actor);
@@ -84,21 +62,25 @@ internal sealed class StockHandlers(
             : Result<IReadOnlyList<ReorderSuggestionDto>>.Success(await queries.ReorderSuggestionsAsync(branch.Value, cancellationToken));
     }
 
+    /// <inheritdoc />
     public async Task<Result<CursorPage<StockAlertDto>>> Handle(ListStockAlertsQuery query, CancellationToken cancellationToken) =>
         await queries.ListAlertsAsync(query.BranchId ?? actor.BranchId, NormalizeStatus(query.Status), PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
 
+    /// <inheritdoc />
     public async Task<Result<CursorPage<StockDiscrepancyDto>>> Handle(ListStockDiscrepanciesQuery query, CancellationToken cancellationToken) =>
         await queries.ListDiscrepanciesAsync(query.BranchId ?? actor.BranchId, NormalizeStatus(query.Status), PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
 
+    /// <inheritdoc />
     public async Task<Result<InventorySettingsDto>> Handle(GetInventorySettingsQuery query, CancellationToken cancellationToken) =>
         new InventorySettingsDto((await settingsStore.GetAsync(cancellationToken)).AdjustmentApprovalThreshold);
 
+    /// <inheritdoc />
     public async Task<Result<StockAlertDto>> Handle(DismissStockAlertCommand command, CancellationToken cancellationToken)
     {
         var alert = await alertRepository.GetAsync(command.Id, cancellationToken);
         if (alert is null)
         {
-            return Error.NotFound("Alert not found");
+            return StockAlertErrors.NotFound();
         }
 
         var dismissed = alert.Dismiss(actor.UserId, clock.UtcNow);
@@ -112,12 +94,13 @@ internal sealed class StockHandlers(
         return (await queries.GetAlertAsync(alert.Id, cancellationToken))!;
     }
 
+    /// <inheritdoc />
     public async Task<Result<StockDiscrepancyDto>> Handle(ResolveStockDiscrepancyCommand command, CancellationToken cancellationToken)
     {
         var discrepancy = await discrepancyRepository.GetAsync(command.Id, cancellationToken);
         if (discrepancy is null)
         {
-            return Error.NotFound("Discrepancy not found");
+            return StockDiscrepancyErrors.NotFound();
         }
 
         var resolved = discrepancy.Resolve(actor.UserId, command.Note, clock.UtcNow);
@@ -138,6 +121,7 @@ internal sealed class StockHandlers(
         return (await queries.GetDiscrepancyAsync(discrepancy.Id, cancellationToken))!;
     }
 
+    /// <inheritdoc />
     public async Task<Result<StockLevelDto>> Handle(SetStockThresholdCommand command, CancellationToken cancellationToken)
     {
         var branch = BranchResolver.Resolve(command.BranchId, actor);
@@ -149,12 +133,12 @@ internal sealed class StockHandlers(
         var variant = await catalog.GetVariantAsync(command.VariantId, cancellationToken);
         if (variant is null || variant.IsDeleted)
         {
-            return Error.NotFound("Variant not found");
+            return StockLevelErrors.VariantNotFound();
         }
 
         if (!variant.TrackStock)
         {
-            return Error.From(ErrorCodes.NotTracked, detail: $"{variant.Sku} does not track stock");
+            return StockLevelErrors.NotTracked(variant.Sku);
         }
 
         var levels = await store.LockLevelsAsync(branch.Value, [variant.VariantId], cancellationToken);
@@ -191,6 +175,7 @@ internal sealed class StockHandlers(
         await audit.RecordAsync(
             new AuditEntry("inventory.threshold.updated", "stock_level", $"{branch.Value}/{variant.VariantId}", After: new { threshold = command.Threshold }, BranchId: branch.Value),
             cancellationToken);
+
         if (low is not null)
         {
             await events.PublishAsync(low, branch.Value, cancellationToken);
@@ -204,6 +189,7 @@ internal sealed class StockHandlers(
         return (await queries.GetLevelAsync(branch.Value, variant.VariantId, cancellationToken))!;
     }
 
+    /// <inheritdoc />
     public async Task<Result<InventorySettingsDto>> Handle(UpdateInventorySettingsCommand command, CancellationToken cancellationToken)
     {
         var settings = await settingsStore.GetAsync(cancellationToken);

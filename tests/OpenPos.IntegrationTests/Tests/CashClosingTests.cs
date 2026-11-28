@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using Microsoft.Extensions.DependencyInjection;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.IntegrationTests.Infrastructure;
-using OpenPos.Modules.Cash.Contracts;
-using OpenPos.Modules.Sales.Contracts;
-using OpenPos.SharedKernel.Results;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -18,7 +11,7 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var cashier = await CreateCashierClientAsync();
         var id = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
         await SellAsync(id, 350000m);
-        (await MoveAsync(cashier.Client, id, "OUT", "200000.0000", "VAULT_DROP")).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "OUT", "200000.0000", "VAULT_DROP")).StatusCode);
         return (cashier, id);
     }
 
@@ -31,24 +24,24 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         await StartClosingAsync(cashier.Client, id);
 
         var declared = await OkAsync(await DeclareAsync(cashier.Client, id, "249000.0000", floatLeft: "50000.0000"));
-        Dec(declared["expected_cash"]).ShouldBe(250000m);
-        Dec(declared["cash_difference"]).ShouldBe(-1000m);
-        declared["out_of_tolerance"]!.GetValue<bool>().ShouldBeFalse();
-        Dec(declared["vault_drop"]).ShouldBe(199000m);
+        Assert.Equal(250000m, Dec(declared["expected_cash"]));
+        Assert.Equal(-1000m, Dec(declared["cash_difference"]));
+        Assert.False(declared["out_of_tolerance"]!.GetValue<bool>());
+        Assert.Equal(199000m, Dec(declared["vault_drop"]));
 
         var closed = await OkAsync(await CloseAsync(cashier.Client, id));
 
-        closed["status"]!.GetValue<string>().ShouldBe("CLOSED");
-        Dec(closed["expected_cash"]).ShouldBe(250000m);
-        Dec(closed["counted_cash"]).ShouldBe(249000m);
-        Dec(closed["cash_difference"]).ShouldBe(-1000m);
-        closed["approved_by"].ShouldBeNull();
-        closed["closed_by"]!.GetValue<Guid>().ShouldBe(cashier.User.Id);
+        Assert.Equal("CLOSED", closed["status"]!.GetValue<string>());
+        Assert.Equal(250000m, Dec(closed["expected_cash"]));
+        Assert.Equal(249000m, Dec(closed["counted_cash"]));
+        Assert.Equal(-1000m, Dec(closed["cash_difference"]));
+        Assert.Null(closed["approved_by"]);
+        Assert.Equal(cashier.User.Id, closed["closed_by"]!.GetValue<Guid>());
 
         var report = await GetOkAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/z-report");
-        Dec(report["cash"]!["expected_cash"]).ShouldBe(250000m);
-        Dec(report["cash"]!["cash_difference"]).ShouldBe(-1000m);
-        report["cash"]!["out_of_tolerance"]!.GetValue<bool>().ShouldBeFalse();
+        Assert.Equal(250000m, Dec(report["cash"]!["expected_cash"]));
+        Assert.Equal(-1000m, Dec(report["cash"]!["cash_difference"]));
+        Assert.False(report["cash"]!["out_of_tolerance"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -57,26 +50,26 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var (cashier, id) = await ScenarioAsync();
         await StartClosingAsync(cashier.Client, id);
         var declared = await OkAsync(await DeclareAsync(cashier.Client, id, "235000.0000"));
-        Dec(declared["cash_difference"]).ShouldBe(-15000m);
-        declared["out_of_tolerance"]!.GetValue<bool>().ShouldBeTrue();
+        Assert.Equal(-15000m, Dec(declared["cash_difference"]));
+        Assert.True(declared["out_of_tolerance"]!.GetValue<bool>());
 
-        (await FailureAsync(await CloseAsync(cashier.Client, id))).ShouldBe((HttpStatusCode.Forbidden, "DIFFERENCE_APPROVAL_REQUIRED"));
-        (await FailureAsync(await CloseAsync(cashier.Client, id, note: "Billete roto"))).ShouldBe((HttpStatusCode.Forbidden, "DIFFERENCE_APPROVAL_REQUIRED"));
-        (await GetSessionAsync(await CreateAdminClientAsync(), id))["status"]!.GetValue<string>().ShouldBe("CLOSING");
+        Assert.Equal((HttpStatusCode.Forbidden, "DIFFERENCE_APPROVAL_REQUIRED"), (await FailureAsync(await CloseAsync(cashier.Client, id))));
+        Assert.Equal((HttpStatusCode.Forbidden, "DIFFERENCE_APPROVAL_REQUIRED"), (await FailureAsync(await CloseAsync(cashier.Client, id, note: "Billete roto"))));
+        Assert.Equal("CLOSING", (await GetSessionAsync(await CreateAdminClientAsync(), id))["status"]!.GetValue<string>());
 
         var supervisor = await CreateUserAsync("supervisor");
         var withoutNote = await RequestOverrideAsync(cashier.Client, supervisor.Username, supervisor.Pin!, "cash.difference.approve");
-        (await FailureAsync(await CloseAsync(cashier.Client, id, overrideToken: withoutNote))).ShouldBe((HttpStatusCode.UnprocessableEntity, "REASON_REQUIRED"));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "REASON_REQUIRED"), (await FailureAsync(await CloseAsync(cashier.Client, id, overrideToken: withoutNote))));
 
         var token = await RequestOverrideAsync(cashier.Client, supervisor.Username, supervisor.Pin!, "cash.difference.approve");
         var closed = await OkAsync(await CloseAsync(cashier.Client, id, note: "Billete roto", overrideToken: token));
 
-        closed["status"]!.GetValue<string>().ShouldBe("CLOSED");
-        closed["approved_by"]!.GetValue<Guid>().ShouldBe(supervisor.Id);
-        closed["closing_note"]!.GetValue<string>().ShouldBe("Billete roto");
-        Dec(closed["cash_difference"]).ShouldBe(-15000m);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'cash.session.closed' AND authorized_by = @s", ("s", supervisor.Id))).ShouldBe(1);
-        (await FailureAsync(await CloseAsync(cashier.Client, id, note: "x", overrideToken: token))).Code.ShouldBe("SESSION_NOT_CLOSING");
+        Assert.Equal("CLOSED", closed["status"]!.GetValue<string>());
+        Assert.Equal(supervisor.Id, closed["approved_by"]!.GetValue<Guid>());
+        Assert.Equal("Billete roto", closed["closing_note"]!.GetValue<string>());
+        Assert.Equal(-15000m, Dec(closed["cash_difference"]));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'cash.session.closed' AND authorized_by = @s", ("s", supervisor.Id))));
+        Assert.Equal("SESSION_NOT_CLOSING", (await FailureAsync(await CloseAsync(cashier.Client, id, note: "x", overrideToken: token))).Code);
     }
 
     [Fact]
@@ -88,7 +81,7 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var supervisor = await CreateUserAsync("supervisor");
         var token = await RequestOverrideAsync(cashier.Client, supervisor.Username, supervisor.Pin!, "cash.movement.approve");
 
-        (await FailureAsync(await CloseAsync(cashier.Client, id, note: "x", overrideToken: token))).Code.ShouldBe("OVERRIDE_INVALID");
+        Assert.Equal("OVERRIDE_INVALID", (await FailureAsync(await CloseAsync(cashier.Client, id, note: "x", overrideToken: token))).Code);
     }
 
     [Fact]
@@ -99,12 +92,12 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         await StartClosingAsync(cashier.Client, id);
         await DeclareAsync(cashier.Client, id, "265000.0000");
 
-        (await FailureAsync(await CloseAsync(supervisor, id))).ShouldBe((HttpStatusCode.UnprocessableEntity, "REASON_REQUIRED"));
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "REASON_REQUIRED"), (await FailureAsync(await CloseAsync(supervisor, id))));
         var closed = await OkAsync(await CloseAsync(supervisor, id, note: "Sobrante sin explicación"));
 
-        Dec(closed["cash_difference"]).ShouldBe(15000m);
-        closed["approved_by"]!.GetValue<Guid>().ShouldBe(user.Id);
-        closed["closed_by"]!.GetValue<Guid>().ShouldBe(user.Id);
+        Assert.Equal(15000m, Dec(closed["cash_difference"]));
+        Assert.Equal(user.Id, closed["approved_by"]!.GetValue<Guid>());
+        Assert.Equal(user.Id, closed["closed_by"]!.GetValue<Guid>());
     }
 
     [Fact]
@@ -112,11 +105,11 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var (cashier, id) = await ScenarioAsync();
         var admin = await CreateAdminClientAsync();
-        (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { closing_tolerance = "0.0000" }, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { closing_tolerance = "0.0000" }, null)).StatusCode);
         await StartClosingAsync(cashier.Client, id);
         await DeclareAsync(cashier.Client, id, "249000.0000");
 
-        (await CloseAsync(cashier.Client, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await CloseAsync(cashier.Client, id)).StatusCode);
     }
 
     [Fact]
@@ -124,12 +117,12 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var cashier = await CreateCashierClientAsync();
         var admin = await CreateAdminClientAsync();
-        (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { closing_tolerance = "500.0000" }, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { closing_tolerance = "500.0000" }, null)).StatusCode);
         var id = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
         await StartClosingAsync(cashier.Client, id);
         await DeclareAsync(cashier.Client, id, "99000.0000");
 
-        (await FailureAsync(await CloseAsync(cashier.Client, id))).Code.ShouldBe("DIFFERENCE_APPROVAL_REQUIRED");
+        Assert.Equal("DIFFERENCE_APPROVAL_REQUIRED", (await FailureAsync(await CloseAsync(cashier.Client, id))).Code);
     }
 
     [Fact]
@@ -139,9 +132,9 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         await StartClosingAsync(cashier.Client, id);
         var declared = await OkAsync(await DeclareAsync(cashier.Client, id, "260000.0000"));
 
-        Dec(declared["cash_difference"]).ShouldBe(10000m);
-        declared["out_of_tolerance"]!.GetValue<bool>().ShouldBeTrue();
-        (await FailureAsync(await CloseAsync(cashier.Client, id))).Code.ShouldBe("DIFFERENCE_APPROVAL_REQUIRED");
+        Assert.Equal(10000m, Dec(declared["cash_difference"]));
+        Assert.True(declared["out_of_tolerance"]!.GetValue<bool>());
+        Assert.Equal("DIFFERENCE_APPROVAL_REQUIRED", (await FailureAsync(await CloseAsync(cashier.Client, id))).Code);
     }
 
     // ----- the state machine --------------------------------------------------------------------------------------------------
@@ -152,13 +145,13 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var cashier = await CreateCashierClientAsync();
         var id = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
 
-        (await FailureAsync(await DeclareAsync(cashier.Client, id, "100000.0000"))).ShouldBe((HttpStatusCode.Conflict, "SESSION_NOT_CLOSING"));
-        (await FailureAsync(await CloseAsync(cashier.Client, id))).ShouldBe((HttpStatusCode.Conflict, "SESSION_NOT_CLOSING"));
-        (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/cancel-closing"))).ShouldBe((HttpStatusCode.Conflict, "SESSION_NOT_CLOSING"));
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_NOT_CLOSING"), (await FailureAsync(await DeclareAsync(cashier.Client, id, "100000.0000"))));
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_NOT_CLOSING"), (await FailureAsync(await CloseAsync(cashier.Client, id))));
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_NOT_CLOSING"), (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/cancel-closing"))));
 
-        (await StartClosingAsync(cashier.Client, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await FailureAsync(await StartClosingAsync(cashier.Client, id))).ShouldBe((HttpStatusCode.Conflict, "SESSION_NOT_OPEN"));
-        (await FailureAsync(await CloseAsync(cashier.Client, id))).ShouldBe((HttpStatusCode.Conflict, "NOT_DECLARED"));
+        Assert.Equal(HttpStatusCode.OK, (await StartClosingAsync(cashier.Client, id)).StatusCode);
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_NOT_OPEN"), (await FailureAsync(await StartClosingAsync(cashier.Client, id))));
+        Assert.Equal((HttpStatusCode.Conflict, "NOT_DECLARED"), (await FailureAsync(await CloseAsync(cashier.Client, id))));
     }
 
     [Fact]
@@ -170,11 +163,11 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var first = await OkAsync(await DeclareAsync(cashier.Client, id, "200000.0000"));
         var second = await OkAsync(await DeclareAsync(cashier.Client, id, "250000.0000", floatLeft: "100000.0000"));
 
-        Dec(first["cash_difference"]).ShouldBe(-50000m);
-        Dec(second["cash_difference"]).ShouldBe(0m);
+        Assert.Equal(-50000m, Dec(first["cash_difference"]));
+        Assert.Equal(0m, Dec(second["cash_difference"]));
         var closed = await OkAsync(await CloseAsync(cashier.Client, id));
-        Dec(closed["counted_cash"]).ShouldBe(250000m);
-        Dec(closed["float_left"]).ShouldBe(100000m);
+        Assert.Equal(250000m, Dec(closed["counted_cash"]));
+        Assert.Equal(100000m, Dec(closed["float_left"]));
     }
 
     [Fact]
@@ -183,16 +176,16 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var (cashier, id) = await ScenarioAsync();
         await StartClosingAsync(cashier.Client, id);
         await DeclareAsync(cashier.Client, id, "250000.0000");
-        (await EnsureCanSellAsync(id, cashier.User.Id)).Error.Code.ShouldBe("CASH_SESSION_CLOSED");
+        Assert.Equal("CASH_SESSION_CLOSED", (await EnsureCanSellAsync(id, cashier.User.Id)).Error.Code);
 
         var reopened = await OkAsync(await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/cancel-closing"));
 
-        reopened["status"]!.GetValue<string>().ShouldBe("OPEN");
-        reopened["declared"]!.GetValue<bool>().ShouldBeFalse();
-        reopened["counted_cash"].ShouldBeNull();
-        (await EnsureCanSellAsync(id, cashier.User.Id)).IsSuccess.ShouldBeTrue();
+        Assert.Equal("OPEN", reopened["status"]!.GetValue<string>());
+        Assert.False(reopened["declared"]!.GetValue<bool>());
+        Assert.Null(reopened["counted_cash"]);
+        Assert.True((await EnsureCanSellAsync(id, cashier.User.Id)).IsSuccess);
         await StartClosingAsync(cashier.Client, id);
-        (await FailureAsync(await CloseAsync(cashier.Client, id))).Code.ShouldBe("NOT_DECLARED");
+        Assert.Equal("NOT_DECLARED", (await FailureAsync(await CloseAsync(cashier.Client, id))).Code);
     }
 
     [Fact]
@@ -201,14 +194,14 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var (cashier, id) = await ScenarioAsync();
         await CloseSessionAsync(cashier.Client, id, counted: "250000.0000");
 
-        (await FailureAsync(await StartClosingAsync(cashier.Client, id))).Code.ShouldBe("SESSION_NOT_OPEN");
-        (await FailureAsync(await DeclareAsync(cashier.Client, id, "1.0000"))).Code.ShouldBe("SESSION_NOT_CLOSING");
-        (await FailureAsync(await CloseAsync(cashier.Client, id))).Code.ShouldBe("SESSION_NOT_CLOSING");
-        (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/cancel-closing"))).Code.ShouldBe("SESSION_NOT_CLOSING");
-        (await FailureAsync(await MoveAsync(cashier.Client, id, "IN", "1000.0000", "FLOAT_IN"))).Code.ShouldBe("SESSION_NOT_OPEN");
-        (await EnsureCanSellAsync(id, cashier.User.Id)).Error.Code.ShouldBe("CASH_SESSION_CLOSED");
-        var late = await WithLedgerAsync(l => l.RecordSalePaymentsAsync(id, Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 1000m)]));
-        late.Error.Code.ShouldBe("CASH_SESSION_CLOSED");
+        Assert.Equal("SESSION_NOT_OPEN", (await FailureAsync(await StartClosingAsync(cashier.Client, id))).Code);
+        Assert.Equal("SESSION_NOT_CLOSING", (await FailureAsync(await DeclareAsync(cashier.Client, id, "1.0000"))).Code);
+        Assert.Equal("SESSION_NOT_CLOSING", (await FailureAsync(await CloseAsync(cashier.Client, id))).Code);
+        Assert.Equal("SESSION_NOT_CLOSING", (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/cancel-closing"))).Code);
+        Assert.Equal("SESSION_NOT_OPEN", (await FailureAsync(await MoveAsync(cashier.Client, id, "IN", "1000.0000", "FLOAT_IN"))).Code);
+        Assert.Equal("CASH_SESSION_CLOSED", (await EnsureCanSellAsync(id, cashier.User.Id)).Error.Code);
+        var late = await WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(id, Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 1000m)]));
+        Assert.Equal("CASH_SESSION_CLOSED", late.Error.Code);
     }
 
     [Fact]
@@ -217,8 +210,8 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var (cashier, id) = await ScenarioAsync();
         var readOnly = CreateAuthenticatedClient("cash.session.read_own");
 
-        (await StartClosingAsync(readOnly, id)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await StartClosingAsync(cashier.Client, Guid.CreateVersion7())).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.Forbidden, (await StartClosingAsync(readOnly, id)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await StartClosingAsync(cashier.Client, Guid.CreateVersion7())).StatusCode);
     }
 
     // ----- what blocks a closing ----------------------------------------------------------------------------------------------
@@ -236,12 +229,12 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var response = await CloseAsync(cashier.Client, id);
 
         var problem = await ReadAsync(response);
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        problem["code"]!.GetValue<string>().ShouldBe("OPEN_SALES_PENDING");
-        problem["sale_ids"]!.AsArray().Select(n => n!.GetValue<Guid>()).ShouldBe([draft1, draft2], ignoreOrder: true);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("OPEN_SALES_PENDING", problem["code"]!.GetValue<string>());
+        Assert.Equivalent(new[] { draft1, draft2 }, problem["sale_ids"]!.AsArray().Select(node => node!.GetValue<Guid>()));
 
         SalesStub.Blocking.Clear();
-        (await CloseAsync(cashier.Client, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await CloseAsync(cashier.Client, id)).StatusCode);
     }
 
     [Fact]
@@ -254,10 +247,10 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var response = await CloseAsync(cashier.Client, id);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var problem = await ReadAsync(response);
-        problem["code"]!.GetValue<string>().ShouldBe("PENDING_PAYMENTS");
-        problem["pending_payments"]!.GetValue<int>().ShouldBe(2);
+        Assert.Equal("PENDING_PAYMENTS", problem["code"]!.GetValue<string>());
+        Assert.Equal(2, problem["pending_payments"]!.GetValue<int>());
     }
 
     // ----- the race between selling and start-closing ------------------------------------------------------------------------
@@ -267,11 +260,11 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var (cashier, id) = await ScenarioAsync();
 
-        (await StartClosingAsync(cashier.Client, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await StartClosingAsync(cashier.Client, id)).StatusCode);
 
         var late = await EnsureCanSellAsync(id, cashier.User.Id);
-        late.IsFailure.ShouldBeTrue();
-        late.Error.Code.ShouldBe("CASH_SESSION_CLOSED");
+        Assert.True(late.IsFailure);
+        Assert.Equal("CASH_SESSION_CLOSED", late.Error.Code);
     }
 
     [Fact]
@@ -282,22 +275,22 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         await using var scope = Services.CreateAsyncScope();
         await using var transaction = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().BeginAsync();
-        (await scope.ServiceProvider.GetRequiredService<ICashSessionGateway>().EnsureCanSellAsync(id, cashier.User.Id, false)).IsSuccess.ShouldBeTrue();
+        Assert.True((await scope.ServiceProvider.GetRequiredService<ICashSessionGateway>().EnsureCanSellAsync(id, cashier.User.Id, false)).IsSuccess);
         var recorded = await scope.ServiceProvider.GetRequiredService<ICashLedger>().RecordSalePaymentsAsync(id, Guid.CreateVersion7(), [new SalePaymentEntry(PaymentMethodIds.Cash, PaymentMethodKind.Cash, 40000m)]);
-        recorded.IsSuccess.ShouldBeTrue();
+        Assert.True(recorded.IsSuccess);
 
         var closing = StartClosingAsync(cashier.Client, id);
         await Task.Delay(800);
-        closing.IsCompleted.ShouldBeFalse("start-closing must wait for the sale in flight");
+        Assert.False(closing.IsCompleted, "start-closing must wait for the sale in flight");
 
         await transaction.CommitAsync();
-        (await closing).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await closing).StatusCode);
 
-        (await EnsureCanSellAsync(id, cashier.User.Id)).Error.Code.ShouldBe("CASH_SESSION_CLOSED");
+        Assert.Equal("CASH_SESSION_CLOSED", (await EnsureCanSellAsync(id, cashier.User.Id)).Error.Code);
         var declared = await OkAsync(await DeclareAsync(cashier.Client, id, "290000.0000"));
-        Dec(declared["expected_cash"]).ShouldBe(290000m);
-        Dec(declared["cash_difference"]).ShouldBe(0m);
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(290000m);
+        Assert.Equal(290000m, Dec(declared["expected_cash"]));
+        Assert.Equal(0m, Dec(declared["cash_difference"]));
+        Assert.Equal(290000m, (await ExpectedViaApiAsync(admin, id)));
     }
 
     [Fact]
@@ -313,13 +306,13 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
             return await StartClosingAsync(cashier.Client, id);
         });
         var results = await Task.WhenAll(sales);
-        (await closing).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await closing).StatusCode);
 
-        var accepted = results.Count(r => r.IsSuccess);
-        results.Where(r => r.IsFailure).ShouldAllBe(r => r.Error.Code == "CASH_SESSION_CLOSED");
-        (await LedgerCountAsync(id, "SALE_PAYMENT")).ShouldBe(accepted);
+        var accepted = results.Count(outcome => outcome.IsSuccess);
+        Assert.True((results.Where(outcome => outcome.IsFailure)).All(outcome => outcome.Error.Code == "CASH_SESSION_CLOSED"));
+        Assert.Equal(accepted, (await LedgerCountAsync(id, "SALE_PAYMENT")));
         var declared = await OkAsync(await DeclareAsync(cashier.Client, id, (accepted * 1000m).ToString("F4", System.Globalization.CultureInfo.InvariantCulture), floatLeft: "0.0000"));
-        Dec(declared["cash_difference"]).ShouldBe(0m);
+        Assert.Equal(0m, Dec(declared["cash_difference"]));
     }
 
     private Task<Result> SellInTransactionAsync(Guid sessionId, Guid cashierId, decimal amount) =>
@@ -352,15 +345,15 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var closed = await CloseSessionAsync(cashier.Client, id, counted: "249000.0000", floatLeft: "50000.0000");
 
         var movements = (await GetOkAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/movements"))["data"]!.AsArray();
-        movements.Count.ShouldBe(2);
+        Assert.Equal(2, movements.Count);
         var drop = movements[1]!;
-        drop["type"]!.GetValue<string>().ShouldBe("OUT");
-        drop["reason_code"]!.GetValue<string>().ShouldBe("VAULT_DROP");
-        Dec(drop["amount"]).ShouldBe(199000m);
-        drop["is_automatic"]!.GetValue<bool>().ShouldBeTrue();
-        (await LedgerCountAsync(id, "VAULT_DROP")).ShouldBe(1);
-        Dec(closed["summary"]!["vault_drops"]).ShouldBe(199000m);
-        Dec(closed["float_left"]).ShouldBe(50000m);
+        Assert.Equal("OUT", drop["type"]!.GetValue<string>());
+        Assert.Equal("VAULT_DROP", drop["reason_code"]!.GetValue<string>());
+        Assert.Equal(199000m, Dec(drop["amount"]));
+        Assert.True(drop["is_automatic"]!.GetValue<bool>());
+        Assert.Equal(1, (await LedgerCountAsync(id, "VAULT_DROP")));
+        Assert.Equal(199000m, Dec(closed["summary"]!["vault_drops"]));
+        Assert.Equal(50000m, Dec(closed["float_left"]));
     }
 
     [Fact]
@@ -370,8 +363,8 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         await CloseSessionAsync(cashier.Client, id, counted: "250000.0000", floatLeft: "250000.0000");
 
-        (await LedgerCountAsync(id, "VAULT_DROP")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements WHERE is_automatic")).ShouldBe(0);
+        Assert.Equal(0, (await LedgerCountAsync(id, "VAULT_DROP")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements WHERE is_automatic")));
     }
 
     [Fact]
@@ -388,15 +381,15 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
             "250000.0000",
             methodCounts: new[] { new { method_id = PaymentMethodIds.Card, amount = "19000.0000" }, new { method_id = PaymentMethodIds.Transfer, amount = "0.0000" } }));
 
-        var card = declared["methods"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "card")!;
-        Dec(card["expected_amount"]).ShouldBe(20000m);
-        Dec(card["counted_amount"]).ShouldBe(19000m);
-        Dec(card["difference"]).ShouldBe(-1000m);
+        var card = declared["methods"]!.AsArray().Single(node => node!["code"]!.GetValue<string>() == "card")!;
+        Assert.Equal(20000m, Dec(card["expected_amount"]));
+        Assert.Equal(19000m, Dec(card["counted_amount"]));
+        Assert.Equal(-1000m, Dec(card["difference"]));
         await CloseAsync(cashier.Client, id);
 
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_session_method_totals WHERE session_id = @s", ("s", id))).ShouldBe(3);
-        (await ScalarAsync<decimal>("SELECT difference FROM cash.cash_session_method_totals WHERE session_id = @s AND payment_method_id = @m", ("s", id), ("m", PaymentMethodIds.Card))).ShouldBe(-1000m);
-        (await ScalarAsync<decimal>("SELECT difference FROM cash.cash_session_method_totals WHERE session_id = @s AND payment_method_id = @m", ("s", id), ("m", PaymentMethodIds.Cash))).ShouldBe(0m);
+        Assert.Equal(3, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_session_method_totals WHERE session_id = @s", ("s", id))));
+        Assert.Equal(-1000m, (await ScalarAsync<decimal>("SELECT difference FROM cash.cash_session_method_totals WHERE session_id = @s AND payment_method_id = @m", ("s", id), ("m", PaymentMethodIds.Card))));
+        Assert.Equal(0m, (await ScalarAsync<decimal>("SELECT difference FROM cash.cash_session_method_totals WHERE session_id = @s AND payment_method_id = @m", ("s", id), ("m", PaymentMethodIds.Cash))));
     }
 
     [Fact]
@@ -405,10 +398,10 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var (cashier, id) = await ScenarioAsync();
         await StartClosingAsync(cashier.Client, id);
 
-        (await DeclareAsync(cashier.Client, id, "250000.0000", methodCounts: new[] { new { method_id = Guid.CreateVersion7(), amount = "1.0000" } })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await DeclareAsync(cashier.Client, id, "250000.0000", methodCounts: new[] { new { method_id = PaymentMethodIds.Cash, amount = "1.0000" } })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await DeclareAsync(cashier.Client, id, "250000.0000", floatLeft: "999999.0000")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/declare", new { float_left = "1.0000" })).StatusCode.ShouldBeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(HttpStatusCode.BadRequest, (await DeclareAsync(cashier.Client, id, "250000.0000", methodCounts: new[] { new { method_id = Guid.CreateVersion7(), amount = "1.0000" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await DeclareAsync(cashier.Client, id, "250000.0000", methodCounts: new[] { new { method_id = PaymentMethodIds.Cash, amount = "1.0000" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await DeclareAsync(cashier.Client, id, "250000.0000", floatLeft: "999999.0000")).StatusCode);
+        Assert.Contains((await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/declare", new { float_left = "1.0000" })).StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity });
     }
 
     [Fact]
@@ -420,10 +413,10 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var response = await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/declare", new { breakdown = new[] { new { value = "100000", count = 2 }, new { value = "50000", count = 1 } }, float_left = "50000.0000" });
         var declared = await OkAsync(response);
 
-        Dec(declared["counted_cash"]).ShouldBe(250000m);
-        (await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/declare", new { counted_cash = "10.0000", breakdown = new[] { new { value = "100000", count = 2 } } })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(250000m, Dec(declared["counted_cash"]));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/declare", new { counted_cash = "10.0000", breakdown = new[] { new { value = "100000", count = 2 } } })).StatusCode);
         var closed = await OkAsync(await CloseAsync(cashier.Client, id));
-        closed["closing_breakdown"]!["100000"]!.GetValue<int>().ShouldBe(2);
+        Assert.Equal(2, closed["closing_breakdown"]!["100000"]!.GetValue<int>());
     }
 
     [Fact]
@@ -432,15 +425,15 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var (cashier, id) = await ScenarioAsync();
         await CloseSessionAsync(cashier.Client, id, counted: "249000.0000");
 
-        (await OutboxCountAsync("cash_session.closed")).ShouldBe(1);
-        (await OutboxCountAsync("cash_session.difference_detected")).ShouldBe(1);
-        (await AuditCountAsync("cash.session.closed")).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT payload::text FROM platform.outbox WHERE type = 'cash_session.difference_detected'"))!.ShouldContain("-1000");
+        Assert.Equal(1, (await OutboxCountAsync("cash_session.closed")));
+        Assert.Equal(1, (await OutboxCountAsync("cash_session.difference_detected")));
+        Assert.Equal(1, (await AuditCountAsync("cash.session.closed")));
+        Assert.Contains("-1000", (await ScalarAsync<string>("SELECT payload::text FROM platform.outbox WHERE type = 'cash_session.difference_detected'"))!);
 
         var secondId = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId, "250000.0000", note: "Fondo ajustado"));
         await CloseSessionAsync(cashier.Client, secondId, counted: "250000.0000");
-        (await OutboxCountAsync("cash_session.closed")).ShouldBe(2);
-        (await OutboxCountAsync("cash_session.difference_detected")).ShouldBe(1);
+        Assert.Equal(2, (await OutboxCountAsync("cash_session.closed")));
+        Assert.Equal(1, (await OutboxCountAsync("cash_session.difference_detected")));
     }
 
     // ----- Z report -----------------------------------------------------------------------------------------------------------
@@ -465,42 +458,42 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var report = await GetOkAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/z-report");
 
-        report["currency"]!.GetValue<string>().ShouldBe("COP");
-        report["business"]!["legal_name"]!.GetValue<string>().ShouldBe("Tienda de Prueba SAS");
-        report["business"]!["tax_id"]!.GetValue<string>().ShouldBe("800197268-4");
-        report["session"]!["number"]!.GetValue<long>().ShouldBe(1);
-        report["session"]!["opened_by"]!.GetValue<Guid>().ShouldBe(cashier.User.Id);
-        report["session"]!["register_name"]!.GetValue<string>().ShouldBe("Caja 1");
+        Assert.Equal("COP", report["currency"]!.GetValue<string>());
+        Assert.Equal("Tienda de Prueba SAS", report["business"]!["legal_name"]!.GetValue<string>());
+        Assert.Equal("800197268-4", report["business"]!["tax_id"]!.GetValue<string>());
+        Assert.Equal(1, report["session"]!["number"]!.GetValue<long>());
+        Assert.Equal(cashier.User.Id, report["session"]!["opened_by"]!.GetValue<Guid>());
+        Assert.Equal("Caja 1", report["session"]!["register_name"]!.GetValue<string>());
 
         var cash = report["cash"]!;
-        Dec(cash["opening_float"]).ShouldBe(100000m);
-        Dec(cash["cash_sales"]).ShouldBe(350000m);
-        Dec(cash["movements_out"]).ShouldBe(200000m);
-        Dec(cash["expected_cash"]).ShouldBe(250000m);
-        Dec(cash["counted_cash"]).ShouldBe(249000m);
-        Dec(cash["cash_difference"]).ShouldBe(-1000m);
-        Dec(cash["vault_drop"]).ShouldBe(199000m);
-        Dec(cash["float_left"]).ShouldBe(50000m);
+        Assert.Equal(100000m, Dec(cash["opening_float"]));
+        Assert.Equal(350000m, Dec(cash["cash_sales"]));
+        Assert.Equal(200000m, Dec(cash["movements_out"]));
+        Assert.Equal(250000m, Dec(cash["expected_cash"]));
+        Assert.Equal(249000m, Dec(cash["counted_cash"]));
+        Assert.Equal(-1000m, Dec(cash["cash_difference"]));
+        Assert.Equal(199000m, Dec(cash["vault_drop"]));
+        Assert.Equal(50000m, Dec(cash["float_left"]));
 
         var methods = report["methods"]!.AsArray();
-        methods.Count.ShouldBe(2);
-        Dec(methods.Single(m => m!["code"]!.GetValue<string>() == "cash")!["expected_amount"]).ShouldBe(250000m);
-        Dec(methods.Single(m => m!["code"]!.GetValue<string>() == "card")!["counted_amount"]).ShouldBe(15700m);
+        Assert.Equal(2, methods.Count);
+        Assert.Equal(250000m, Dec(methods.Single(node => node!["code"]!.GetValue<string>() == "cash")!["expected_amount"]));
+        Assert.Equal(15700m, Dec(methods.Single(node => node!["code"]!.GetValue<string>() == "card")!["counted_amount"]));
 
         var sales = report["sales"]!;
-        sales["sales_count"]!.GetValue<int>().ShouldBe(12);
-        Dec(sales["gross_total"]).ShouldBe(402800m);
-        Dec(sales["discounts_total"]).ShouldBe(5200m);
-        sales["taxes"]!.AsArray().Count.ShouldBe(2);
-        Dec(sales["taxes"]![0]!["tax_amount"]).ShouldBe(19000m);
-        sales["voids_count"]!.GetValue<int>().ShouldBe(1);
-        sales["first_ticket_number"]!.GetValue<string>().ShouldBe("A-00000001");
-        sales["last_ticket_number"]!.GetValue<string>().ShouldBe("A-00000012");
-        sales["sold_by_cashier"]!.AsArray().Count.ShouldBe(2);
+        Assert.Equal(12, sales["sales_count"]!.GetValue<int>());
+        Assert.Equal(402800m, Dec(sales["gross_total"]));
+        Assert.Equal(5200m, Dec(sales["discounts_total"]));
+        Assert.Equal(2, sales["taxes"]!.AsArray().Count);
+        Assert.Equal(19000m, Dec(sales["taxes"]![0]!["tax_amount"]));
+        Assert.Equal(1, sales["voids_count"]!.GetValue<int>());
+        Assert.Equal("A-00000001", sales["first_ticket_number"]!.GetValue<string>());
+        Assert.Equal("A-00000012", sales["last_ticket_number"]!.GetValue<string>());
+        Assert.Equal(2, sales["sold_by_cashier"]!.AsArray().Count);
 
         var movements = report["movements"]!.AsArray();
-        movements.Count.ShouldBe(2);
-        movements[0]!["reason_code"]!.GetValue<string>().ShouldBe("VAULT_DROP");
+        Assert.Equal(2, movements.Count);
+        Assert.Equal("VAULT_DROP", movements[0]!["reason_code"]!.GetValue<string>());
     }
 
     [Fact]
@@ -512,11 +505,11 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var response = await GetAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/z-report", accept: "application/pdf");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/pdf");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/pdf", response.Content.Headers.ContentType!.MediaType);
         var bytes = await response.Content.ReadAsByteArrayAsync();
-        bytes.Length.ShouldBeGreaterThan(1000);
-        System.Text.Encoding.ASCII.GetString(bytes, 0, 5).ShouldBe("%PDF-");
+        Assert.True(bytes.Length > 1000);
+        Assert.Equal("%PDF-", System.Text.Encoding.ASCII.GetString(bytes, 0, 5));
     }
 
     [Fact]
@@ -525,12 +518,12 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         var (cashier, id) = await ScenarioAsync();
         var other = await CreateCashierClientAsync();
 
-        (await FailureAsync(await GetAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/z-report"))).ShouldBe((HttpStatusCode.Conflict, "INVALID_STATE"));
-        (await GetAsync(cashier.Client, $"/api/v1/cash-sessions/{Guid.CreateVersion7()}/z-report")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal((HttpStatusCode.Conflict, "INVALID_STATE"), (await FailureAsync(await GetAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/z-report"))));
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(cashier.Client, $"/api/v1/cash-sessions/{Guid.CreateVersion7()}/z-report")).StatusCode);
 
         await CloseSessionAsync(cashier.Client, id, counted: "250000.0000");
-        (await GetAsync(other.Client, $"/api/v1/cash-sessions/{id}/z-report")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await GetAsync(await CreateAdminClientAsync(), $"/api/v1/cash-sessions/{id}/z-report")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(other.Client, $"/api/v1/cash-sessions/{id}/z-report")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(await CreateAdminClientAsync(), $"/api/v1/cash-sessions/{id}/z-report")).StatusCode);
     }
 
     [Fact]
@@ -541,7 +534,7 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var closed = await CloseSessionAsync(supervisor, id, counted: "250000.0000");
 
-        closed["status"]!.GetValue<string>().ShouldBe("CLOSED");
-        cashier.User.Id.ShouldNotBe(closed["closed_by"]!.GetValue<Guid>());
+        Assert.Equal("CLOSED", closed["status"]!.GetValue<string>());
+        Assert.NotEqual(closed["closed_by"]!.GetValue<Guid>(), cashier.User.Id);
     }
 }

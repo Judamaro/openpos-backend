@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Infrastructure.Options;
 
 namespace OpenPos.Infrastructure.Background;
 
 /// <summary>Worker loop that drains the outbox, sleeping <see cref="OutboxOptions.PollInterval"/> when idle.</summary>
-public sealed class OutboxDispatcherService(IOutboxProcessor processor, IOptions<OutboxOptions> options, ILogger<OutboxDispatcherService> logger)
+/// <param name="processor">Delivers pending outbox events.</param>
+/// <param name="options">Outbox settings; supplies the idle poll interval.</param>
+/// <param name="logger">Logger of the loop.</param>
+internal sealed class OutboxDispatcherService(IOutboxProcessor processor, IOptions<OutboxOptions> options, ILogger<OutboxDispatcherService> logger)
     : BackgroundService
 {
+    /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Outbox dispatcher started");
@@ -25,9 +24,9 @@ public sealed class OutboxDispatcherService(IOutboxProcessor processor, IOptions
             {
                 break;
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                logger.LogError(ex, "Outbox dispatch loop failed");
+                logger.LogError(exception, "Outbox dispatch loop failed");
             }
 
             if (delivered == 0)

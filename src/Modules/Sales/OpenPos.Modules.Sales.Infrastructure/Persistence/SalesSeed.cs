@@ -2,7 +2,7 @@
 namespace OpenPos.Modules.Sales.Infrastructure.Persistence;
 
 /// <summary>Reference data of the module (idempotent SQL): the discount reasons of POS-03 RN-5.</summary>
-public static class SalesSeed
+internal static class SalesSeed
 {
     /// <summary>The discount reasons sql.</summary>
     public const string DiscountReasonsSql =

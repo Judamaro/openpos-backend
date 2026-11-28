@@ -1,26 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using Microsoft.AspNetCore.Mvc;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Identity.Application.Auth;
-using OpenPos.Modules.Identity.Application.Users;
-using OpenPos.Web.Http;
-using OpenPos.Web.Security;
 
 namespace OpenPos.Modules.Identity.Infrastructure.Endpoints;
 
+/// <summary>Body of <c>POST /auth/login</c>.</summary>
+/// <param name="Username">The username.</param>
+/// <param name="Password">The password.</param>
+/// <param name="BranchId">The branch of a web session, or null for the main branch.</param>
 public sealed record LoginRequest(string Username, string Password, Guid? BranchId);
 
+/// <summary>Body of <c>POST /auth/pin-login</c>.</summary>
+/// <param name="Username">The username, or null when <paramref name="UserId" /> is given.</param>
+/// <param name="UserId">The user identifier, or null when <paramref name="Username" /> is given.</param>
+/// <param name="Pin">The PIN.</param>
 public sealed record PinLoginRequest(string? Username, Guid? UserId, string Pin);
 
+/// <summary>Body of <c>POST /auth/refresh</c>.</summary>
+/// <param name="RefreshToken">The refresh token to exchange.</param>
 public sealed record RefreshRequest(string RefreshToken);
 
+/// <summary>Body of <c>POST /auth/override</c>.</summary>
+/// <param name="SupervisorUsername">The username of the supervisor.</param>
+/// <param name="Pin">The PIN of the supervisor.</param>
+/// <param name="Permission">The sensitive permission to authorize.</param>
+/// <param name="Context">A free-form JSON context, or null.</param>
 public sealed record OverrideRequest(string SupervisorUsername, string Pin, string Permission, JsonElement? Context);
 
+/// <summary>Endpoints of authentication: login, PIN login, refresh, logout, supervisor override and the cashiers of a terminal.</summary>
 internal static class AuthEndpoints
 {
+    /// <summary>Name of the header that carries the device token of a terminal.</summary>
     public const string DeviceTokenHeader = "X-Device-Token";
 
+    /// <summary>Maps the authentication endpoints.</summary>
+    /// <param name="endpoints">The route builder of the API.</param>
     public static void MapAuthEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/auth").WithTags("Auth");

@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Buffers.Text;
-using System.Diagnostics.CodeAnalysis;
-using System.Text;
-using System.Text.Json;
 
 namespace OpenPos.Application.Abstractions.Pagination;
 
@@ -11,12 +7,21 @@ public static class CursorCodec
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Encodes a position as an opaque cursor.</summary>
+    /// <typeparam name="T">Position type.</typeparam>
+    /// <param name="position">Position to encode.</param>
+    /// <returns>The base64url cursor.</returns>
     public static string Encode<T>(T position)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(position, Json);
         return Base64Url.EncodeToString(bytes);
     }
 
+    /// <summary>Decodes a cursor produced by <see cref="Encode{T}"/>.</summary>
+    /// <typeparam name="T">Position type.</typeparam>
+    /// <param name="cursor">Cursor sent by the client.</param>
+    /// <param name="position">The decoded position when successful.</param>
+    /// <returns>True when the cursor is valid.</returns>
     public static bool TryDecode<T>(string? cursor, [NotNullWhen(true)] out T? position)
     {
         position = default;
@@ -31,7 +36,7 @@ public static class CursorCodec
             position = JsonSerializer.Deserialize<T>(Encoding.UTF8.GetString(bytes), Json);
             return position is not null;
         }
-        catch (Exception ex) when (ex is FormatException or JsonException or ArgumentException)
+        catch (Exception exception) when (exception is FormatException or JsonException or ArgumentException)
         {
             return false;
         }

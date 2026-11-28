@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json.Nodes;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -25,27 +21,27 @@ public sealed class SetupTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     [Fact]
     public async Task Setup_gate_answers_423_until_the_wizard_runs_and_then_opens()
     {
-        (await Client.GetAsync("/api/v1/users")).StatusCode.ShouldBe((HttpStatusCode)423);
+        Assert.Equal((HttpStatusCode)423, (await Client.GetAsync("/api/v1/users")).StatusCode);
 
         var status = await ReadAsync(await Client.GetAsync("/api/v1/setup/status"));
-        status["setup_completed"]!.GetValue<bool>().ShouldBeFalse();
-        status["steps_pending"]!.AsArray().Count.ShouldBeGreaterThan(0);
+        Assert.False(status["setup_completed"]!.GetValue<bool>());
+        Assert.True((status["steps_pending"]!.AsArray().Count) > 0);
 
         var setup = await CompleteSetupAsync();
 
-        (await Client.GetAsync("/api/v1/users")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized); // no longer locked
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client.GetAsync("/api/v1/users")).StatusCode); // no longer locked
         var after = await ReadAsync(await Client.GetAsync("/api/v1/setup/status"));
-        after["setup_completed"]!.GetValue<bool>().ShouldBeTrue();
-        after["steps_pending"]!.AsArray().Count.ShouldBe(0);
+        Assert.True(after["setup_completed"]!.GetValue<bool>());
+        Assert.Empty(after["steps_pending"]!.AsArray());
 
         // Everything the wizard promises exists.
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")).ShouldBe(1);
-        (await ScalarAsync<bool>("SELECT setup_completed FROM organization.business_settings")).ShouldBeTrue();
-        (await ScalarAsync<string>("SELECT name FROM organization.registers WHERE id = @id", ("id", setup.RegisterId))).ShouldBe("Caja 1");
-        (await ScalarAsync<long>("SELECT next_ticket_number FROM organization.registers WHERE id = @id", ("id", setup.RegisterId))).ShouldBe(1);
-        (await ScalarAsync<bool>("SELECT is_main FROM organization.branches WHERE id = @id", ("id", setup.BranchId))).ShouldBeTrue();
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.terminals")).ShouldBe(1);
-        (await ScalarAsync<string>("SELECT tax_id FROM organization.business_settings")).ShouldBe("800197268-4");
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")));
+        Assert.True((await ScalarAsync<bool>("SELECT setup_completed FROM organization.business_settings")));
+        Assert.Equal("Caja 1", (await ScalarAsync<string>("SELECT name FROM organization.registers WHERE id = @id", ("id", setup.RegisterId))));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT next_ticket_number FROM organization.registers WHERE id = @id", ("id", setup.RegisterId))));
+        Assert.True((await ScalarAsync<bool>("SELECT is_main FROM organization.branches WHERE id = @id", ("id", setup.BranchId))));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM organization.terminals")));
+        Assert.Equal("800197268-4", (await ScalarAsync<string>("SELECT tax_id FROM organization.business_settings")));
     }
 
     [Fact]
@@ -55,9 +51,9 @@ public sealed class SetupTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 
         var second = await Client.PostAsJsonAsync("/api/v1/setup", new { business = ValidBusiness(), admin = Admin() }, Json);
 
-        second.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await ReadAsync(second))["code"]!.GetValue<string>().ShouldBe("SETUP_ALREADY_COMPLETED");
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.users")).ShouldBe(1);
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("SETUP_ALREADY_COMPLETED", (await ReadAsync(second))["code"]!.GetValue<string>());
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM identity.users")));
     }
 
     [Fact]
@@ -66,19 +62,19 @@ public sealed class SetupTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         // The password is in the compromised list, so the Identity contract fails AFTER the business, branch, register and terminal were written.
         var response = await Client.PostAsJsonAsync("/api/v1/setup", new { business = ValidBusiness(), admin = Admin("password123456") }, Json);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await ReadAsync(response))["code"]!.GetValue<string>().ShouldBe("PASSWORD_COMPROMISED");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("PASSWORD_COMPROMISED", (await ReadAsync(response))["code"]!.GetValue<string>());
 
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.branches")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.registers")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.terminals")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM identity.users")).ShouldBe(0);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.system_state WHERE key = 'setup_completed'")).ShouldBe(0);
-        (await Client.GetAsync("/api/v1/users")).StatusCode.ShouldBe((HttpStatusCode)423);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM organization.branches")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM organization.registers")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM organization.terminals")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM identity.users")));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.system_state WHERE key = 'setup_completed'")));
+        Assert.Equal((HttpStatusCode)423, (await Client.GetAsync("/api/v1/users")).StatusCode);
 
         // The wizard can be retried with a good password.
-        (await Client.PostAsJsonAsync("/api/v1/setup", new { business = ValidBusiness(), admin = Admin() }, Json)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await Client.PostAsJsonAsync("/api/v1/setup", new { business = ValidBusiness(), admin = Admin() }, Json)).StatusCode);
     }
 
     [Theory]
@@ -89,17 +85,17 @@ public sealed class SetupTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     {
         var response = await Client.PostAsJsonAsync("/api/v1/setup", new { business = ValidBusiness(taxId), admin = Admin() }, Json);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await ReadAsync(response))["code"]!.GetValue<string>().ShouldBe("INVALID_TAX_ID");
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("INVALID_TAX_ID", (await ReadAsync(response))["code"]!.GetValue<string>());
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")));
     }
 
     [Fact]
     public async Task NIT_formats_are_normalized_and_other_countries_pass_through()
     {
         var response = await Client.PostAsJsonAsync("/api/v1/setup", new { business = ValidBusiness("800.197.268-4"), admin = Admin() }, Json);
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ScalarAsync<string>("SELECT tax_id FROM organization.business_settings")).ShouldBe("800197268-4");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("800197268-4", (await ScalarAsync<string>("SELECT tax_id FROM organization.business_settings")));
     }
 
     [Fact]
@@ -109,20 +105,20 @@ public sealed class SetupTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 
         var response = await Client.PostAsJsonAsync("/api/v1/setup", new { business, admin = Admin() }, Json);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await ScalarAsync<string>("SELECT tax_id FROM organization.business_settings")).ShouldBe("ANY-TAX-ID");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("ANY-TAX-ID", (await ScalarAsync<string>("SELECT tax_id FROM organization.business_settings")));
     }
 
     [Fact]
     public async Task An_unknown_currency_or_timezone_is_rejected()
     {
         var badCurrency = new { legal_name = "x", tax_id = "1", country_code = "US", base_currency = "ZZZ", timezone = "America/New_York" };
-        (await Client.PostAsJsonAsync("/api/v1/setup", new { business = badCurrency, admin = Admin() }, Json)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/v1/setup", new { business = badCurrency, admin = Admin() }, Json)).StatusCode);
 
         var badZone = new { legal_name = "x", tax_id = "1", country_code = "US", base_currency = "USD", timezone = "Mars/Olympus" };
-        (await Client.PostAsJsonAsync("/api/v1/setup", new { business = badZone, admin = Admin() }, Json)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/v1/setup", new { business = badZone, admin = Admin() }, Json)).StatusCode);
 
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")).ShouldBe(0);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")));
     }
 
     [Fact]
@@ -133,29 +129,29 @@ public sealed class SetupTests(OpenPosFixture fixture) : ApiTestBase(fixture)
             .ToArray();
         var responses = await Task.WhenAll(tasks);
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
-        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(2);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")).ShouldBe(1);
+        Assert.Equal(1, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(2, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM organization.business_settings")));
     }
 
     [Fact]
     public async Task Reference_data_is_seeded_the_full_iso_4217_list_and_the_COP_and_USD_denominations()
     {
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.currencies")).ShouldBeGreaterThan(150);
-        (await ScalarAsync<int>("SELECT minor_units FROM organization.currencies WHERE code = 'COP'")).ShouldBe(0);
-        (await ScalarAsync<int>("SELECT minor_units FROM organization.currencies WHERE code = 'USD'")).ShouldBe(2);
-        (await ScalarAsync<int>("SELECT minor_units FROM organization.currencies WHERE code = 'KWD'")).ShouldBe(3);
+        Assert.True(((await ScalarAsync<long>("SELECT count(*) FROM organization.currencies"))) > 150);
+        Assert.Equal(0, (await ScalarAsync<int>("SELECT minor_units FROM organization.currencies WHERE code = 'COP'")));
+        Assert.Equal(2, (await ScalarAsync<int>("SELECT minor_units FROM organization.currencies WHERE code = 'USD'")));
+        Assert.Equal(3, (await ScalarAsync<int>("SELECT minor_units FROM organization.currencies WHERE code = 'KWD'")));
 
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.currency_denominations WHERE currency_code = 'COP' AND kind = 'BILL'")).ShouldBe(6);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.currency_denominations WHERE currency_code = 'COP' AND kind = 'COIN'")).ShouldBe(5);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.currency_denominations WHERE currency_code = 'USD' AND kind = 'BILL'")).ShouldBe(7);
-        (await ScalarAsync<long>("SELECT count(*) FROM organization.currency_denominations WHERE currency_code = 'USD' AND kind = 'COIN'")).ShouldBe(6);
+        Assert.Equal(6, (await ScalarAsync<long>("SELECT count(*) FROM organization.currency_denominations WHERE currency_code = 'COP' AND kind = 'BILL'")));
+        Assert.Equal(5, (await ScalarAsync<long>("SELECT count(*) FROM organization.currency_denominations WHERE currency_code = 'COP' AND kind = 'COIN'")));
+        Assert.Equal(7, (await ScalarAsync<long>("SELECT count(*) FROM organization.currency_denominations WHERE currency_code = 'USD' AND kind = 'BILL'")));
+        Assert.Equal(6, (await ScalarAsync<long>("SELECT count(*) FROM organization.currency_denominations WHERE currency_code = 'USD' AND kind = 'COIN'")));
 
         var currencies = await ReadAsync(await Client.GetAsync("/api/v1/setup/currencies"));
-        currencies["data"]!.AsArray().Count.ShouldBeGreaterThan(150);
+        Assert.True((currencies["data"]!.AsArray().Count) > 150);
 
         var admin = await CreateAdminClientAsync();
         var denominations = await ReadAsync(await admin.GetAsync("/api/v1/currencies/COP/denominations"));
-        denominations["data"]![0]!["value"]!.GetValue<decimal>().ShouldBe(100000m);
+        Assert.Equal(100000m, denominations["data"]![0]!["value"]!.GetValue<decimal>());
     }
 }

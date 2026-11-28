@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using NSubstitute;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Application.Imports;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Catalog.Tests;
 
@@ -12,15 +7,15 @@ public sealed class ProductImportPlannerTests
     private static readonly ImportOptions Strict = new(',', false, false);
 
     private static CsvDocument Document(string[] header, params string[][] rows) =>
-        new(header, [.. rows.Select((values, i) => new CsvRow(i + 2, header.Zip(values).ToDictionary(p => p.First, p => p.Second)))]);
+        new(header, [.. rows.Select((values, i) => new CsvRow(i + 2, header.Zip(values).ToDictionary(item => item.First, item => item.Second)))]);
 
     private static ProductImportPlanner Planner(params ExistingVariant[] existing)
     {
         var lookups = Substitute.For<IProductImportLookups>();
         lookups.GetBySkusAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns(ci => existing.Where(e => ci.Arg<IReadOnlyCollection<string>>().Contains(e.Sku.ToLowerInvariant())).ToDictionary(e => e.Sku, StringComparer.OrdinalIgnoreCase));
+            .Returns(ci => existing.Where(item => ci.Arg<IReadOnlyCollection<string>>().Contains(item.Sku.ToLowerInvariant())).ToDictionary(item => item.Sku, StringComparer.OrdinalIgnoreCase));
         lookups.GetBarcodeOwnersAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns(ci => existing.SelectMany(e => e.Barcodes.Select(b => new BarcodeOwner(b, e.VariantId, e.Sku))).Where(o => ci.Arg<IReadOnlyCollection<string>>().Contains(o.Code)).ToList());
+            .Returns(ci => existing.SelectMany(item => item.Barcodes.Select(barcode => new BarcodeOwner(barcode, item.VariantId, item.Sku))).Where(item => ci.Arg<IReadOnlyCollection<string>>().Contains(item.Code)).ToList());
         lookups.GetTaxProfileIdsByNameAsync(Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid> { ["iva 19%"] = Guid.Parse("00000000-0000-0000-0000-000000000019") });
         lookups.GetCategoriesAsync(Arg.Any<CancellationToken>()).Returns([]);
         return new ProductImportPlanner(lookups);
@@ -34,9 +29,9 @@ public sealed class ProductImportPlannerTests
     {
         var plan = await Planner().PlanAsync(Document(["sku", "name", "price"], ["N-1", "", ""]), ImportMode.Upsert, Strict, default);
 
-        plan.Rows[0].Action.ShouldBe(RowAction.Invalid);
-        plan.Issues.Select(i => (i.Column, i.Code)).ShouldBe([("name", "MISSING_REQUIRED"), ("price", "MISSING_REQUIRED")], ignoreOrder: true);
-        plan.Counts.ErrorRows.ShouldBe(1);
+        Assert.Equal(RowAction.Invalid, plan.Rows[0].Action);
+        Assert.Equivalent(new[] { ("name", "MISSING_REQUIRED"), ("price", "MISSING_REQUIRED") }, plan.Issues.Select(issue => (issue.Column, issue.Code)));
+        Assert.Equal(1, plan.Counts.ErrorRows);
     }
 
     [Fact]
@@ -49,8 +44,8 @@ public sealed class ProductImportPlannerTests
             Strict,
             default);
 
-        plan.Rows[0].Action.ShouldBe(RowAction.Unchanged);
-        plan.Counts.UnchangedRows.ShouldBe(1);
+        Assert.Equal(RowAction.Unchanged, plan.Rows[0].Action);
+        Assert.Equal(1, plan.Counts.UnchangedRows);
     }
 
     [Fact]
@@ -59,9 +54,9 @@ public sealed class ProductImportPlannerTests
         var existing = Existing("A-1", 100m, "7702004003508");
         var planner = Planner(existing);
 
-        (await planner.PlanAsync(Document(["sku", "price"], ["A-1", "120"]), ImportMode.Upsert, Strict, default)).Rows[0].Action.ShouldBe(RowAction.Update);
-        (await planner.PlanAsync(Document(["sku", "barcode"], ["A-1", "4006381333931"]), ImportMode.Upsert, Strict, default)).Rows[0].Action.ShouldBe(RowAction.Update);
-        (await planner.PlanAsync(Document(["sku", "barcode"], ["A-1", "7702004003508"]), ImportMode.Upsert, Strict, default)).Rows[0].Action.ShouldBe(RowAction.Unchanged);
+        Assert.Equal(RowAction.Update, (await planner.PlanAsync(Document(["sku", "price"], ["A-1", "120"]), ImportMode.Upsert, Strict, default)).Rows[0].Action);
+        Assert.Equal(RowAction.Update, (await planner.PlanAsync(Document(["sku", "barcode"], ["A-1", "4006381333931"]), ImportMode.Upsert, Strict, default)).Rows[0].Action);
+        Assert.Equal(RowAction.Unchanged, (await planner.PlanAsync(Document(["sku", "barcode"], ["A-1", "7702004003508"]), ImportMode.Upsert, Strict, default)).Rows[0].Action);
     }
 
     [Fact]
@@ -70,9 +65,9 @@ public sealed class ProductImportPlannerTests
         var planner = Planner(Existing("A-1"));
         var file = Document(["sku", "name", "price"], ["A-1", "X", "5"], ["B-1", "Y", "5"]);
 
-        (await planner.PlanAsync(file, ImportMode.CreateOnly, Strict, default)).Issues.Select(i => i.Code).ShouldBe(["SKU_EXISTS"]);
-        (await planner.PlanAsync(file, ImportMode.UpdateOnly, Strict, default)).Issues.Select(i => i.Code).ShouldBe(["SKU_NOT_FOUND"]);
-        (await planner.PlanAsync(file, ImportMode.Upsert, Strict, default)).Issues.ShouldBeEmpty();
+        Assert.Equal(new[] { "SKU_EXISTS" }, (await planner.PlanAsync(file, ImportMode.CreateOnly, Strict, default)).Issues.Select(issue => issue.Code));
+        Assert.Equal(new[] { "SKU_NOT_FOUND" }, (await planner.PlanAsync(file, ImportMode.UpdateOnly, Strict, default)).Issues.Select(issue => issue.Code));
+        Assert.Empty((await planner.PlanAsync(file, ImportMode.Upsert, Strict, default)).Issues);
     }
 
     [Fact]
@@ -82,7 +77,7 @@ public sealed class ProductImportPlannerTests
 
         var plan = await planner.PlanAsync(Document(["sku", "name", "price", "barcode"], ["B-1", "Otro", "5", "7702004003508"], ["A-1", "Nombre", "100", "7702004003508"]), ImportMode.Upsert, Strict, default);
 
-        plan.Issues.Select(i => (i.Row, i.Code)).ShouldBe([(2, "BARCODE_TAKEN")]);
+        Assert.Equal(new[] { (2, "BARCODE_TAKEN") }, plan.Issues.Select(issue => (issue.Row, issue.Code)));
     }
 
     [Fact]
@@ -90,8 +85,8 @@ public sealed class ProductImportPlannerTests
     {
         var plan = await Planner().PlanAsync(Document(["sku", "name", "price", "tax_profile"], ["N-1", "X", "5", "IVA 19%"], ["N-2", "Y", "5", "nope"]), ImportMode.Upsert, Strict, default);
 
-        plan.Rows[0].Values.TaxProfileId.ShouldBe(Guid.Parse("00000000-0000-0000-0000-000000000019"));
-        plan.Issues.Select(i => i.Code).ShouldBe(["UNKNOWN_TAX_PROFILE"]);
+        Assert.Equal(Guid.Parse("00000000-0000-0000-0000-000000000019"), plan.Rows[0].Values.TaxProfileId);
+        Assert.Equal(new[] { "UNKNOWN_TAX_PROFILE" }, plan.Issues.Select(issue => issue.Code));
     }
 
     [Fact]
@@ -99,9 +94,9 @@ public sealed class ProductImportPlannerTests
     {
         var plan = await Planner().PlanAsync(Document(["sku", "name", "price", "color"], ["N-1", "X", "5", "rojo"]), ImportMode.Upsert, Strict, default);
 
-        plan.Counts.ErrorRows.ShouldBe(0);
-        plan.Issues.Single().Code.ShouldBe("UNKNOWN_COLUMN_IGNORED");
-        plan.Issues.Single().IsWarning.ShouldBeTrue();
+        Assert.Equal(0, plan.Counts.ErrorRows);
+        Assert.Equal("UNKNOWN_COLUMN_IGNORED", plan.Issues.Single().Code);
+        Assert.True(plan.Issues.Single().IsWarning);
     }
 
     [Fact]
@@ -114,8 +109,8 @@ public sealed class ProductImportPlannerTests
             options,
             default);
 
-        plan.CategoriesToCreate.Select(c => c.Name).ShouldBe(["Bebidas", "Gaseosas", "Jugos"]);
-        plan.CategoriesToCreate[1].ParentId.ShouldBe(plan.CategoriesToCreate[0].Id);
-        plan.Rows[0].Values.CategoryId.ShouldBe(plan.Rows[1].Values.CategoryId);
+        Assert.Equal(new[] { "Bebidas", "Gaseosas", "Jugos" }, plan.CategoriesToCreate.Select(item => item.Name));
+        Assert.Equal(plan.CategoriesToCreate[0].Id, plan.CategoriesToCreate[1].ParentId);
+        Assert.Equal(plan.Rows[1].Values.CategoryId, plan.Rows[0].Values.CategoryId);
     }
 }

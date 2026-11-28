@@ -30,7 +30,7 @@ public static class HandwrittenCases
             Net = net,
             Tax = tax,
             Total = total,
-            Taxes = [.. taxes.Select(t => new ExpectedTax { Name = t.Name, Base = t.Base, Amount = t.Amount })],
+            Taxes = [.. taxes.Select(tax => new ExpectedTax { Name = tax.Name, Base = tax.Base, Amount = tax.Amount })],
         };
 
     private static CaseExpected E(string subtotal, string discount, string tax, string total, string? cashAdjustment = null, ExpectedBreakdown[]? breakdown = null, params ExpectedLine[] lines) =>

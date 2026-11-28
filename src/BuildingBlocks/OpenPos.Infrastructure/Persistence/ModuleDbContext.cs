@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using OpenPos.SharedKernel.Domain;
 
 namespace OpenPos.Infrastructure.Persistence;
 
@@ -13,21 +10,19 @@ namespace OpenPos.Infrastructure.Persistence;
 /// Derived contexts must expose a public constructor <c>(DbContextOptions&lt;TContext&gt; options, ModuleDbContextServices? services = null)</c>
 /// and configure their model in <see cref="ConfigureModule"/>.
 /// </remarks>
-public abstract class ModuleDbContext : DbContext
+/// <param name="options">EF Core options built by <see cref="ModuleDbContextOptions"/>.</param>
+/// <param name="services">Scoped collaborators; <see langword="null"/> at design time and in the migrator.</param>
+public abstract class ModuleDbContext(DbContextOptions options, ModuleDbContextServices? services) : DbContext(options)
 {
-    private readonly ModuleDbContextServices? _services;
-
-    protected ModuleDbContext(DbContextOptions options, ModuleDbContextServices? services)
-        : base(options)
-    {
-        _services = services;
-    }
 
     /// <summary>The PostgreSQL schema that this module owns.</summary>
     protected abstract string Schema { get; }
 
+    /// <summary>Configures the entities of the module. Runs after the default schema is set and before the concurrency conventions.</summary>
+    /// <param name="modelBuilder">The model builder of the context.</param>
     protected abstract void ConfigureModule(ModelBuilder modelBuilder);
 
+    /// <inheritdoc />
     protected sealed override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -43,10 +38,14 @@ public abstract class ModuleDbContext : DbContext
     }
 
     /// <summary>Sets the version the client claims to have seen (<c>If-Match</c>); a stale value fails with a concurrency exception on save.</summary>
+    /// <typeparam name="TEntity">The versioned entity type.</typeparam>
+    /// <param name="entity">The tracked entity.</param>
+    /// <param name="expectedVersion">The version that the client last saw.</param>
     public void SetExpectedVersion<TEntity>(TEntity entity, int expectedVersion)
         where TEntity : class, IVersioned =>
         Entry(entity).Property(nameof(IVersioned.Version)).OriginalValue = expectedVersion;
 
+    /// <inheritdoc />
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ApplyConventions();
@@ -54,6 +53,7 @@ public abstract class ModuleDbContext : DbContext
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
+    /// <inheritdoc />
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         ApplyConventions();
@@ -63,7 +63,7 @@ public abstract class ModuleDbContext : DbContext
 
     private void EnlistInSessionTransaction()
     {
-        if (_services?.Session.Transaction is { } transaction && Database.CurrentTransaction?.GetDbTransaction() != transaction)
+        if (services?.Session.Transaction is { } transaction && Database.CurrentTransaction?.GetDbTransaction() != transaction)
         {
             Database.UseTransaction(transaction);
         }
@@ -71,7 +71,7 @@ public abstract class ModuleDbContext : DbContext
 
     private async Task EnlistInSessionTransactionAsync(CancellationToken cancellationToken)
     {
-        if (_services?.Session.Transaction is { } transaction && Database.CurrentTransaction?.GetDbTransaction() != transaction)
+        if (services?.Session.Transaction is { } transaction && Database.CurrentTransaction?.GetDbTransaction() != transaction)
         {
             await Database.UseTransactionAsync(transaction, cancellationToken);
         }
@@ -79,8 +79,8 @@ public abstract class ModuleDbContext : DbContext
 
     private void ApplyConventions()
     {
-        var now = _services?.Clock.UtcNow ?? DateTimeOffset.UtcNow;
-        var actorId = _services?.Actor.UserId;
+        var now = services?.Clock.UtcNow ?? DateTimeOffset.UtcNow;
+        var actorId = services?.Actor.UserId;
 
         foreach (var entry in ChangeTracker.Entries())
         {

@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.Extensions.Options;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Contracts;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.Modules.Catalog.Infrastructure.Queries;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Services;
 
@@ -36,7 +30,7 @@ internal sealed class CatalogReader(IDbSession session, IOptions<ScaleBarcodeOpt
         }
 
         var rows = await session.QueryAsync<Row>($"SELECT {Columns} {From} WHERE v.id = ANY(@ids)", new { ids = variantIds.ToArray() }, cancellationToken);
-        return rows.Select(r => r.ToModel()).ToDictionary(v => v.VariantId);
+        return rows.Select(row => row.ToModel()).ToDictionary(item => item.VariantId);
     }
 
     public async Task<IReadOnlyDictionary<string, SellableVariant>> FindBySkusAsync(IReadOnlyCollection<string> skus, CancellationToken cancellationToken = default)
@@ -46,9 +40,9 @@ internal sealed class CatalogReader(IDbSession session, IOptions<ScaleBarcodeOpt
             return new Dictionary<string, SellableVariant>();
         }
 
-        var keys = skus.Select(s => s.Trim().ToLowerInvariant()).Where(s => s.Length > 0).Distinct().ToArray();
+        var keys = skus.Select(sku => sku.Trim().ToLowerInvariant()).Where(item => item.Length > 0).Distinct().ToArray();
         var rows = await session.QueryAsync<Row>($"SELECT {Columns} {From} WHERE lower(v.sku) = ANY(@keys) AND v.deleted_at IS NULL AND p.deleted_at IS NULL", new { keys }, cancellationToken);
-        return rows.Select(r => r.ToModel()).ToDictionary(v => v.Sku.ToLowerInvariant());
+        return rows.Select(row => row.ToModel()).ToDictionary(item => item.Sku.ToLowerInvariant());
     }
 
     public async Task<IReadOnlyList<Guid>> SearchVariantIdsAsync(string text, int limit, CancellationToken cancellationToken = default)
@@ -72,7 +66,7 @@ internal sealed class CatalogReader(IDbSession session, IOptions<ScaleBarcodeOpt
         var byBarcode = await ByBarcodeAsync(code, cancellationToken);
         var bySku = (await session.QueryAsync<Row>($"SELECT {Columns} {From} WHERE lower(v.sku) = lower(@code) AND {ActiveOnly}", new { code }, cancellationToken)).ToList();
 
-        if (byBarcode.Count > 0 && bySku.Count > 0 && bySku.Any(s => byBarcode.All(b => b.Id != s.Id)))
+        if (byBarcode.Count > 0 && bySku.Count > 0 && bySku.Any(skuMatch => byBarcode.All(barcodeMatch => barcodeMatch.Id != skuMatch.Id)))
         {
             return CodeLookupOutcome.Ambiguous;
         }

@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Text.Json;
-using OpenPos.Application.Abstractions.Pagination;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Identity.Application;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Identity.Infrastructure.Persistence.Repositories;
 
 /// <summary>Dapper read side of users, roles, permissions and cashiers. Reads join the caller's transaction.</summary>
+/// <param name="session">The database session.</param>
+/// <param name="clock">The clock, used to tell an expired lock from an active one.</param>
 internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIdentityReadModel
 {
     private const string UserSelect =
@@ -20,12 +14,14 @@ internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIde
           FROM identity.users u
         """;
 
+    /// <inheritdoc />
     public async Task<UserDto?> GetUserAsync(Guid id, CancellationToken cancellationToken)
     {
         var row = await session.QuerySingleOrDefaultAsync<UserRow>(UserSelect + " WHERE u.id = @id", new { id }, cancellationToken);
         return row is null ? null : (await Hydrate([row], cancellationToken))[0];
     }
 
+    /// <inheritdoc />
     public async Task<CursorPage<UserDto>> SearchUsersAsync(string? query, UserStatus? status, int limit, string? cursor, CancellationToken cancellationToken)
     {
         var after = CursorCodec.TryDecode<UserCursor>(cursor, out var position) ? position.Username : null;
@@ -50,6 +46,7 @@ internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIde
         return new CursorPage<UserDto>(users, hasMore ? CursorCodec.Encode(new UserCursor(page[^1].Username)) : null);
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CashierDto>> ListCashiersAsync(Guid branchId, CancellationToken cancellationToken) =>
         (await session.QueryAsync<CashierRow>(
             """
@@ -60,17 +57,20 @@ internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIde
              ORDER BY u.full_name, u.username
             """,
             new { branchId },
-            cancellationToken)).Select(r => new CashierDto(r.Id, r.Username, r.FullName, r.AvatarUrl)).ToList();
+            cancellationToken)).Select(row => new CashierDto(row.Id, row.Username, row.FullName, row.AvatarUrl)).ToList();
 
+    /// <inheritdoc />
     public async Task<RoleDto?> GetRoleAsync(Guid id, CancellationToken cancellationToken) =>
         (await LoadRoles(id, cancellationToken)).FirstOrDefault();
 
+    /// <inheritdoc />
     public Task<IReadOnlyList<RoleDto>> ListRolesAsync(CancellationToken cancellationToken) => LoadRoles(null, cancellationToken);
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<PermissionDto>> ListPermissionsAsync(CancellationToken cancellationToken) =>
         (await session.QueryAsync<PermissionRow>(
             "SELECT code, module, description, is_sensitive FROM identity.permissions ORDER BY module, code",
-            cancellationToken: cancellationToken)).Select(p => new PermissionDto(p.Code, p.Module, p.Description, p.IsSensitive)).ToList();
+            cancellationToken: cancellationToken)).Select(row => new PermissionDto(row.Code, row.Module, row.Description, row.IsSensitive)).ToList();
 
     private async Task<IReadOnlyList<RoleDto>> LoadRoles(Guid? id, CancellationToken cancellationToken)
     {
@@ -86,19 +86,19 @@ internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIde
             cancellationToken)).ToList();
         var permissions = (await session.QueryAsync<RolePermissionRow>(
             "SELECT role_id, permission_code FROM identity.role_permissions WHERE role_id = ANY(@ids) ORDER BY permission_code",
-            new { ids = roles.Select(r => r.Id).ToArray() },
-            cancellationToken)).ToLookup(p => p.RoleId, p => p.PermissionCode);
+            new { ids = roles.Select(role => role.Id).ToArray() },
+            cancellationToken)).ToLookup(row => row.RoleId, row => row.PermissionCode);
 
         return roles
-            .Select(r => new RoleDto(
-                r.Id,
-                r.Code,
-                r.Name,
-                r.IsSystem,
-                JsonSerializer.Deserialize<RoleLimitValues>(r.Limits) ?? RoleLimitValues.Unlimited,
-                permissions[r.Id].ToList(),
-                r.UserCount,
-                r.Version))
+            .Select(role => new RoleDto(
+                role.Id,
+                role.Code,
+                role.Name,
+                role.IsSystem,
+                JsonSerializer.Deserialize<RoleLimitValues>(role.Limits) ?? RoleLimitValues.Unlimited,
+                permissions[role.Id].ToList(),
+                role.UserCount,
+                role.Version))
             .ToList();
     }
 
@@ -111,33 +111,33 @@ internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIde
              WHERE ur.user_id = ANY(@ids)
              ORDER BY r.code, ur.branch_id NULLS FIRST
             """,
-            new { ids = rows.Select(r => r.Id).ToArray() },
-            cancellationToken)).ToLookup(a => a.UserId);
+            new { ids = rows.Select(row => row.Id).ToArray() },
+            cancellationToken)).ToLookup(assignment => assignment.UserId);
 
         var now = clock.UtcNow;
-        return rows.Select(r =>
+        return rows.Select(row =>
         {
-            var lockedUntil = r.LockedUntil is { } l ? new DateTimeOffset(DateTime.SpecifyKind(l, DateTimeKind.Utc)) : (DateTimeOffset?)null;
-            var status = r.Status switch
+            var lockedUntil = row.LockedUntil is { } locked ? new DateTimeOffset(DateTime.SpecifyKind(locked, DateTimeKind.Utc)) : (DateTimeOffset?)null;
+            var status = row.Status switch
             {
                 "DISABLED" => UserStatus.Disabled,
                 "LOCKED" when lockedUntil is { } until && until > now => UserStatus.Locked,
                 _ => UserStatus.Active,
             };
             return new UserDto(
-                r.Id,
-                r.Username,
-                r.FullName,
-                r.Email,
-                r.AvatarUrl,
+                row.Id,
+                row.Username,
+                row.FullName,
+                row.Email,
+                row.AvatarUrl,
                 status,
-                r.IsServiceAccount,
-                r.MustChangePassword,
-                r.HasPin,
-                r.LastLoginAt is { } login ? new DateTimeOffset(DateTime.SpecifyKind(login, DateTimeKind.Utc)) : null,
+                row.IsServiceAccount,
+                row.MustChangePassword,
+                row.HasPin,
+                row.LastLoginAt is { } login ? new DateTimeOffset(DateTime.SpecifyKind(login, DateTimeKind.Utc)) : null,
                 status == UserStatus.Locked ? lockedUntil : null,
-                assignments[r.Id].Select(a => new RoleAssignmentDto(a.RoleId, a.RoleCode, a.BranchId)).ToList(),
-                r.Version);
+                assignments[row.Id].Select(assignment => new RoleAssignmentDto(assignment.RoleId, assignment.RoleCode, assignment.BranchId)).ToList(),
+                row.Version);
         }).ToList();
     }
 

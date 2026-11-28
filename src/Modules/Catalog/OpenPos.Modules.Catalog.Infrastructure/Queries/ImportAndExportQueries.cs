@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Runtime.CompilerServices;
-using Dapper;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Domain;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Queries;
 
@@ -19,19 +13,19 @@ internal sealed class ProductImportLookups(IDbSession session) : IProductImportL
               FROM catalog.product_variants v JOIN catalog.products p ON p.id = v.product_id
              WHERE lower(v.sku) = ANY(@skus) AND v.deleted_at IS NULL AND p.deleted_at IS NULL
             """,
-            new { skus = skus.Select(s => s.ToLowerInvariant()).ToArray() },
+            new { skus = skus.Select(sku => sku.ToLowerInvariant()).ToArray() },
             cancellationToken)).ToList();
 
         var barcodes = (await session.QueryAsync<(Guid VariantId, string Code)>(
             "SELECT variant_id AS VariantId, code AS Code FROM catalog.variant_barcodes WHERE variant_id = ANY(@ids)",
-            new { ids = rows.Select(r => r.VariantId).ToArray() },
-            cancellationToken)).ToLookup(b => b.VariantId, b => b.Code);
+            new { ids = rows.Select(row => row.VariantId).ToArray() },
+            cancellationToken)).ToLookup(item => item.VariantId, item => item.Code);
 
         return rows.ToDictionary(
-            r => r.Sku,
-            r => new ExistingVariant(
-                r.VariantId, r.ProductId, r.Sku, r.Name, r.CategoryId, r.TaxProfileId, r.TrackStock, CatalogSql.ParseSellBy(r.SellBy), r.Uom,
-                r.AllowZeroPrice, r.Price, r.Cost, r.LowStockThreshold, CatalogSql.ParseStatus(r.Status), [.. barcodes[r.VariantId]]),
+            row => row.Sku,
+            row => new ExistingVariant(
+                row.VariantId, row.ProductId, row.Sku, row.Name, row.CategoryId, row.TaxProfileId, row.TrackStock, CatalogSql.ParseSellBy(row.SellBy), row.Uom,
+                row.AllowZeroPrice, row.Price, row.Cost, row.LowStockThreshold, CatalogSql.ParseStatus(row.Status), [.. barcodes[row.VariantId]]),
             StringComparer.OrdinalIgnoreCase);
     }
 
@@ -48,7 +42,7 @@ internal sealed class ProductImportLookups(IDbSession session) : IProductImportL
     public async Task<IReadOnlyDictionary<string, Guid>> GetTaxProfileIdsByNameAsync(CancellationToken cancellationToken)
     {
         var rows = await session.QueryAsync<(string Name, Guid Id)>("SELECT name AS Name, id AS Id FROM catalog.tax_profiles", cancellationToken: cancellationToken);
-        return rows.GroupBy(r => r.Name.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Id);
+        return rows.GroupBy(row => row.Name.ToLowerInvariant()).ToDictionary(group => group.Key, group => group.First().Id);
     }
 
     public async Task<IReadOnlyList<CategoryRef>> GetCategoriesAsync(CancellationToken cancellationToken) =>
@@ -92,7 +86,7 @@ internal sealed class ProductExportReader(IDbSession session) : IProductExportRe
     {
         var categories = (await session.QueryAsync<CategoryRef>("SELECT id AS Id, parent_id AS ParentId, name AS Name FROM catalog.categories", cancellationToken: cancellationToken)).ToList();
         var tree = new CategoryTree(categories);
-        var profiles = (await session.QueryAsync<(Guid Id, string Name)>("SELECT id AS Id, name AS Name FROM catalog.tax_profiles", cancellationToken: cancellationToken)).ToDictionary(p => p.Id, p => p.Name);
+        var profiles = (await session.QueryAsync<(Guid Id, string Name)>("SELECT id AS Id, name AS Name FROM catalog.tax_profiles", cancellationToken: cancellationToken)).ToDictionary(item => item.Id, item => item.Name);
 
         var where = new List<string> { "v.deleted_at IS NULL", "p.deleted_at IS NULL" };
         var parameters = new DynamicParameters();

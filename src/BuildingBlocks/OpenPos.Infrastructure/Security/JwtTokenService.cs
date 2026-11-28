@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Security.Claims;
-using System.Text;
-using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Tokens;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure.Options;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Infrastructure.Security;
 
@@ -14,6 +6,7 @@ namespace OpenPos.Infrastructure.Security;
 /// Issues and validates the HS256 access tokens (spec CFG-03). Claims: sub, branch_id, terminal_id, register_id,
 /// session_id, perm_version. The Identity module builds sessions and refresh tokens on top of this skeleton.
 /// </summary>
+/// <remarks>Construction fails when the signing key is shorter than 32 bytes.</remarks>
 public sealed class JwtTokenService : IJwtTokenService
 {
     private readonly JwtOptions _options;
@@ -21,6 +14,10 @@ public sealed class JwtTokenService : IJwtTokenService
     private readonly JsonWebTokenHandler _handler = new() { MapInboundClaims = false };
     private readonly SymmetricSecurityKey _key;
 
+    /// <summary>Initializes the service and builds the validation parameters.</summary>
+    /// <param name="options">JWT settings (issuer, audience, signing key, lifetime).</param>
+    /// <param name="clock">Source of the issue and expiry times.</param>
+    /// <exception cref="InvalidOperationException">The signing key is shorter than 32 bytes.</exception>
     public JwtTokenService(IOptions<JwtOptions> options, IClock clock)
     {
         _options = options.Value;
@@ -46,9 +43,10 @@ public sealed class JwtTokenService : IJwtTokenService
         };
     }
 
-    /// <summary>Parameters shared with the ASP.NET Core JWT bearer handler.</summary>
+    /// <summary>Gets the parameters shared with the ASP.NET Core JWT bearer handler.</summary>
     public TokenValidationParameters ValidationParameters { get; }
 
+    /// <inheritdoc />
     public IssuedAccessToken Issue(AccessTokenSubject subject)
     {
         ArgumentNullException.ThrowIfNull(subject);
@@ -96,6 +94,7 @@ public sealed class JwtTokenService : IJwtTokenService
         return new IssuedAccessToken(_handler.CreateToken(descriptor), expires, lifetime);
     }
 
+    /// <inheritdoc />
     public async Task<ClaimsPrincipal?> ValidateAsync(string token, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(token))

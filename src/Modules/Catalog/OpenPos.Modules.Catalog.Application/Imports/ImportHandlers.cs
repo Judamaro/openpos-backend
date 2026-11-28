@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Modules.Catalog.Application.Abstractions;
-using OpenPos.Modules.Catalog.Contracts.Events;
-using OpenPos.Modules.Catalog.Domain;
-using OpenPos.Modules.Platform.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Domain;
-using OpenPos.SharedKernel.Events;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
-using OpenPos.SharedKernel.ValueObjects;
 
 namespace OpenPos.Modules.Catalog.Application.Imports;
 
+/// <summary>An import job as the API returns it.</summary>
+/// <param name="Id">The job.</param>
+/// <param name="Type">The job type.</param>
+/// <param name="Mode">The import mode.</param>
+/// <param name="Status">The lifecycle status.</param>
+/// <param name="TotalRows">The rows read.</param>
+/// <param name="ValidRows">The rows without errors.</param>
+/// <param name="ErrorRows">The rows with errors.</param>
+/// <param name="WarningRows">The rows with warnings.</param>
+/// <param name="CreatedRows">The rows that created a product.</param>
+/// <param name="UpdatedRows">The rows that updated a product.</param>
+/// <param name="UnchangedRows">The rows that changed nothing.</param>
+/// <param name="Options">The import options.</param>
+/// <param name="FileAssetId">The asset holding the uploaded file.</param>
+/// <param name="ErrorReportAssetId">The asset holding the error report, or null.</param>
+/// <param name="FailureReason">Why the job failed, or null.</param>
+/// <param name="CreatedBy">The user who uploaded the file, or null.</param>
+/// <param name="CreatedAt">The upload instant.</param>
+/// <param name="StartedAt">The instant the worker started, or null.</param>
+/// <param name="FinishedAt">The instant the job finished, or null.</param>
+/// <param name="Version">The version (ETag).</param>
 public sealed record ImportJobDto(
     Guid Id,
     string Type,
@@ -37,32 +45,60 @@ public sealed record ImportJobDto(
     DateTimeOffset? FinishedAt,
     int Version) : IVersioned
 {
-    public static ImportJobDto From(ImportJob j) => new(
-        j.Id, j.Type, j.Mode, j.Status, j.TotalRows, j.ValidRows, j.ErrorRows, j.WarningRows, j.CreatedRows, j.UpdatedRows, j.UnchangedRows,
-        j.Options, j.FileAssetId, j.ErrorReportAssetId, j.FailureReason, j.CreatedBy, j.CreatedAt, j.StartedAt, j.FinishedAt, j.Version);
+    /// <summary>Maps a job.</summary>
+    /// <param name="job">The job.</param>
+    /// <returns>The DTO.</returns>
+    public static ImportJobDto From(ImportJob job) => new(
+        job.Id, job.Type, job.Mode, job.Status, job.TotalRows, job.ValidRows, job.ErrorRows, job.WarningRows, job.CreatedRows, job.UpdatedRows, job.UnchangedRows,
+        job.Options, job.FileAssetId, job.ErrorReportAssetId, job.FailureReason, job.CreatedBy, job.CreatedAt, job.StartedAt, job.FinishedAt, job.Version);
 }
 
 /// <summary>Upload of the CSV: stores the file and queues the validation (run by the worker). Rejects oversize, non-UTF-8 and header-less files synchronously.</summary>
+/// <param name="Content">The bytes of the file.</param>
+/// <param name="Mode">The import mode.</param>
+/// <param name="Options">The import options.</param>
 public sealed record UploadProductImportCommand(byte[] Content, ImportMode Mode, ImportOptions Options) : ICommand<ImportJobDto>;
 
+/// <summary>Gets an import job.</summary>
+/// <param name="Id">The job.</param>
 public sealed record GetImportJobQuery(Guid Id) : IQuery<ImportJobDto>;
 
+/// <summary>Queues the application of a validated job.</summary>
+/// <param name="Id">The job.</param>
 public sealed record ApplyImportJobCommand(Guid Id) : ICommand<ImportJobDto>;
 
 /// <summary>Background: validates the uploaded file. Writes nothing but the job counters and the error report.</summary>
+/// <param name="JobId">The job.</param>
 public sealed record ValidateImportJobCommand(Guid JobId) : ICommand<ImportJobDto>;
 
 /// <summary>Background: applies a validated job in batches of 1000 inside one transaction.</summary>
+/// <param name="JobId">The job.</param>
 public sealed record ApplyImportJobWorkCommand(Guid JobId) : ICommand<ImportJobDto>;
 
 /// <summary>Limits of a product import (CAT-03 RN-7).</summary>
 public static class ImportLimits
 {
+    /// <summary>The largest file accepted, in bytes.</summary>
     public const int MaxBytes = 20 * 1024 * 1024;
+
+    /// <summary>The most data rows a file may have.</summary>
     public const int MaxRows = 50_000;
+
+    /// <summary>The number of rows applied per batch.</summary>
     public const int BatchSize = 1000;
 }
 
+/// <summary>Handles the product import commands and queries (CAT-03).</summary>
+/// <param name="jobs">The import job repository.</param>
+/// <param name="products">The product repository.</param>
+/// <param name="categories">The category repository.</param>
+/// <param name="codec">The CSV codec.</param>
+/// <param name="lookups">The import lookups.</param>
+/// <param name="assets">The asset store.</param>
+/// <param name="unitOfWork">The unit of work.</param>
+/// <param name="clock">The clock.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
 internal sealed class ImportHandlers(
     IImportJobRepository jobs,
     IProductRepository products,
@@ -80,11 +116,12 @@ internal sealed class ImportHandlers(
     ICommandHandler<ValidateImportJobCommand, ImportJobDto>,
     ICommandHandler<ApplyImportJobWorkCommand, ImportJobDto>
 {
+    /// <inheritdoc />
     public async Task<Result<ImportJobDto>> Handle(UploadProductImportCommand command, CancellationToken cancellationToken)
     {
         if (command.Content.Length > ImportLimits.MaxBytes)
         {
-            return Error.From(ErrorCodes.FileTooLarge, detail: "The file must not exceed 20 MB");
+            return ImportErrors.FileTooLarge();
         }
 
         using var stream = new MemoryStream(command.Content, writable: false);
@@ -96,7 +133,7 @@ internal sealed class ImportHandlers(
 
         if (parsed.Value.Rows.Count > ImportLimits.MaxRows)
         {
-            return Error.From(ErrorCodes.FileTooLarge, detail: $"The file must not exceed {ImportLimits.MaxRows} rows");
+            return ImportErrors.TooManyRows(ImportLimits.MaxRows);
         }
 
         var asset = await assets.SaveAsync(command.Content, "text/csv", cancellationToken);
@@ -107,15 +144,17 @@ internal sealed class ImportHandlers(
         return ImportJobDto.From(job);
     }
 
+    /// <inheritdoc />
     public async Task<Result<ImportJobDto>> Handle(GetImportJobQuery query, CancellationToken cancellationToken) =>
-        await jobs.GetAsync(query.Id, cancellationToken) is { } job ? ImportJobDto.From(job) : Error.NotFound("Import job not found");
+        await jobs.GetAsync(query.Id, cancellationToken) is { } job ? ImportJobDto.From(job) : ImportErrors.JobNotFound();
 
+    /// <inheritdoc />
     public async Task<Result<ImportJobDto>> Handle(ApplyImportJobCommand command, CancellationToken cancellationToken)
     {
         var job = await jobs.GetAsync(command.Id, cancellationToken);
         if (job is null)
         {
-            return Error.NotFound("Import job not found");
+            return ImportErrors.JobNotFound();
         }
 
         var queued = job.RequestApply();
@@ -130,12 +169,13 @@ internal sealed class ImportHandlers(
         return ImportJobDto.From(job);
     }
 
+    /// <inheritdoc />
     public async Task<Result<ImportJobDto>> Handle(ValidateImportJobCommand command, CancellationToken cancellationToken)
     {
         var job = await jobs.GetAsync(command.JobId, cancellationToken);
         if (job is null)
         {
-            return Error.NotFound("Import job not found");
+            return ImportErrors.JobNotFound();
         }
 
         var planned = await PlanAsync(job, cancellationToken);
@@ -152,12 +192,13 @@ internal sealed class ImportHandlers(
         return ImportJobDto.From(job);
     }
 
+    /// <inheritdoc />
     public async Task<Result<ImportJobDto>> Handle(ApplyImportJobWorkCommand command, CancellationToken cancellationToken)
     {
         var job = await jobs.GetAsync(command.JobId, cancellationToken);
         if (job is null)
         {
-            return Error.NotFound("Import job not found");
+            return ImportErrors.JobNotFound();
         }
 
         var planned = await PlanAsync(job, cancellationToken);
@@ -194,7 +235,7 @@ internal sealed class ImportHandlers(
         await using var file = await assets.OpenAsync(job.FileAssetId, cancellationToken);
         if (file is null)
         {
-            return Error.NotFound("The uploaded file is no longer available");
+            return ImportErrors.FileUnavailable();
         }
 
         var document = codec.Parse(file.Content, job.Options.Delimiter);
@@ -225,24 +266,23 @@ internal sealed class ImportHandlers(
             categories.Add(category.Value);
         }
 
-
-        var work = plan.Rows.Where(r => r.Action is RowAction.Create or RowAction.Update).ToList();
+        var work = plan.Rows.Where(row => row.Action is RowAction.Create or RowAction.Update).ToList();
         foreach (var batch in work.Chunk(ImportLimits.BatchSize))
         {
-            var updates = batch.Where(r => r.Action == RowAction.Update).Select(r => r.Existing!.VariantId).ToList();
-            var tracked = (await products.GetByVariantIdsAsync(updates, cancellationToken)).ToDictionary(t => t.Variant.Id);
+            var updates = batch.Where(row => row.Action == RowAction.Update).Select(row => row.Existing!.VariantId).ToList();
+            var tracked = (await products.GetByVariantIdsAsync(updates, cancellationToken)).ToDictionary(pair => pair.Variant.Id);
             var pending = new List<IIntegrationEvent>();
 
             foreach (var row in batch)
             {
-                var v = row.Values;
+                var values = row.Values;
                 if (row.Action == RowAction.Create)
                 {
                     var product = Product.Create(new ProductDraft(
-                        null, v.CategoryId, v.Name!, null, null, v.TaxProfileId, v.TrackStock ?? true, v.SellBy ?? SellBy.Unit, v.Uom, false, false, false, null)).Value;
-                    var variant = ProductVariant.CreateDefault(product.Id, row.Sku, v.Price!.Value, v.Cost ?? 0m, product.AllowZeroPrice, v.LowStockThreshold).Value;
-                    variant.SetBarcodes(v.Barcodes);
-                    if (v.Status == ItemStatus.Archived)
+                        null, values.CategoryId, values.Name!, null, null, values.TaxProfileId, values.TrackStock ?? true, values.SellBy ?? SellBy.Unit, values.Uom, false, false, false, null)).Value;
+                    var variant = ProductVariant.CreateDefault(product.Id, row.Sku, values.Price!.Value, values.Cost ?? 0m, product.AllowZeroPrice, values.LowStockThreshold).Value;
+                    variant.SetBarcodes(values.Barcodes);
+                    if (values.Status == ItemStatus.Archived)
                     {
                         product.Archive();
                         variant.Archive();
@@ -256,22 +296,22 @@ internal sealed class ImportHandlers(
                 var (existingProduct, existingVariant) = tracked[row.Existing!.VariantId];
                 var changed = new List<string>();
                 var patch = new ProductPatch(
-                    v.Name,
-                    CategoryId: v.CategoryId is null ? default : Patchable<Guid?>.Of(v.CategoryId),
-                    TaxProfileId: v.TaxProfileId is null ? default : Patchable<Guid?>.Of(v.TaxProfileId),
-                    TrackStock: v.TrackStock,
-                    SellBy: v.SellBy,
-                    Uom: v.Uom);
+                    values.Name,
+                    CategoryId: values.CategoryId is null ? default : Patchable<Guid?>.Of(values.CategoryId),
+                    TaxProfileId: values.TaxProfileId is null ? default : Patchable<Guid?>.Of(values.TaxProfileId),
+                    TrackStock: values.TrackStock,
+                    SellBy: values.SellBy,
+                    Uom: values.Uom);
                 changed.AddRange(existingProduct.Update(patch).Value);
 
-                if (v.LowStockThreshold is not null)
+                if (values.LowStockThreshold is not null)
                 {
-                    changed.AddRange(existingVariant.Update(new VariantPatch(LowStockThreshold: Patchable<decimal?>.Of(v.LowStockThreshold))).Value);
+                    changed.AddRange(existingVariant.Update(new VariantPatch(LowStockThreshold: Patchable<decimal?>.Of(values.LowStockThreshold))).Value);
                 }
 
-                if (v.Price is not null || v.Cost is not null)
+                if (values.Price is not null || values.Cost is not null)
                 {
-                    var entry = existingVariant.ChangePrice(v.Price ?? existingVariant.Price, v.Cost, existingProduct.AllowZeroPrice, source, job.CreatedBy, clock.UtcNow).Value;
+                    var entry = existingVariant.ChangePrice(values.Price ?? existingVariant.Price, values.Cost, existingProduct.AllowZeroPrice, source, job.CreatedBy, clock.UtcNow).Value;
                     if (entry is not null)
                     {
                         products.AddPriceHistory(entry);
@@ -281,7 +321,7 @@ internal sealed class ImportHandlers(
                 }
 
                 var before = existingVariant.Barcodes.Count;
-                foreach (var barcode in v.Barcodes)
+                foreach (var barcode in values.Barcodes)
                 {
                     existingVariant.AddBarcode(barcode);
                 }
@@ -291,13 +331,13 @@ internal sealed class ImportHandlers(
                     changed.Add("barcodes");
                 }
 
-                if (v.Status == ItemStatus.Archived && existingProduct.Status == ItemStatus.Active)
+                if (values.Status == ItemStatus.Archived && existingProduct.Status == ItemStatus.Active)
                 {
                     existingProduct.Archive();
                     existingVariant.Archive();
                     changed.Add("status");
                 }
-                else if (v.Status == ItemStatus.Active && existingProduct.Status == ItemStatus.Archived)
+                else if (values.Status == ItemStatus.Active && existingProduct.Status == ItemStatus.Archived)
                 {
                     existingProduct.Restore();
                     existingVariant.Restore();
@@ -309,20 +349,20 @@ internal sealed class ImportHandlers(
             }
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            foreach (var evt in pending)
+            foreach (var integrationEvent in pending)
             {
-                await PublishAsync(evt, cancellationToken);
+                await PublishAsync(integrationEvent, cancellationToken);
             }
 
             unitOfWork.ClearTracking();
         }
     }
 
-    private Task PublishAsync(IIntegrationEvent evt, CancellationToken cancellationToken) => evt switch
+    private Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken) => integrationEvent switch
     {
-        ProductCreated e => events.PublishAsync(e, cancellationToken: cancellationToken),
-        ProductUpdated e => events.PublishAsync(e, cancellationToken: cancellationToken),
-        PriceChanged e => events.PublishAsync(e, cancellationToken: cancellationToken),
+        ProductCreated created => events.PublishAsync(created, cancellationToken: cancellationToken),
+        ProductUpdated updated => events.PublishAsync(updated, cancellationToken: cancellationToken),
+        PriceChanged changed => events.PublishAsync(changed, cancellationToken: cancellationToken),
         _ => Task.CompletedTask,
     };
 }

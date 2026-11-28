@@ -1,29 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.ComponentModel.DataAnnotations;
-using System.Security.Cryptography;
-using Microsoft.Extensions.Options;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Platform.Contracts;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Platform.Infrastructure;
-
-public sealed class AssetStoreOptions
-{
-    public const string Section = "Assets";
-
-    /// <summary>Root folder of the filesystem store (the <c>assets</c> volume in the compose file).</summary>
-    [Required]
-    public string Path { get; set; } = "assets";
-}
 
 /// <summary>
 /// Filesystem <see cref="IAssetStore"/>: bytes under <c>{Assets:Path}/{sha[0..2]}/{id}</c>, registry row in <c>platform.assets</c> on the
 /// shared session. The file is written before the row, so a rolled-back transaction can leave an orphan file (never an orphan row).
 /// </summary>
+/// <param name="session">The shared database session that holds the registry row.</param>
+/// <param name="clock">The clock that stamps the creation moment.</param>
+/// <param name="options">The options with the root folder of the store.</param>
 internal sealed class FileSystemAssetStore(IDbSession session, IClock clock, IOptions<AssetStoreOptions> options) : IAssetStore
 {
+    /// <inheritdoc />
+    /// <exception cref="ArgumentException"><paramref name="contentType" /> is null, empty or whitespace.</exception>
     public async Task<StoredAsset> SaveAsync(ReadOnlyMemory<byte> content, string contentType, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
@@ -47,9 +36,10 @@ internal sealed class FileSystemAssetStore(IDbSession session, IClock clock, IOp
         return new StoredAsset(id, contentType, content.Length, sha256, createdAt);
     }
 
+    /// <inheritdoc />
     public async Task<AssetContent?> OpenAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var row = await Find(id, cancellationToken);
+        AssetRow? row = await Find(id, cancellationToken);
         if (row is null)
         {
             return null;
@@ -64,12 +54,14 @@ internal sealed class FileSystemAssetStore(IDbSession session, IClock clock, IOp
         return new AssetContent(ToInfo(row), new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true));
     }
 
+    /// <inheritdoc />
     public async Task<StoredAsset?> GetInfoAsync(Guid id, CancellationToken cancellationToken = default) =>
         await Find(id, cancellationToken) is { } row ? ToInfo(row) : null;
 
+    /// <inheritdoc />
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var row = await Find(id, cancellationToken);
+        AssetRow? row = await Find(id, cancellationToken);
         if (row is null)
         {
             return;

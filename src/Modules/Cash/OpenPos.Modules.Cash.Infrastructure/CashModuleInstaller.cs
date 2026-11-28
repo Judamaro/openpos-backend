@@ -1,29 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using OpenPos.Application.Abstractions.Errors;
-using OpenPos.Infrastructure;
-using OpenPos.Modules.Cash.Application.Abstractions;
-using OpenPos.Modules.Cash.Application.Services;
-using OpenPos.Modules.Cash.Application.Sessions;
-using OpenPos.Modules.Cash.Contracts;
-using OpenPos.Modules.Cash.Infrastructure.Endpoints;
-using OpenPos.Modules.Cash.Infrastructure.Persistence;
-using OpenPos.Modules.Cash.Infrastructure.Persistence.Repositories;
-using OpenPos.Modules.Cash.Infrastructure.Queries;
-using OpenPos.Modules.Cash.Infrastructure.Services;
-using OpenPos.Modules.Sales.Contracts;
-using OpenPos.Web.Modules;
 
 namespace OpenPos.Modules.Cash.Infrastructure;
 
 /// <summary>Installer of the Cash module (schema <c>cash</c>): payment methods, cash sessions, movements, closing and the cash ledger.</summary>
 public sealed class CashModuleInstaller : IModuleInstaller
 {
+    /// <inheritdoc />
     public string Name => "Cash";
 
+    /// <inheritdoc />
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddModuleDbContext<CashDbContext>(CashDbContext.SchemaName);
@@ -55,8 +40,10 @@ public sealed class CashModuleInstaller : IModuleInstaller
         services.AddSingleton<IExceptionMapper, CashUniqueViolationMapper>();
     }
 
+    /// <inheritdoc />
     public void RegisterMigrators(IServiceCollection services) =>
         services.AddModuleMigrator<CashDbContext>("Cash", 130, CashDbContext.SchemaName);
 
+    /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapCashEndpoints();
 }

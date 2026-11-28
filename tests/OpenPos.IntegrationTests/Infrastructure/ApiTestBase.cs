@@ -1,15 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Infrastructure.Security;
-using OpenPos.IntegrationTests.Probe;
-using OpenPos.Modules.Platform.Contracts;
 
 namespace OpenPos.IntegrationTests.Infrastructure;
 
@@ -109,7 +98,7 @@ public abstract class ApiTestBase(OpenPosFixture fixture) : IAsyncLifetime
             },
             admin = new { username, full_name = "Administrador", password = TestPassword, pin = NextPin() },
         }, Json);
-        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(System.Net.HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
 
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         _setup = new SetupInfo(
@@ -148,7 +137,7 @@ public abstract class ApiTestBase(OpenPosFixture fixture) : IAsyncLifetime
         }
 
         var response = await client.SendAsync(request);
-        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(System.Net.HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var token = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["access_token"]!.GetValue<string>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
@@ -170,7 +159,7 @@ public abstract class ApiTestBase(OpenPosFixture fixture) : IAsyncLifetime
             must_change_password = false,
             roles = new[] { new { role_code = roleCode } },
         }, Json);
-        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        Assert.True(System.Net.HttpStatusCode.Created == response.StatusCode, await response.Content.ReadAsStringAsync());
         var id = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["id"]!.GetValue<Guid>();
         return new TestUser(id, username, password, pin, roleCode);
     }
@@ -196,7 +185,7 @@ public abstract class ApiTestBase(OpenPosFixture fixture) : IAsyncLifetime
         var client = NewClient();
         client.DefaultRequestHeaders.Add("X-Device-Token", deviceToken);
         var response = await client.PostAsJsonAsync("/api/v1/auth/pin-login", new { username = user.Username, pin = user.Pin }, Json);
-        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(System.Net.HttpStatusCode.OK == response.StatusCode, await response.Content.ReadAsStringAsync());
         var token = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["access_token"]!.GetValue<string>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return new CashierSession(client, user, terminalId, deviceToken, setup.BranchId, setup.RegisterId);
@@ -206,11 +195,11 @@ public abstract class ApiTestBase(OpenPosFixture fixture) : IAsyncLifetime
     protected async Task<(Guid TerminalId, string DeviceToken)> PairTerminalAsync(HttpClient admin, Guid registerId, string name = "Terminal de prueba")
     {
         var codeResponse = await admin.PostAsync($"/api/v1/registers/{registerId}/pairing-codes", null);
-        codeResponse.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await codeResponse.Content.ReadAsStringAsync());
+        Assert.True(System.Net.HttpStatusCode.OK == codeResponse.StatusCode, await codeResponse.Content.ReadAsStringAsync());
         var code = JsonNode.Parse(await codeResponse.Content.ReadAsStringAsync())!["code"]!.GetValue<string>();
 
         var pair = await Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code, name, platform = "tests" }, Json);
-        pair.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await pair.Content.ReadAsStringAsync());
+        Assert.True(System.Net.HttpStatusCode.OK == pair.StatusCode, await pair.Content.ReadAsStringAsync());
         var body = JsonNode.Parse(await pair.Content.ReadAsStringAsync())!;
         return (body["terminal_id"]!.GetValue<Guid>(), body["device_token"]!.GetValue<string>());
     }

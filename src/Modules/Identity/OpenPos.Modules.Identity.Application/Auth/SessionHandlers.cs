@@ -1,18 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using FluentValidation;
-using OpenPos.Application.Abstractions.Auditing;
-using OpenPos.Application.Abstractions.Events;
-using OpenPos.Application.Abstractions.Messaging;
-using OpenPos.Application.Abstractions.Persistence;
-using OpenPos.Application.Abstractions.Security;
-using OpenPos.Modules.Identity.Application.Abstractions;
-using OpenPos.Modules.Identity.Contracts.Events;
-using OpenPos.Modules.Identity.Application.Services;
-using OpenPos.Modules.Identity.Domain;
-using OpenPos.Modules.Organization.Contracts;
-using OpenPos.SharedKernel;
-using OpenPos.SharedKernel.Results;
-using OpenPos.SharedKernel.Time;
 
 namespace OpenPos.Modules.Identity.Application.Auth;
 
@@ -21,13 +7,28 @@ namespace OpenPos.Modules.Identity.Application.Auth;
 /// the whole family is revoked, <c>auth.token_reuse_detected</c> is published and the call fails with REFRESH_REUSED. The handler owns
 /// its transaction so the revocation is committed although the result is a failure.
 /// </summary>
+/// <param name="RefreshToken">The refresh token to exchange.</param>
 public sealed record RefreshCommand(string RefreshToken) : ICommand<AuthTokensDto>, INonTransactionalCommand;
 
-public sealed class RefreshCommandValidator : AbstractValidator<RefreshCommand>
+/// <summary>Validates <see cref="RefreshCommand" />.</summary>
+internal sealed class RefreshCommandValidator : AbstractValidator<RefreshCommand>
 {
-    public RefreshCommandValidator() => RuleFor(c => c.RefreshToken).NotEmpty().MaximumLength(512);
+    /// <summary>Initializes a new instance of the <see cref="RefreshCommandValidator" /> class.</summary>
+    public RefreshCommandValidator() => RuleFor(command => command.RefreshToken).NotEmpty().MaximumLength(512);
 }
 
+/// <summary>Handles <see cref="RefreshCommand" />.</summary>
+/// <param name="sessions">The refresh token repository.</param>
+/// <param name="users">The user repository.</param>
+/// <param name="terminals">Resolves the terminal of the session.</param>
+/// <param name="sessionService">Rotates the refresh token.</param>
+/// <param name="hasher">Hashes the presented token.</param>
+/// <param name="identityUnitOfWork">Flushes the module changes.</param>
+/// <param name="unitOfWork">The transaction owned by the handler.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The event bus.</param>
+/// <param name="actor">The current actor, used for the IP address.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class RefreshCommandHandler(
     IAuthSessionRepository sessions,
     IUserRepository users,
@@ -41,13 +42,14 @@ internal sealed class RefreshCommandHandler(
     ICurrentActor actor,
     IClock clock) : ICommandHandler<RefreshCommand, AuthTokensDto>
 {
+    /// <inheritdoc />
     public async Task<Result<AuthTokensDto>> Handle(RefreshCommand command, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         var session = await sessions.FindByRefreshHashAsync(hasher.Hash(command.RefreshToken), cancellationToken);
         if (session is null || session.RevokedAt is not null || session.IsExpired(now))
         {
-            return Error.From(ErrorCodes.Unauthenticated, detail: "The refresh token is not valid");
+            return AuthErrors.InvalidRefreshToken();
         }
 
         if (session.UsedAt is not null)
@@ -62,7 +64,7 @@ internal sealed class RefreshCommandHandler(
             await using var revokeScope = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
             await sessions.RevokeFamilyAsync(session.FamilyId, now, cancellationToken);
             await revokeScope.CommitAsync(cancellationToken);
-            return Error.From(ErrorCodes.Unauthenticated, detail: "The session is no longer valid");
+            return AuthErrors.SessionNoLongerValid();
         }
 
         await using var scope = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
@@ -94,15 +96,21 @@ internal sealed class RefreshCommandHandler(
             await scope.CommitAsync(cancellationToken);
         }
 
-        return Error.From(ErrorCodes.RefreshReused, detail: "The refresh token was already used; the session was revoked");
+        return AuthErrors.RefreshReused();
     }
 }
 
 /// <summary>Revokes the current login session (all refresh tokens of its family).</summary>
 public sealed record LogoutCommand : ICommand;
 
+/// <summary>Handles <see cref="LogoutCommand" />.</summary>
+/// <param name="sessions">The refresh token repository.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="actor">The current actor.</param>
+/// <param name="clock">The clock.</param>
 internal sealed class LogoutCommandHandler(IAuthSessionRepository sessions, IAuditLog audit, ICurrentActor actor, IClock clock) : ICommandHandler<LogoutCommand>
 {
+    /// <inheritdoc />
     public async Task<Result> Handle(LogoutCommand command, CancellationToken cancellationToken)
     {
         if (actor.SessionId is { } family)

@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using Microsoft.EntityFrameworkCore;
-using OpenPos.Infrastructure.Persistence;
-using OpenPos.Modules.Catalog.Domain;
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Persistence;
 
@@ -27,28 +24,40 @@ internal sealed class VariantSalesStat
 public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options, ModuleDbContextServices? services = null)
     : ModuleDbContext(options, services)
 {
+    /// <summary>The PostgreSQL schema of the module.</summary>
     public const string SchemaName = "catalog";
 
+    /// <summary>Gets the tax rates.</summary>
     public DbSet<TaxRate> TaxRates => Set<TaxRate>();
 
+    /// <summary>Gets the tax profiles.</summary>
     public DbSet<TaxProfile> TaxProfiles => Set<TaxProfile>();
 
+    /// <summary>Gets the categories.</summary>
     public DbSet<Category> Categories => Set<Category>();
 
+    /// <summary>Gets the products.</summary>
     public DbSet<Product> Products => Set<Product>();
 
+    /// <summary>Gets the product variants.</summary>
     public DbSet<ProductVariant> Variants => Set<ProductVariant>();
 
+    /// <summary>Gets the price history entries.</summary>
     public DbSet<PriceHistoryEntry> PriceHistory => Set<PriceHistoryEntry>();
 
+    /// <summary>Gets the CSV import jobs.</summary>
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
 
+    /// <summary>Gets the per-prefix SKU counters.</summary>
     internal DbSet<SkuSequenceRow> SkuSequences => Set<SkuSequenceRow>();
 
+    /// <summary>Gets the sales statistics per variant.</summary>
     internal DbSet<VariantSalesStat> VariantSalesStats => Set<VariantSalesStat>();
 
+    /// <inheritdoc />
     protected override string Schema => SchemaName;
 
+    /// <inheritdoc />
     protected override void ConfigureModule(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CatalogDbContext).Assembly);
 }

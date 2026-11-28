@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Net;
-using OpenPos.IntegrationTests.Infrastructure;
 
 namespace OpenPos.IntegrationTests.Tests;
 
@@ -26,18 +24,18 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var (cashier, id, admin) = await OpenWithSalesAsync();
 
         var response = await MoveAsync(cashier.Client, id, "OUT", "200000.0000", "VAULT_DROP", "Retiro de la tarde");
-        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var movement = await ReadAsync(response);
 
-        movement["number"]!.GetValue<int>().ShouldBe(1);
-        movement["type"]!.GetValue<string>().ShouldBe("OUT");
-        Dec(movement["amount"]).ShouldBe(200000m);
-        movement["reason_code"]!.GetValue<string>().ShouldBe("VAULT_DROP");
-        movement["reversed"]!.GetValue<bool>().ShouldBeFalse();
-        movement["created_by"]!.GetValue<Guid>().ShouldBe(cashier.User.Id);
-        movement["authorized_by"].ShouldBeNull();
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(250000m);
-        (await LedgerCountAsync(id, "MOVEMENT_OUT")).ShouldBe(1);
+        Assert.Equal(1, movement["number"]!.GetValue<int>());
+        Assert.Equal("OUT", movement["type"]!.GetValue<string>());
+        Assert.Equal(200000m, Dec(movement["amount"]));
+        Assert.Equal("VAULT_DROP", movement["reason_code"]!.GetValue<string>());
+        Assert.False(movement["reversed"]!.GetValue<bool>());
+        Assert.Equal(cashier.User.Id, movement["created_by"]!.GetValue<Guid>());
+        Assert.Null(movement["authorized_by"]);
+        Assert.Equal(250000m, (await ExpectedViaApiAsync(admin, id)));
+        Assert.Equal(1, (await LedgerCountAsync(id, "MOVEMENT_OUT")));
     }
 
     [Fact]
@@ -51,9 +49,9 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
             numbers.Add((await OkAsync(await MoveAsync(cashier.Client, id, type, "1000.0000", reason), HttpStatusCode.Created))["number"]!.GetValue<int>());
         }
 
-        numbers.ShouldBe([1, 2, 3]);
+        Assert.Equal(new[] { 1, 2, 3 }, numbers);
         var list = await GetOkAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/movements");
-        list["data"]!.AsArray().Select(m => m!["number"]!.GetValue<int>()).ToArray().ShouldBe([1, 2, 3]);
+        Assert.Equal(new[] { 1, 2, 3 }, list["data"]!.AsArray().Select(node => node!["number"]!.GetValue<int>()).ToArray());
     }
 
     [Fact]
@@ -61,9 +59,9 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
     {
         var (cashier, id, admin) = await OpenWithSalesAsync(cashSales: 0);
 
-        (await MoveAsync(cashier.Client, id, "IN", "25000.0000", "FLOAT_IN")).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "IN", "25000.0000", "FLOAT_IN")).StatusCode);
 
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(125000m);
+        Assert.Equal(125000m, (await ExpectedViaApiAsync(admin, id)));
     }
 
     [Fact]
@@ -73,10 +71,10 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
 
         var response = await MoveAsync(cashier.Client, id, "OUT", "120001.0000", "SUPPLIER_PAYMENT");
 
-        (await FailureAsync(response)).ShouldBe((HttpStatusCode.Conflict, "INSUFFICIENT_CASH"));
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(120000m);
-        (await MoveAsync(cashier.Client, id, "OUT", "120000.0000", "SUPPLIER_PAYMENT")).StatusCode.ShouldBe(HttpStatusCode.Created);
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(0m);
+        Assert.Equal((HttpStatusCode.Conflict, "INSUFFICIENT_CASH"), (await FailureAsync(response)));
+        Assert.Equal(120000m, (await ExpectedViaApiAsync(admin, id)));
+        Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "OUT", "120000.0000", "SUPPLIER_PAYMENT")).StatusCode);
+        Assert.Equal(0m, (await ExpectedViaApiAsync(admin, id)));
     }
 
     [Fact]
@@ -86,10 +84,10 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => MoveAsync(cashier.Client, id, "OUT", "30000.0000", "PETTY_EXPENSE")));
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(3);
-        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(3);
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(10000m);
-        (await ScalarAsync<int>("SELECT max(number) FROM cash.cash_movements WHERE session_id = @s", ("s", id))).ShouldBe(3);
+        Assert.Equal(3, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(3, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict));
+        Assert.Equal(10000m, (await ExpectedViaApiAsync(admin, id)));
+        Assert.Equal(3, (await ScalarAsync<int>("SELECT max(number) FROM cash.cash_movements WHERE session_id = @s", ("s", id))));
     }
 
     [Fact]
@@ -100,13 +98,13 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var refused = await MoveAsync(cashier.Client, id, "OUT", "600000.0000", "VAULT_DROP");
 
         var problem = await ReadAsync(refused);
-        refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        problem["code"]!.GetValue<string>().ShouldBe("CASH_MOVEMENT_APPROVAL_REQUIRED");
-        Dec(problem["threshold"]).ShouldBe(500000m);
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements")).ShouldBe(0);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal("CASH_MOVEMENT_APPROVAL_REQUIRED", problem["code"]!.GetValue<string>());
+        Assert.Equal(500000m, Dec(problem["threshold"]));
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements")));
 
         // Exactly at the threshold it is still the cashier's call.
-        (await MoveAsync(cashier.Client, id, "OUT", "500000.0000", "VAULT_DROP")).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "OUT", "500000.0000", "VAULT_DROP")).StatusCode);
     }
 
     [Fact]
@@ -119,12 +117,12 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var response = await MoveAsync(cashier.Client, id, "OUT", "900000.0000", "VAULT_DROP", overrideToken: token);
 
         var movement = await OkAsync(response, HttpStatusCode.Created);
-        movement["authorized_by"]!.GetValue<Guid>().ShouldBe(supervisor.Id);
-        movement["created_by"]!.GetValue<Guid>().ShouldBe(cashier.User.Id);
-        (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'cash.movement.recorded' AND authorized_by = @s", ("s", supervisor.Id))).ShouldBe(1);
+        Assert.Equal(supervisor.Id, movement["authorized_by"]!.GetValue<Guid>());
+        Assert.Equal(cashier.User.Id, movement["created_by"]!.GetValue<Guid>());
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'cash.movement.recorded' AND authorized_by = @s", ("s", supervisor.Id))));
 
         var reused = await MoveAsync(cashier.Client, id, "OUT", "900000.0000", "VAULT_DROP", overrideToken: token);
-        (await FailureAsync(reused)).Code.ShouldBe("OVERRIDE_INVALID");
+        Assert.Equal("OVERRIDE_INVALID", (await FailureAsync(reused)).Code);
     }
 
     [Fact]
@@ -135,8 +133,8 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
 
         var movement = await OkAsync(await MoveAsync(supervisor, id, "OUT", "800000.0000", "VAULT_DROP"), HttpStatusCode.Created);
 
-        movement["authorized_by"]!.GetValue<Guid>().ShouldBe(user.Id);
-        cashier.User.Id.ShouldNotBe(user.Id);
+        Assert.Equal(user.Id, movement["authorized_by"]!.GetValue<Guid>());
+        Assert.NotEqual(user.Id, cashier.User.Id);
     }
 
     [Fact]
@@ -144,10 +142,10 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
     {
         var (cashier, id, _) = await OpenWithSalesAsync(cashSales: 0);
         var admin = await CreateAdminClientAsync();
-        (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { withdrawal_approval_threshold = 30000 }, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { withdrawal_approval_threshold = 30000 }, null)).StatusCode);
 
-        (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "40000.0000", "PETTY_EXPENSE"))).Code.ShouldBe("CASH_MOVEMENT_APPROVAL_REQUIRED");
-        (await MoveAsync(cashier.Client, id, "OUT", "30000.0000", "PETTY_EXPENSE")).StatusCode.ShouldBe(HttpStatusCode.Created);
+        Assert.Equal("CASH_MOVEMENT_APPROVAL_REQUIRED", (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "40000.0000", "PETTY_EXPENSE"))).Code);
+        Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "OUT", "30000.0000", "PETTY_EXPENSE")).StatusCode);
     }
 
     [Fact]
@@ -156,8 +154,8 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var (cashier, id, _) = await OpenWithSalesAsync();
         await StartClosingAsync(cashier.Client, id);
 
-        (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "PETTY_EXPENSE"))).ShouldBe((HttpStatusCode.Conflict, "SESSION_NOT_OPEN"));
-        (await MoveAsync(cashier.Client, Guid.CreateVersion7(), "OUT", "1000.0000", "PETTY_EXPENSE")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_NOT_OPEN"), (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "PETTY_EXPENSE"))));
+        Assert.Equal(HttpStatusCode.NotFound, (await MoveAsync(cashier.Client, Guid.CreateVersion7(), "OUT", "1000.0000", "PETTY_EXPENSE")).StatusCode);
     }
 
     [Fact]
@@ -165,14 +163,14 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
     {
         var (cashier, id, _) = await OpenWithSalesAsync();
 
-        (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "1000.0000", null))).Code.ShouldBe("REASON_REQUIRED");
-        (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "OTHER"))).ShouldBe((HttpStatusCode.UnprocessableEntity, "REASON_REQUIRED"));
-        (await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "OTHER", "Taxi para entrega")).StatusCode.ShouldBe(HttpStatusCode.Created);
-        (await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "NOPE")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await MoveAsync(cashier.Client, id, "IN", "1000.0000", "VAULT_DROP")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "FLOAT_IN")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await MoveAsync(cashier.Client, id, "OUT", "0.0000", "VAULT_DROP")).StatusCode.ShouldBeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity);
-        (await MoveAsync(cashier.Client, id, "OUT", "-5.0000", "VAULT_DROP")).StatusCode.ShouldBeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("REASON_REQUIRED", (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "1000.0000", null))).Code);
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "REASON_REQUIRED"), (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "OTHER"))));
+        Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "OTHER", "Taxi para entrega")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "NOPE")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await MoveAsync(cashier.Client, id, "IN", "1000.0000", "VAULT_DROP")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "FLOAT_IN")).StatusCode);
+        Assert.Contains((await MoveAsync(cashier.Client, id, "OUT", "0.0000", "VAULT_DROP")).StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity });
+        Assert.Contains((await MoveAsync(cashier.Client, id, "OUT", "-5.0000", "VAULT_DROP")).StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity });
     }
 
     [Fact]
@@ -183,9 +181,9 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
 
         var movement = await OkAsync(await MoveAsync(cashier.Client, id, "OUT", "45000.0000", "SUPPLIER_PAYMENT", "Factura 123", referenceType: "PURCHASE_ORDER", referenceId: order), HttpStatusCode.Created);
 
-        movement["reference_type"]!.GetValue<string>().ShouldBe("PURCHASE_ORDER");
-        movement["reference_id"]!.GetValue<Guid>().ShouldBe(order);
-        (await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "SUPPLIER_PAYMENT", referenceType: "PURCHASE_ORDER")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Assert.Equal("PURCHASE_ORDER", movement["reference_type"]!.GetValue<string>());
+        Assert.Equal(order, movement["reference_id"]!.GetValue<Guid>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await MoveAsync(cashier.Client, id, "OUT", "1000.0000", "SUPPLIER_PAYMENT", referenceType: "PURCHASE_ORDER")).StatusCode);
     }
 
     [Fact]
@@ -198,12 +196,12 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var replay = await MoveAsync(cashier.Client, id, "OUT", "10000.0000", "PETTY_EXPENSE", idempotencyKey: key);
         var other = await MoveAsync(cashier.Client, id, "OUT", "99000.0000", "PETTY_EXPENSE", idempotencyKey: key);
 
-        first.StatusCode.ShouldBe(HttpStatusCode.Created);
-        replay.StatusCode.ShouldBe(HttpStatusCode.Created);
-        IdOf(await ReadAsync(replay)).ShouldBe(IdOf(await ReadAsync(first)));
-        (await FailureAsync(other)).Code.ShouldBe("IDEMPOTENCY_CONFLICT");
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements")).ShouldBe(1);
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(440000m);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal(IdOf(await ReadAsync(first)), IdOf(await ReadAsync(replay)));
+        Assert.Equal("IDEMPOTENCY_CONFLICT", (await FailureAsync(other)).Code);
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements")));
+        Assert.Equal(440000m, (await ExpectedViaApiAsync(admin, id)));
     }
 
     [Fact]
@@ -213,8 +211,8 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
 
         await MoveAsync(cashier.Client, id, "OUT", "10000.0000", "PETTY_EXPENSE");
 
-        (await OutboxCountAsync("cash.movement_recorded")).ShouldBe(1);
-        (await AuditCountAsync("cash.movement.recorded")).ShouldBe(1);
+        Assert.Equal(1, (await OutboxCountAsync("cash.movement_recorded")));
+        Assert.Equal(1, (await AuditCountAsync("cash.movement.recorded")));
     }
 
     // ----- reversal -----------------------------------------------------------------------------------------------------------
@@ -227,19 +225,19 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
 
         var reversal = await OkAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{IdOf(original)}/reverse", new { note = "Se registró por error" }), HttpStatusCode.Created);
 
-        reversal["type"]!.GetValue<string>().ShouldBe("IN");
-        Dec(reversal["amount"]).ShouldBe(200000m);
-        reversal["reverses_id"]!.GetValue<Guid>().ShouldBe(IdOf(original));
-        reversal["number"]!.GetValue<int>().ShouldBe(2);
-        reversal["note"]!.GetValue<string>().ShouldContain("Se registró por error");
-        (await ExpectedViaApiAsync(admin, id)).ShouldBe(450000m);
+        Assert.Equal("IN", reversal["type"]!.GetValue<string>());
+        Assert.Equal(200000m, Dec(reversal["amount"]));
+        Assert.Equal(IdOf(original), reversal["reverses_id"]!.GetValue<Guid>());
+        Assert.Equal(2, reversal["number"]!.GetValue<int>());
+        Assert.Contains("Se registró por error", reversal["note"]!.GetValue<string>());
+        Assert.Equal(450000m, (await ExpectedViaApiAsync(admin, id)));
 
         var list = (await GetOkAsync(cashier.Client, $"/api/v1/cash-sessions/{id}/movements"))["data"]!.AsArray();
-        var first = list.Single(m => m!["number"]!.GetValue<int>() == 1)!;
-        first["reversed"]!.GetValue<bool>().ShouldBeTrue();
-        first["reversed_by_id"]!.GetValue<Guid>().ShouldBe(IdOf(reversal));
-        list.Single(m => m!["number"]!.GetValue<int>() == 2)!["reversed"]!.GetValue<bool>().ShouldBeFalse();
-        (await AuditCountAsync("cash.movement.reversed")).ShouldBe(1);
+        var first = list.Single(node => node!["number"]!.GetValue<int>() == 1)!;
+        Assert.True(first["reversed"]!.GetValue<bool>());
+        Assert.Equal(IdOf(reversal), first["reversed_by_id"]!.GetValue<Guid>());
+        Assert.False(list.Single(node => node!["number"]!.GetValue<int>() == 2)!["reversed"]!.GetValue<bool>());
+        Assert.Equal(1, (await AuditCountAsync("cash.movement.reversed")));
     }
 
     [Fact]
@@ -249,9 +247,9 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var original = IdOf(await OkAsync(await MoveAsync(cashier.Client, id, "OUT", "10000.0000", "PETTY_EXPENSE"), HttpStatusCode.Created));
         var reversal = IdOf(await OkAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{original}/reverse"), HttpStatusCode.Created));
 
-        (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{original}/reverse"))).ShouldBe((HttpStatusCode.Conflict, "INVALID_STATE"));
-        (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{reversal}/reverse"))).ShouldBe((HttpStatusCode.Conflict, "INVALID_STATE"));
-        (await PostAsync(cashier.Client, $"/api/v1/cash-movements/{Guid.CreateVersion7()}/reverse")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Assert.Equal((HttpStatusCode.Conflict, "INVALID_STATE"), (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{original}/reverse"))));
+        Assert.Equal((HttpStatusCode.Conflict, "INVALID_STATE"), (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{reversal}/reverse"))));
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(cashier.Client, $"/api/v1/cash-movements/{Guid.CreateVersion7()}/reverse")).StatusCode);
     }
 
     [Fact]
@@ -262,9 +260,9 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => PostAsync(cashier.Client, $"/api/v1/cash-movements/{original}/reverse")));
 
-        responses.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(1);
-        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(3);
-        (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements WHERE reverses_id = @o", ("o", original))).ShouldBe(1);
+        Assert.Equal(1, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(3, responses.Count(httpResponse => httpResponse.StatusCode == HttpStatusCode.Conflict));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements WHERE reverses_id = @o", ("o", original))));
     }
 
     [Fact]
@@ -274,7 +272,7 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var income = IdOf(await OkAsync(await MoveAsync(cashier.Client, id, "IN", "50000.0000", "FLOAT_IN"), HttpStatusCode.Created));
         await MoveAsync(cashier.Client, id, "OUT", "40000.0000", "PETTY_EXPENSE");
 
-        (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{income}/reverse"))).ShouldBe((HttpStatusCode.Conflict, "INSUFFICIENT_CASH"));
+        Assert.Equal((HttpStatusCode.Conflict, "INSUFFICIENT_CASH"), (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{income}/reverse"))));
     }
 
     [Fact]
@@ -284,7 +282,7 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var movement = IdOf(await OkAsync(await MoveAsync(cashier.Client, id, "OUT", "10000.0000", "PETTY_EXPENSE"), HttpStatusCode.Created));
         await CloseSessionAsync(cashier.Client, id, counted: "440000.0000");
 
-        (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{movement}/reverse"))).ShouldBe((HttpStatusCode.Conflict, "SESSION_NOT_OPEN"));
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_NOT_OPEN"), (await FailureAsync(await PostAsync(cashier.Client, $"/api/v1/cash-movements/{movement}/reverse"))));
     }
 
     // ----- append-only --------------------------------------------------------------------------------------------------------
@@ -297,13 +295,13 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
 
         foreach (var table in new[] { "cash_session_entries", "cash_movements" })
         {
-            (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', @t, 'INSERT')", ("t", "cash." + table))).ShouldBeTrue();
-            (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', @t, 'SELECT')", ("t", "cash." + table))).ShouldBeTrue();
-            (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', @t, 'UPDATE')", ("t", "cash." + table))).ShouldBeFalse();
-            (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', @t, 'DELETE')", ("t", "cash." + table))).ShouldBeFalse();
+            Assert.True((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', @t, 'INSERT')", ("t", "cash." + table))));
+            Assert.True((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', @t, 'SELECT')", ("t", "cash." + table))));
+            Assert.False((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', @t, 'UPDATE')", ("t", "cash." + table))));
+            Assert.False((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', @t, 'DELETE')", ("t", "cash." + table))));
         }
 
-        (await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'cash.cash_sessions', 'UPDATE')")).ShouldBeTrue();
+        Assert.True((await ScalarAsync<bool>("SELECT has_table_privilege('openpos_app', 'cash.cash_sessions', 'UPDATE')")));
     }
 
     [Fact]
@@ -312,9 +310,9 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var (_, id, _) = await OpenWithSalesAsync();
         var other = await CreateCashierClientAsync();
 
-        (await MoveAsync(other.Client, id, "OUT", "1000.0000", "PETTY_EXPENSE")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await GetAsync(other.Client, $"/api/v1/cash-sessions/{id}/movements")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await StartClosingAsync(other.Client, id)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await MoveAsync(other.Client, id, "OUT", "1000.0000", "PETTY_EXPENSE")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(other.Client, $"/api/v1/cash-sessions/{id}/movements")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await StartClosingAsync(other.Client, id)).StatusCode);
     }
 
     [Fact]
@@ -323,6 +321,6 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         var (_, id, _) = await OpenWithSalesAsync();
         var readOnly = CreateAuthenticatedClient("cash.session.read_own");
 
-        (await MoveAsync(readOnly, id, "OUT", "1000.0000", "PETTY_EXPENSE")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await MoveAsync(readOnly, id, "OUT", "1000.0000", "PETTY_EXPENSE")).StatusCode);
     }
 }

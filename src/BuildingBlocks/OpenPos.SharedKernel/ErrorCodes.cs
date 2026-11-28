@@ -269,6 +269,12 @@ public static class ErrorCodes
     /// <summary>Error code <c>TOO_MANY_DIMENSIONS</c> (too many dimensions); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string TooManyDimensions = "TOO_MANY_DIMENSIONS";
 
+    /// <summary>Error code <c>EXPORT_EXPIRED</c> (the export file expired after 24 hours); maps to <see cref="ErrorType.Gone"/>.</summary>
+    public const string ExportExpired = "EXPORT_EXPIRED";
+
+    /// <summary>Error code <c>EXPORT_NOT_READY</c> (the export job has not produced its file); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string ExportNotReady = "EXPORT_NOT_READY";
+
     /// <summary>Error code <c>INVALID_METRIC</c> (invalid metric); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string InvalidMetric = "INVALID_METRIC";
 
@@ -368,6 +374,8 @@ public static class ErrorCodes
         [BackupNewerThanCore] = ErrorType.Conflict,
         [IdempotencyConflict] = ErrorType.Conflict,
         [ReceiptTokenExpired] = ErrorType.Gone,
+        [ExportExpired] = ErrorType.Gone,
+        [ExportNotReady] = ErrorType.Conflict,
         [VersionMismatch] = ErrorType.PreconditionFailed,
         [FileTooLarge] = ErrorType.PayloadTooLarge,
         [InvalidTaxId] = ErrorType.Validation,

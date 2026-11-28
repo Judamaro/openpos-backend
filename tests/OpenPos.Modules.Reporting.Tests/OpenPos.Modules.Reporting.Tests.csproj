@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Reporting\OpenPos.Modules.Reporting.Domain\OpenPos.Modules.Reporting.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Reporting\OpenPos.Modules.Reporting.Application\OpenPos.Modules.Reporting.Application.csproj" />
+  </ItemGroup>
+</Project>

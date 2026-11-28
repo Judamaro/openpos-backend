@@ -31,6 +31,7 @@ global using OpenPos.Modules.Sales.Application.Pricing;
 global using OpenPos.Modules.Sales.Application.Sales;
 global using OpenPos.Modules.Sales.Application.Services;
 global using OpenPos.Modules.Sales.Contracts;
+global using OpenPos.Modules.Sales.Contracts.Events;
 global using OpenPos.Modules.Sales.Domain;
 global using OpenPos.Modules.Sales.Domain.Pricing;
 global using OpenPos.Modules.Sales.Domain.Printing;

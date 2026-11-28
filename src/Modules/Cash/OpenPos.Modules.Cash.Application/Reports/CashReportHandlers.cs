@@ -27,22 +27,21 @@ public sealed record ClosedSessionRow(
 /// <param name="OnlyOutOfTolerance">Restricts the result to sessions out of tolerance.</param>
 public sealed record ClosedSessionFilter(DateTimeOffset FromUtc, DateTimeOffset ToUtc, Guid? BranchId, Guid? RegisterId, Guid? UserId, bool OnlyOutOfTolerance);
 
-/// <summary>Output format of the cash reports.</summary>
-public enum ReportFormat
-{
-    /// <summary>JSON body.</summary>
-    Json,
-    /// <summary>CSV file.</summary>
-    Csv,
-    /// <summary>PDF file.</summary>
-    Pdf,
-}
+/// <summary>The query string of both CAJ-03 reports. <c>RequestedBy</c> is filled by the handler (the PDF heading of exports built by the worker).</summary>
+public sealed record CashReportFilters(
+    DateOnly? From,
+    DateOnly? To,
+    Guid? BranchId,
+    Guid? RegisterId,
+    Guid? UserId,
+    bool OnlyOutOfTolerance,
+    string? Format,
+    string? Delimiter = null,
+    string? PageSize = null,
+    string? RequestedBy = null);
 
-/// <summary>The query string of both CAJ-03 reports.</summary>
-public sealed record CashReportFilters(DateOnly? From, DateOnly? To, Guid? BranchId, Guid? RegisterId, Guid? UserId, bool OnlyOutOfTolerance, string? Format);
-
-/// <summary>A report as JSON, or the file it was exported to.</summary>
-public sealed record ReportOutput<TBody>(TBody? Body, ExportedFile? File)
+/// <summary>A report as JSON, the file it was exported to, or the export job that will produce it (more than 10,000 rows, REP-02 RN-3).</summary>
+public sealed record ReportOutput<TBody>(TBody? Body, ExportedFile? File, Guid? JobId = null)
     where TBody : class;
 
 /// <summary>One closed session of the cash-differences report (CAJ-03).</summary>
@@ -155,7 +154,8 @@ internal sealed record PreparedReport(
     int MinorUnits,
     DateOnly From,
     DateOnly To,
-    ReportFormat Format,
+    ReportExportOptions? Export,
+    Guid? EffectiveUserId,
     IReadOnlyList<ClosedSessionRow> Rows,
     IReadOnlyDictionary<Guid, SalesSessionSummary> Sales,
     IReadOnlyDictionary<Guid, UserSummary> Users,
@@ -167,11 +167,10 @@ internal sealed class CashReportHandlers(
     IBranchDirectory branches,
     IUserDirectory users,
     ISalesSessionSummaryQuery salesSummary,
-    ITabularExporter exporter,
+    IReportExportService exports,
     IPermissionEvaluator permissions,
     ICurrentActor actor,
-    IClock clock,
-    IAuditLog audit) :
+    IClock clock) :
     IQueryHandler<CashDifferencesReportQuery, ReportOutput<CashDifferencesReportDto>>,
     IQueryHandler<CashDifferencesByCashierQuery, ReportOutput<CashDifferencesByCashierReportDto>>
 {
@@ -179,13 +178,54 @@ internal sealed class CashReportHandlers(
 
     public async Task<Result<ReportOutput<CashDifferencesReportDto>>> Handle(CashDifferencesReportQuery query, CancellationToken cancellationToken)
     {
-        var prepared = await PrepareAsync(query.Filters, cancellationToken);
+        var prepared = await PrepareAsync(query.Filters, trusted: false, cancellationToken);
         if (prepared.IsFailure)
         {
             return prepared.Error;
         }
 
         var p = prepared.Value;
+        var (body, report) = await BuildDifferencesAsync(p, query.Filters, cancellationToken);
+        return p.Export is null
+            ? new ReportOutput<CashDifferencesReportDto>(body, null)
+            : await ExportAsync<CashDifferencesReportDto>("cash-differences", report, p, query.Filters, cancellationToken);
+    }
+
+    public async Task<Result<ReportOutput<CashDifferencesByCashierReportDto>>> Handle(CashDifferencesByCashierQuery query, CancellationToken cancellationToken)
+    {
+        var prepared = await PrepareAsync(query.Filters, trusted: false, cancellationToken);
+        if (prepared.IsFailure)
+        {
+            return prepared.Error;
+        }
+
+        var p = prepared.Value;
+        var (body, report) = BuildByCashier(p, query.Filters);
+        return p.Export is null
+            ? new ReportOutput<CashDifferencesByCashierReportDto>(body, null)
+            : await ExportAsync<CashDifferencesByCashierReportDto>("cash-differences-by-cashier", report, p, query.Filters, cancellationToken);
+    }
+
+    /// <summary>Rebuilds a report from the effective filters stored with an export job (the requester was authorized when the job was created).</summary>
+    /// <param name="name">The report name.</param>
+    /// <param name="filters">The effective filters.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The tabular report.</returns>
+    public async Task<Result<TabularReport>> BuildTableAsync(string name, CashReportFilters filters, CancellationToken cancellationToken)
+    {
+        var prepared = await PrepareAsync(filters, trusted: true, cancellationToken);
+        if (prepared.IsFailure)
+        {
+            return prepared.Error;
+        }
+
+        return name == "cash-differences"
+            ? (await BuildDifferencesAsync(prepared.Value, filters, cancellationToken)).Report
+            : BuildByCashier(prepared.Value, filters).Report;
+    }
+
+    private async Task<(CashDifferencesReportDto Body, TabularReport Report)> BuildDifferencesAsync(PreparedReport p, CashReportFilters filters, CancellationToken cancellationToken)
+    {
         var registers = new Dictionary<Guid, string?>();
         foreach (var id in p.Rows.Select(row => row.RegisterId).Distinct())
         {
@@ -224,11 +264,6 @@ internal sealed class CashReportHandlers(
             rows.Count(row => row.OutOfTolerance));
         var body = new CashDifferencesReportDto(p.Currency, p.From, p.To, rows, summary, null);
 
-        if (p.Format == ReportFormat.Json)
-        {
-            return new ReportOutput<CashDifferencesReportDto>(body, null);
-        }
-
         var report = new TabularReport(
             "Diferencias de caja",
             $"cash-differences_{p.From:yyyyMMdd}_{p.To:yyyyMMdd}",
@@ -248,19 +283,12 @@ internal sealed class CashReportHandlers(
                 TabularColumn.Text("Observación"),
             ],
             [.. rows.Select(row => (IReadOnlyList<object?>)[row.Number, row.RegisterName, row.BranchName, row.OpenedByName, row.OpenedAt, row.ClosedAt, row.ExpectedCash, row.CountedCash, row.CashDifference, row.Tolerance, row.OutOfTolerance, row.ApprovedByName, row.Note])],
-            Header(p, query.Filters, "Diferencias de caja"));
-        return await ExportAsync<CashDifferencesReportDto>(report, p, "cash-differences", rows.Count, cancellationToken);
+            Header(p, filters, "Diferencias de caja"));
+        return (body, report);
     }
 
-    public async Task<Result<ReportOutput<CashDifferencesByCashierReportDto>>> Handle(CashDifferencesByCashierQuery query, CancellationToken cancellationToken)
+    private (CashDifferencesByCashierReportDto Body, TabularReport Report) BuildByCashier(PreparedReport p, CashReportFilters filters)
     {
-        var prepared = await PrepareAsync(query.Filters, cancellationToken);
-        if (prepared.IsFailure)
-        {
-            return prepared.Error;
-        }
-
-        var p = prepared.Value;
         var rows = p.Rows
             .GroupBy(row => row.OpenedBy)
             .Select(group => new CashierDifferenceDto(
@@ -277,11 +305,6 @@ internal sealed class CashReportHandlers(
             .ToList();
         var body = new CashDifferencesByCashierReportDto(p.Currency, p.From, p.To, rows, null);
 
-        if (p.Format == ReportFormat.Json)
-        {
-            return new ReportOutput<CashDifferencesByCashierReportDto>(body, null);
-        }
-
         var report = new TabularReport(
             "Diferencias de caja por cajero",
             $"cash-differences-by-cashier_{p.From:yyyyMMdd}_{p.To:yyyyMMdd}",
@@ -295,31 +318,24 @@ internal sealed class CashReportHandlers(
                 TabularColumn.Integer("Anulaciones autorizadas"),
             ],
             [.. rows.Select(row => (IReadOnlyList<object?>)[row.Name, row.Sessions, row.SurplusTotal, row.ShortageTotal, row.Net, row.OutOfToleranceSessions, row.AuthorizedVoids])],
-            Header(p, query.Filters, "Diferencias de caja por cajero"));
-        return await ExportAsync<CashDifferencesByCashierReportDto>(report, p, "cash-differences-by-cashier", rows.Count, cancellationToken);
+            Header(p, filters, "Diferencias de caja por cajero"));
+        return (body, report);
     }
 
-    private async Task<Result<ReportOutput<T>>> ExportAsync<T>(TabularReport report, PreparedReport p, string name, int rowCount, CancellationToken cancellationToken)
+    private async Task<Result<ReportOutput<T>>> ExportAsync<T>(string name, TabularReport report, PreparedReport p, CashReportFilters filters, CancellationToken cancellationToken)
         where T : class
     {
-        // REP-02 RN-4: exporting needs reports.export on top of the permission of the report, and every export is audited.
-        var allowed = await permissions.RequireOrOverrideAsync(PermissionCodes.ReportsExport, cancellationToken);
-        if (allowed.IsFailure)
-        {
-            return allowed.Error;
-        }
-
-        var file = p.Format == ReportFormat.Csv ? exporter.ToCsv(report) : exporter.ToPdf(report);
-        await audit.RecordAsync(
-            new AuditEntry(
-                "report.exported",
-                "report",
-                name,
-                After: new { report = name, format = p.Format.ToString().ToUpperInvariant(), from = p.From, to = p.To, rows = rowCount },
-                AuthorizedBy: allowed.Value.AuthorizedBy),
+        // REP-02 RN-3 and RN-4: the shared export service checks reports.export, audits and decides between the file and an export job.
+        var effective = filters with { From = p.From, To = p.To, UserId = p.EffectiveUserId, Format = null, RequestedBy = actor.Username ?? actor.UserId?.ToString() };
+        Result<ReportExportOutcome> outcome = await exports.ExportAsync(
+            new ReportExportRequest(name, p.Export!, JsonSerializer.Serialize(effective, FilterJson), p.From, p.To),
+            report,
             cancellationToken);
-        return new ReportOutput<T>(null, file);
+        return outcome.IsFailure ? outcome.Error : new ReportOutput<T>(null, outcome.Value.File, outcome.Value.JobId);
     }
+
+    /// <summary>JSON options of the filters stored with an export job.</summary>
+    public static readonly JsonSerializerOptions FilterJson = new(JsonSerializerDefaults.Web);
 
     private IReadOnlyList<KeyValuePair<string, string>> Header(PreparedReport p, CashReportFilters filters, string title)
     {
@@ -352,22 +368,22 @@ internal sealed class CashReportHandlers(
 
         header.Add(new("Filtros", applied.Count == 0 ? "ninguno" : string.Join(", ", applied)));
         header.Add(new("Generado", clock.UtcNow.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture)));
-        header.Add(new("Usuario", actor.Username ?? actor.UserId?.ToString() ?? string.Empty));
+        header.Add(new("Usuario", filters.RequestedBy ?? actor.Username ?? actor.UserId?.ToString() ?? string.Empty));
         _ = title;
         return header;
     }
 
-    private async Task<Result<PreparedReport>> PrepareAsync(CashReportFilters filters, CancellationToken cancellationToken)
+    private async Task<Result<PreparedReport>> PrepareAsync(CashReportFilters filters, bool trusted, CancellationToken cancellationToken)
     {
-        var format = ParseFormat(filters.Format);
-        if (format.IsFailure)
+        var export = ReportExportOptions.Parse(filters.Format, filters.Delimiter, filters.PageSize);
+        if (export.IsFailure)
         {
-            return format.Error;
+            return export.Error;
         }
 
         // CAJ-03 RN-4: a cashier sees only the sessions they opened; the others need reports.cash.read.
         var userId = filters.UserId;
-        if (!permissions.Has(PermissionCodes.ReportsCashRead))
+        if (!trusted && !permissions.Has(PermissionCodes.ReportsCashRead))
         {
             if (!permissions.Has(PermissionCodes.CashSessionReadOwn))
             {
@@ -413,17 +429,8 @@ internal sealed class CashReportHandlers(
             .Distinct();
         var names = await users.GetManyAsync(userIds, cancellationToken);
 
-        return new PreparedReport(settings.BaseCurrency, settings.CurrencyMinorUnits, from, to, format.Value, rows, sales, names, settings);
+        return new PreparedReport(settings.BaseCurrency, settings.CurrencyMinorUnits, from, to, export.Value, userId, rows, sales, names, settings);
     }
-
-    private static Result<ReportFormat> ParseFormat(string? format) =>
-        string.IsNullOrWhiteSpace(format) || format.Equals("json", StringComparison.OrdinalIgnoreCase)
-            ? ReportFormat.Json
-            : format.Equals("csv", StringComparison.OrdinalIgnoreCase)
-                ? ReportFormat.Csv
-                : format.Equals("pdf", StringComparison.OrdinalIgnoreCase)
-                    ? ReportFormat.Pdf
-                    : Error.Validation("format", "must be json, csv or pdf", "invalid");
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc), TimeSpan.Zero);
 }

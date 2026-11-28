@@ -33,8 +33,9 @@ internal sealed class TabularExporter : ITabularExporter
     }
 
     /// <inheritdoc />
-    public ExportedFile ToPdf(TabularReport report)
+    public ExportedFile ToPdf(TabularReport report, PdfExportOptions? options = null)
     {
+        var letter = options?.PageSize == PdfPageSize.Letter;
         PdfFontResolver.EnsureInstalled();
 
         var document = new Document();
@@ -44,7 +45,7 @@ internal sealed class TabularExporter : ITabularExporter
         style.Font.Size = 8;
 
         var section = document.AddSection();
-        section.PageSetup.PageFormat = PageFormat.A4;
+        section.PageSetup.PageFormat = letter ? PageFormat.Letter : PageFormat.A4;
         section.PageSetup.Orientation = report.Columns.Count > 6 ? Orientation.Landscape : Orientation.Portrait;
         section.PageSetup.LeftMargin = section.PageSetup.RightMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.5);
         section.PageSetup.TopMargin = section.PageSetup.BottomMargin = MigraDoc.DocumentObjectModel.Unit.FromCentimeter(1.5);
@@ -68,9 +69,11 @@ internal sealed class TabularExporter : ITabularExporter
         table.Borders.Color = Colors.Gray;
         table.Rows.LeftIndent = 0;
 
+        var longSide = letter ? 27.94 : 29.7;
+        var shortSide = letter ? 21.59 : 21.0;
         var pageWidth = section.PageSetup.Orientation == Orientation.Landscape
-            ? MigraDoc.DocumentObjectModel.Unit.FromCentimeter(29.7 - 3)
-            : MigraDoc.DocumentObjectModel.Unit.FromCentimeter(21.0 - 3);
+            ? MigraDoc.DocumentObjectModel.Unit.FromCentimeter(longSide - 3)
+            : MigraDoc.DocumentObjectModel.Unit.FromCentimeter(shortSide - 3);
         var weights = report.Columns.Select(column => column.Kind is TabularColumnKind.Text ? 1.6 : 1.0).ToArray();
         var totalWeight = weights.Sum();
         for (var i = 0; i < report.Columns.Count; i++)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 global using System.Globalization;
+global using System.Text.Json;
 global using FluentValidation;
 global using OpenPos.Application.Abstractions.Auditing;
 global using OpenPos.Application.Abstractions.Events;

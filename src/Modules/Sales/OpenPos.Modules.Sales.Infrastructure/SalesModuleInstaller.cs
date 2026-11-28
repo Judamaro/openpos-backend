@@ -22,6 +22,9 @@ public sealed class SalesModuleInstaller : IModuleInstaller
         services.AddScoped<IPrinterRepository, PrinterStore>();
         services.AddScoped<IPrintTemplateRepository, PrintTemplateStore>();
         services.AddScoped<ISalesQueries, SalesQueries>();
+        services.AddScoped<SaleFactReader>();
+        services.AddScoped<ISalesFactsSource, SalesFactsSource>();
+        services.AddScoped<ICustomerSalesQuery, CustomerSalesQuery>();
         services.AddSingleton<IReceiptRenderingService, ReceiptRenderingService>();
         services.TryAddScoped<IFiscalVoidHook, NoOpFiscalVoidHook>();
 

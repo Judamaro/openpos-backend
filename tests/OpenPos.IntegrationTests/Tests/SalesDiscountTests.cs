@@ -134,7 +134,7 @@ public sealed class SalesDiscountTests(OpenPosFixture fixture) : SalesTestBase(f
         Assert.Equal(supervisor.Id, payload["authorized_by"]!.GetValue<Guid>());
         Assert.Equal("LINE", payload["scope"]!.GetValue<string>());
         Assert.True(payload["via_override_token"]!.GetValue<bool>());
-        Assert.Equal(5m, payload["limit_percent"]!.GetValue<decimal>());
+        Assert.Equal("5.000000", payload["limit_percent"]!.GetValue<string>());
 
         // The token was consumed.
         var reused = await TryLineDiscountAsync(till.Client, discounted, LineId(discounted, 0), "PERCENT", "25", "MANAGER_COURTESY", token);

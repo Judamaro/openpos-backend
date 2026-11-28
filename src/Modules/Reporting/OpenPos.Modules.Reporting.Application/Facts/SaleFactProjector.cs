@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Reporting.Application.Facts;
+
+/// <summary>
+/// Turns a sale into fact rows (pure). Used by the consumers of <c>sale.completed</c> / <c>sale.voided</c>, by the nightly rebuild and by the live
+/// reading of today for the dashboard, so the three can never disagree on what a sale contributes.
+/// </summary>
+public static class SaleFactProjector
+{
+    /// <summary>Maps a <c>sale.completed</c> event to the common record.</summary>
+    /// <param name="sale">The event.</param>
+    /// <returns>The record.</returns>
+    public static SaleFactRecord From(SaleCompleted sale) =>
+        new(sale.SaleId, sale.TicketNumber, sale.BranchId, sale.RegisterId, sale.CashierId, sale.CustomerId, sale.Currency, sale.CompletedAt, null, sale.Lines, sale.Payments);
+
+    /// <summary>Maps a <c>sale.voided</c> event to the common record.</summary>
+    /// <param name="sale">The event.</param>
+    /// <returns>The record.</returns>
+    public static SaleFactRecord From(SaleVoided sale) =>
+        new(sale.SaleId, sale.TicketNumber, sale.BranchId, sale.RegisterId, sale.CashierId, sale.CustomerId, sale.Currency, sale.CompletedAt ?? sale.VoidedAt, sale.VoidedAt, sale.Lines, sale.Payments);
+
+    /// <summary>The rows a sale adds on its day.</summary>
+    /// <param name="sale">The sale.</param>
+    /// <param name="calendar">The business calendar that decides the day.</param>
+    /// <param name="categoryOf">The category of each variant; variants not listed have no category.</param>
+    /// <returns>The sales and payments rows.</returns>
+    public static FactSet Project(SaleFactRecord sale, BusinessCalendar calendar, IReadOnlyDictionary<Guid, Guid?> categoryOf)
+    {
+        var date = calendar.DayOf(sale.CompletedAt);
+        var rows = new List<SalesDailyFact>();
+        foreach (var line in sale.Lines.OrderBy(item => item.LineNo))
+        {
+            var row = rows.FirstOrDefault(candidate => candidate.VariantId == line.VariantId);
+            var contribution = new SalesDailyFact
+            {
+                Date = date,
+                BranchId = sale.BranchId,
+                RegisterId = sale.RegisterId,
+                CashierId = sale.CashierId,
+                VariantId = line.VariantId,
+                CategoryId = categoryOf.GetValueOrDefault(line.VariantId) ?? FactKeys.NoCategory,
+                Units = line.Quantity,
+                Gross = line.GrossAmount,
+                Discounts = line.DiscountAmount + line.DocumentDiscountShare,
+                Net = line.NetAmount,
+                Tax = line.TaxAmount,
+                Total = line.Total,
+                Cost = decimal.Round((line.UnitCost ?? 0m) * line.Quantity, 4, MidpointRounding.AwayFromZero),
+                VariantSalesCount = 1,
+            };
+            if (row is null)
+            {
+                rows.Add(contribution);
+            }
+            else
+            {
+                contribution.VariantSalesCount = 0;
+                row.Add(contribution);
+            }
+        }
+
+        if (rows.Count > 0)
+        {
+            rows[0].SalesCount = 1;
+            foreach (var group in rows.GroupBy(row => row.CategoryId))
+            {
+                group.First().CategorySalesCount = 1;
+            }
+        }
+
+        var payments = sale.Payments
+            .Where(payment => payment.Status is "CAPTURED" or "REFUNDED")
+            .GroupBy(payment => payment.MethodId)
+            .Select(group => new PaymentDailyFact
+            {
+                Date = date,
+                BranchId = sale.BranchId,
+                RegisterId = sale.RegisterId,
+                CashierId = sale.CashierId,
+                MethodId = group.Key,
+                MethodName = group.First().MethodName,
+                Amount = group.Sum(payment => payment.Amount),
+                Count = group.Count(),
+            })
+            .ToList();
+        return new FactSet(rows, payments);
+    }
+
+    /// <summary>The rows a voided sale adds to the void tables.</summary>
+    /// <param name="facts">The rows of the sale (see <see cref="Project"/>).</param>
+    /// <param name="voidDate">The day of the void in the business time zone.</param>
+    /// <returns>The void rows.</returns>
+    public static (IReadOnlyList<SalesVoidFact> Sales, IReadOnlyList<PaymentVoidFact> Payments) ToVoid(FactSet facts, DateOnly voidDate) =>
+        ([.. facts.Sales.Select(row => SalesVoidFact.From(row, voidDate))], [.. facts.Payments.Select(row => PaymentVoidFact.From(row, voidDate))]);
+}

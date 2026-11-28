@@ -20,7 +20,7 @@ public sealed record StockAdjusted(
     string ReasonCode,
     Guid? ReversesId,
     int LineCount,
-    decimal TotalValue) : IIntegrationEvent;
+    [property: MoneyString] decimal TotalValue) : IIntegrationEvent;
 
 /// <summary>One envelope per stock movement written.</summary>
 /// <param name="MovementId">Ledger entry identifier.</param>
@@ -42,9 +42,9 @@ public sealed record StockMovementRecorded(
     Guid VariantId,
     string Sku,
     string Type,
-    decimal Quantity,
-    decimal UnitCost,
-    decimal BalanceAfter,
+    [property: QuantityString] decimal Quantity,
+    [property: MoneyString] decimal UnitCost,
+    [property: QuantityString] decimal BalanceAfter,
     string? SourceType,
     Guid? SourceId,
     string? ReasonCode,
@@ -57,7 +57,7 @@ public sealed record StockMovementRecorded(
 /// <param name="OnHand">Current on_hand.</param>
 /// <param name="Threshold">Threshold in force.</param>
 [IntegrationEventType("stock.low")]
-public sealed record StockLow(Guid BranchId, Guid VariantId, string Sku, decimal OnHand, decimal Threshold) : IIntegrationEvent;
+public sealed record StockLow(Guid BranchId, Guid VariantId, string Sku, [property: QuantityString] decimal OnHand, [property: QuantityString] decimal Threshold) : IIntegrationEvent;
 
 /// <summary>on_hand rose back above the threshold and the alert was re-armed (INV-03).</summary>
 /// <param name="BranchId">Branch where the stock recovered.</param>
@@ -66,7 +66,7 @@ public sealed record StockLow(Guid BranchId, Guid VariantId, string Sku, decimal
 /// <param name="OnHand">Current on_hand.</param>
 /// <param name="Threshold">Threshold in force.</param>
 [IntegrationEventType("stock.replenished")]
-public sealed record StockReplenished(Guid BranchId, Guid VariantId, string Sku, decimal OnHand, decimal Threshold) : IIntegrationEvent;
+public sealed record StockReplenished(Guid BranchId, Guid VariantId, string Sku, [property: QuantityString] decimal OnHand, [property: QuantityString] decimal Threshold) : IIntegrationEvent;
 
 /// <summary>An offline sale left a negative balance the variant does not allow (INV-02 RN-4).</summary>
 /// <param name="BranchId">Branch of the shortfall.</param>
@@ -77,5 +77,5 @@ public sealed record StockReplenished(Guid BranchId, Guid VariantId, string Sku,
 /// <param name="QuantityShort">Quantity that stock could not cover.</param>
 /// <param name="DiscrepancyId">Discrepancy opened for it.</param>
 [IntegrationEventType("stock.negative_detected")]
-public sealed record StockNegativeDetected(Guid BranchId, Guid VariantId, string Sku, Guid? SaleId, decimal OnHand, decimal QuantityShort, Guid DiscrepancyId)
+public sealed record StockNegativeDetected(Guid BranchId, Guid VariantId, string Sku, Guid? SaleId, [property: QuantityString] decimal OnHand, [property: QuantityString] decimal QuantityShort, Guid DiscrepancyId)
     : IIntegrationEvent;

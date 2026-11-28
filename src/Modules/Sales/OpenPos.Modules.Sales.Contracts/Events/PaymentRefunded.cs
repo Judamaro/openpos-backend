@@ -27,7 +27,7 @@ public sealed record PaymentRefunded(
     string MethodCode,
     string Kind,
     string Currency,
-    decimal Amount,
+    [property: MoneyString] decimal Amount,
     bool RequiresManualRefund,
     Guid? RefundSessionId,
     DateTimeOffset RefundedAt) : IIntegrationEvent;

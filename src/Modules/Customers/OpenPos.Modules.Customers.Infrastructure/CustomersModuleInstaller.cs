@@ -13,11 +13,18 @@ public sealed class CustomersModuleInstaller : IModuleInstaller
     {
         services.AddModuleDbContext<CustomersDbContext>(CustomersDbContext.SchemaName);
         services.AddHandlersFromAssembly(typeof(CreateCustomerCommand).Assembly);
+        services.AddHandlersFromAssembly(typeof(CustomersModuleInstaller).Assembly);
 
         services.AddScoped<CustomerRepository>();
         services.AddScoped<ICustomerRepository>(provider => provider.GetRequiredService<CustomerRepository>());
         services.AddScoped<ICustomersUnitOfWork>(provider => provider.GetRequiredService<CustomerRepository>());
         services.AddScoped<CustomerInputNormalizer>();
+
+        // CLI-02: stats maintained by the consumers of sale.completed / sale.voided, read side and the nightly verification.
+        services.AddScoped<CustomerStatsStore>();
+        services.AddScoped<ICustomerStatsReader, CustomerStatsReader>();
+        services.AddScoped<CustomerStatsVerifier>();
+        services.AddScheduledJob<CustomerStatsVerificationJob>();
 
         // Fiscal plugins register their own ICustomerDocumentValidator with a higher priority.
         services.AddSingleton<ICustomerDocumentValidator, ColombiaDocumentValidator>();

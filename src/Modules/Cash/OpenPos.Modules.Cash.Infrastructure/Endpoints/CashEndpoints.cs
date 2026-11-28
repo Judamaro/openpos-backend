@@ -297,12 +297,14 @@ internal static class CashEndpoints
                     [FromQuery(Name = "user_id")] Guid? userId,
                     [FromQuery(Name = "only_out_of_tolerance")] bool? onlyOutOfTolerance,
                     [FromQuery(Name = "format")] string? format,
+                    [FromQuery(Name = "delimiter")] string? delimiter,
+                    [FromQuery(Name = "page_size")] string? pageSize,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
-                (await dispatcher.Query(new CashDifferencesReportQuery(new CashReportFilters(from, to, branchId, registerId, userId, onlyOutOfTolerance ?? false, format)), ct))
-                    .ToHttpResult(value => value.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : Results.Ok(value.Body)))
+                (await dispatcher.Query(new CashDifferencesReportQuery(new CashReportFilters(from, to, branchId, registerId, userId, onlyOutOfTolerance ?? false, format, delimiter, pageSize)), ct))
+                    .ToHttpResult(value => value.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : value.JobId is { } jobId ? Results.Accepted($"/api/v1/exports/{jobId}", new { job_id = jobId, status = "PENDING", status_url = $"/api/v1/exports/{jobId}" }) : Results.Ok(value.Body)))
             .WithTags("Cash reports")
-            .WithSummary("Closed sessions with their differences, by opening date in the business time zone (max 366 days). format=csv|pdf needs reports.export. A cashier sees their own sessions (cash.session.read_own), the others need reports.cash.read")
+            .WithSummary("Closed sessions with their differences, by opening date in the business time zone (max 366 days). format=csv|pdf needs reports.export (more than 10,000 rows: 202 with an export job). A cashier sees their own sessions (cash.session.read_own), the others need reports.cash.read")
             .RequireAuthenticatedUser();
 
         endpoints.MapGet("/reports/cash-differences/by-cashier", async (
@@ -313,10 +315,12 @@ internal static class CashEndpoints
                     [FromQuery(Name = "user_id")] Guid? userId,
                     [FromQuery(Name = "only_out_of_tolerance")] bool? onlyOutOfTolerance,
                     [FromQuery(Name = "format")] string? format,
+                    [FromQuery(Name = "delimiter")] string? delimiter,
+                    [FromQuery(Name = "page_size")] string? pageSize,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
-                (await dispatcher.Query(new CashDifferencesByCashierQuery(new CashReportFilters(from, to, branchId, registerId, userId, onlyOutOfTolerance ?? false, format)), ct))
-                    .ToHttpResult(value => value.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : Results.Ok(value.Body)))
+                (await dispatcher.Query(new CashDifferencesByCashierQuery(new CashReportFilters(from, to, branchId, registerId, userId, onlyOutOfTolerance ?? false, format, delimiter, pageSize)), ct))
+                    .ToHttpResult(value => value.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : value.JobId is { } jobId ? Results.Accepted($"/api/v1/exports/{jobId}", new { job_id = jobId, status = "PENDING", status_url = $"/api/v1/exports/{jobId}" }) : Results.Ok(value.Body)))
             .WithTags("Cash reports")
             .WithSummary("Differences aggregated by cashier: sessions, surplus, shortage (negative), net, sessions out of tolerance and authorized voids")
             .RequireAuthenticatedUser();

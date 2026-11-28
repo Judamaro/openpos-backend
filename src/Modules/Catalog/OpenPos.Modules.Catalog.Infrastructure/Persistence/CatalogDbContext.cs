@@ -10,7 +10,7 @@ internal sealed class SkuSequenceRow
     public long LastValue { get; set; }
 }
 
-/// <summary>Projection of 30-day unit sales per variant; filled by a consumer of <c>sale.completed</c> in a later phase and read by the POS search ordering.</summary>
+/// <summary>Projection of 30-day unit sales per variant; filled by the consumers of <c>sale.completed</c> / <c>sale.voided</c> (F6) and read by the POS search ordering.</summary>
 internal sealed class VariantSalesStat
 {
     public Guid VariantId { get; set; }
@@ -53,6 +53,9 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options,
 
     /// <summary>Gets the sales statistics per variant.</summary>
     internal DbSet<VariantSalesStat> VariantSalesStats => Set<VariantSalesStat>();
+
+    /// <summary>Gets the daily unit sales per variant.</summary>
+    internal DbSet<VariantDailySale> VariantDailySales => Set<VariantDailySale>();
 
     /// <inheritdoc />
     protected override string Schema => SchemaName;

@@ -19,8 +19,32 @@ public sealed class IntegrationEventTypeAttribute(string type) : Attribute
     public int SchemaVersion { get; init; } = 1;
 }
 
-/// <summary>A changed field with its previous and new value (event payloads and audit diffs).</summary>
-/// <param name="Field">Name of the changed field.</param>
-/// <param name="Old">Value before the change.</param>
-/// <param name="New">Value after the change.</param>
-public sealed record FieldChange(string Field, object? Old, object? New);
+/// <summary>
+/// A changed field with its previous and new value (event payloads and audit diffs). Decimal values are stored as invariant decimal strings
+/// (<c>"0.19"</c>, never a JSON number), so no event or audit payload carries a floating point looking number (spec 0.1 / D-07).
+/// </summary>
+public sealed record FieldChange
+{
+    /// <summary>Initializes a new instance of the <see cref="FieldChange"/> record.</summary>
+    /// <param name="field">Name of the changed field.</param>
+    /// <param name="old">Value before the change.</param>
+    /// <param name="new">Value after the change.</param>
+    public FieldChange(string field, object? old, object? @new)
+    {
+        Field = field;
+        Old = Normalize(old);
+        New = Normalize(@new);
+    }
+
+    /// <summary>Gets the name of the changed field.</summary>
+    public string Field { get; init; }
+
+    /// <summary>Gets the value before the change.</summary>
+    public object? Old { get; init; }
+
+    /// <summary>Gets the value after the change.</summary>
+    public object? New { get; init; }
+
+    private static object? Normalize(object? value) =>
+        value is decimal number ? number.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) : value;
+}

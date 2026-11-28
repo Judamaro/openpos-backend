@@ -41,4 +41,10 @@ public interface ICatalogReader
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The outcome; its match is null when nothing matches.</returns>
     Task<CodeLookupOutcome> FindByCodeAsync(string code, CancellationToken cancellationToken = default);
+
+    /// <summary>The names of categories (reports show them next to the id); unknown ids are absent.</summary>
+    /// <param name="categoryIds">The categories.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The names indexed by id.</returns>
+    Task<IReadOnlyDictionary<Guid, string>> GetCategoryNamesAsync(IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken = default);
 }

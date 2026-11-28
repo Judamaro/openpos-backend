@@ -17,7 +17,7 @@ public sealed record CashSessionDifferenceDetected(
     Guid RegisterId,
     Guid BranchId,
     Guid OpenedBy,
-    decimal CashDifference,
-    decimal Tolerance,
+    [property: MoneyString] decimal CashDifference,
+    [property: MoneyString] decimal Tolerance,
     bool OutOfTolerance,
     Guid? ApprovedBy) : IIntegrationEvent;

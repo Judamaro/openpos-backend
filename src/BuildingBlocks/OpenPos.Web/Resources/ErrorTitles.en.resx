@@ -75,6 +75,8 @@
   <data name="BACKUP_NEWER_THAN_CORE" xml:space="preserve"><value>The backup is newer than this version of the system</value></data>
   <data name="IDEMPOTENCY_CONFLICT" xml:space="preserve"><value>The idempotency key was already used with a different request</value></data>
   <data name="RECEIPT_TOKEN_EXPIRED" xml:space="preserve"><value>The receipt link has expired</value></data>
+  <data name="EXPORT_EXPIRED" xml:space="preserve"><value>The export file has expired</value></data>
+  <data name="EXPORT_NOT_READY" xml:space="preserve"><value>The export is not ready yet</value></data>
   <data name="VERSION_MISMATCH" xml:space="preserve"><value>The resource version does not match</value></data>
   <data name="FILE_TOO_LARGE" xml:space="preserve"><value>The file is too large</value></data>
   <data name="INVALID_TAX_ID" xml:space="preserve"><value>Invalid tax identification</value></data>

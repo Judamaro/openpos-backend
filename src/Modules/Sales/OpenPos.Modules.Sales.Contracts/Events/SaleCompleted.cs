@@ -4,7 +4,7 @@ namespace OpenPos.Modules.Sales.Contracts.Events;
 
 /// <summary>
 /// A sale was completed (PAG-01): the whole document with its lines, taxes and payments. Reporting builds customer stats and the daily facts from it.
-/// Amounts are in <paramref name="Currency"/>; decimals travel as JSON numbers.
+/// Amounts are in <paramref name="Currency"/>;.
 /// </summary>
 /// <param name="SaleId">The sale.</param>
 /// <param name="TicketNumber">The consecutive ticket number of the register.</param>
@@ -41,13 +41,13 @@ public sealed record SaleCompleted(
     Guid CustomerId,
     string Currency,
     bool PricesIncludeTax,
-    decimal Subtotal,
-    decimal DiscountTotal,
-    decimal TaxTotal,
-    decimal Total,
-    decimal RoundingAdjustment,
-    decimal PaidTotal,
-    decimal ChangeTotal,
+    [property: MoneyString] decimal Subtotal,
+    [property: MoneyString] decimal DiscountTotal,
+    [property: MoneyString] decimal TaxTotal,
+    [property: MoneyString] decimal Total,
+    [property: MoneyString] decimal RoundingAdjustment,
+    [property: MoneyString] decimal PaidTotal,
+    [property: MoneyString] decimal ChangeTotal,
     bool OfflineOrigin,
     DateTimeOffset IssuedAt,
     DateTimeOffset CompletedAt,

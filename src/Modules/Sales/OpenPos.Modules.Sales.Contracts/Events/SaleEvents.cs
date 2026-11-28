@@ -19,7 +19,7 @@ public sealed record SaleDiscarded(
     Guid CashSessionId,
     Guid CashierId,
     int LineCount,
-    decimal Total,
+    [property: MoneyString] decimal Total,
     string Reason) : IIntegrationEvent;
 
 /// <summary>A discount above the role limit was applied with a supervisor override (POS-03). <c>LineId</c> is null for a document discount.</summary>
@@ -42,10 +42,10 @@ public sealed record SaleDiscountApplied(
     Guid? LineId,
     string Scope,
     string DiscountType,
-    decimal DiscountValue,
+    [property: MoneyString] decimal DiscountValue,
     string? ReasonCode,
-    decimal EffectivePercent,
-    decimal LimitPercent,
+    [property: RateString] decimal EffectivePercent,
+    [property: RateString] decimal LimitPercent,
     Guid ActorId,
     Guid AuthorizedBy,
     bool ViaOverrideToken) : IIntegrationEvent;

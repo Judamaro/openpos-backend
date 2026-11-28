@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Reporting.Infrastructure.Services;
+
+/// <summary>
+/// Dapper implementation of <see cref="IFactsStore"/>. Writes are upserts that add to the existing figures, so concurrent deliveries of different
+/// sales to the same day cannot lose an update. Reads go through the module DbContext.
+/// </summary>
+/// <param name="session">The database session (the transaction of the outbox delivery or of the job).</param>
+/// <param name="context">The module DbContext (reads).</param>
+internal sealed class FactsStore(IDbSession session, ReportingDbContext context) : IFactsStore
+{
+    private const string UpsertSales =
+        """
+        INSERT INTO reporting.sales_daily_facts AS f
+            (date, branch_id, register_id, cashier_id, variant_id, category_id, units, gross, discounts, net, tax, total, cost, sales_count, category_sales_count, variant_sales_count)
+        VALUES (@Date, @BranchId, @RegisterId, @CashierId, @VariantId, @CategoryId, @Units, @Gross, @Discounts, @Net, @Tax, @Total, @Cost, @SalesCount, @CategorySalesCount, @VariantSalesCount)
+        ON CONFLICT (date, branch_id, register_id, cashier_id, variant_id) DO UPDATE
+           SET category_id = EXCLUDED.category_id, units = f.units + EXCLUDED.units, gross = f.gross + EXCLUDED.gross, discounts = f.discounts + EXCLUDED.discounts,
+               net = f.net + EXCLUDED.net, tax = f.tax + EXCLUDED.tax, total = f.total + EXCLUDED.total, cost = f.cost + EXCLUDED.cost,
+               sales_count = f.sales_count + EXCLUDED.sales_count, category_sales_count = f.category_sales_count + EXCLUDED.category_sales_count,
+               variant_sales_count = f.variant_sales_count + EXCLUDED.variant_sales_count
+        """;
+
+    private const string UpsertSalesVoid =
+        """
+        INSERT INTO reporting.sales_void_facts AS f
+            (sale_date, void_date, branch_id, register_id, cashier_id, variant_id, category_id, units, gross, discounts, net, tax, total, cost, sales_count, category_sales_count, variant_sales_count)
+        VALUES (@SaleDate, @VoidDate, @BranchId, @RegisterId, @CashierId, @VariantId, @CategoryId, @Units, @Gross, @Discounts, @Net, @Tax, @Total, @Cost, @SalesCount, @CategorySalesCount, @VariantSalesCount)
+        ON CONFLICT (sale_date, void_date, branch_id, register_id, cashier_id, variant_id) DO UPDATE
+           SET category_id = EXCLUDED.category_id, units = f.units + EXCLUDED.units, gross = f.gross + EXCLUDED.gross, discounts = f.discounts + EXCLUDED.discounts,
+               net = f.net + EXCLUDED.net, tax = f.tax + EXCLUDED.tax, total = f.total + EXCLUDED.total, cost = f.cost + EXCLUDED.cost,
+               sales_count = f.sales_count + EXCLUDED.sales_count, category_sales_count = f.category_sales_count + EXCLUDED.category_sales_count,
+               variant_sales_count = f.variant_sales_count + EXCLUDED.variant_sales_count
+        """;
+
+    private const string UpsertPayments =
+        """
+        INSERT INTO reporting.payments_daily_facts AS f (date, branch_id, register_id, cashier_id, method_id, method_name, amount, payment_count)
+        VALUES (@Date, @BranchId, @RegisterId, @CashierId, @MethodId, @MethodName, @Amount, @Count)
+        ON CONFLICT (date, branch_id, register_id, cashier_id, method_id) DO UPDATE
+           SET method_name = EXCLUDED.method_name, amount = f.amount + EXCLUDED.amount, payment_count = f.payment_count + EXCLUDED.payment_count
+        """;
+
+    private const string UpsertPaymentsVoid =
+        """
+        INSERT INTO reporting.payments_void_facts AS f (sale_date, void_date, branch_id, register_id, cashier_id, method_id, method_name, amount, payment_count)
+        VALUES (@SaleDate, @VoidDate, @BranchId, @RegisterId, @CashierId, @MethodId, @MethodName, @Amount, @Count)
+        ON CONFLICT (sale_date, void_date, branch_id, register_id, cashier_id, method_id) DO UPDATE
+           SET method_name = EXCLUDED.method_name, amount = f.amount + EXCLUDED.amount, payment_count = f.payment_count + EXCLUDED.payment_count
+        """;
+
+    /// <inheritdoc />
+    public async Task AddSaleAsync(FactSet facts, CancellationToken cancellationToken)
+    {
+        foreach (var row in facts.Sales)
+        {
+            await session.ExecuteAsync(UpsertSales, Sales(row), cancellationToken);
+        }
+
+        foreach (var row in facts.Payments)
+        {
+            await session.ExecuteAsync(UpsertPayments, Payment(row), cancellationToken);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task AddVoidAsync(IReadOnlyList<SalesVoidFact> sales, IReadOnlyList<PaymentVoidFact> payments, CancellationToken cancellationToken)
+    {
+        foreach (var row in sales)
+        {
+            await session.ExecuteAsync(UpsertSalesVoid, SalesVoid(row), cancellationToken);
+        }
+
+        foreach (var row in payments)
+        {
+            await session.ExecuteAsync(UpsertPaymentsVoid, PaymentVoid(row), cancellationToken);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<FactSnapshot> LoadAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+        new(
+            await context.SalesDailyFacts.AsNoTracking().Where(fact => fact.Date >= from && fact.Date <= to).ToListAsync(cancellationToken),
+            await context.SalesVoidFacts.AsNoTracking().Where(fact => (fact.SaleDate >= from && fact.SaleDate <= to) || (fact.VoidDate >= from && fact.VoidDate <= to)).ToListAsync(cancellationToken),
+            await context.PaymentDailyFacts.AsNoTracking().Where(fact => fact.Date >= from && fact.Date <= to).ToListAsync(cancellationToken),
+            await context.PaymentVoidFacts.AsNoTracking().Where(fact => (fact.SaleDate >= from && fact.SaleDate <= to) || (fact.VoidDate >= from && fact.VoidDate <= to)).ToListAsync(cancellationToken));
+
+    /// <inheritdoc />
+    public async Task ReplaceAsync(DateOnly from, DateOnly to, FactSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        var range = new { from = Date(from), to = Date(to) };
+        await session.ExecuteAsync("DELETE FROM reporting.sales_daily_facts WHERE date >= @from AND date <= @to", range, cancellationToken);
+        await session.ExecuteAsync("DELETE FROM reporting.payments_daily_facts WHERE date >= @from AND date <= @to", range, cancellationToken);
+        await session.ExecuteAsync("DELETE FROM reporting.sales_void_facts WHERE (sale_date >= @from AND sale_date <= @to) OR (void_date >= @from AND void_date <= @to)", range, cancellationToken);
+        await session.ExecuteAsync("DELETE FROM reporting.payments_void_facts WHERE (sale_date >= @from AND sale_date <= @to) OR (void_date >= @from AND void_date <= @to)", range, cancellationToken);
+        await AddSaleAsync(new FactSet(snapshot.Sales, snapshot.Payments), cancellationToken);
+        await AddVoidAsync(snapshot.SalesVoids, snapshot.PaymentVoids, cancellationToken);
+    }
+
+    private static DateTime Date(DateOnly date) => date.ToDateTime(TimeOnly.MinValue);
+
+    private static object Sales(SalesDailyFact row) => new
+    {
+        Date = Date(row.Date), row.BranchId, row.RegisterId, row.CashierId, row.VariantId, row.CategoryId, row.Units, row.Gross, row.Discounts, row.Net, row.Tax, row.Total, row.Cost,
+        row.SalesCount, row.CategorySalesCount, row.VariantSalesCount,
+    };
+
+    private static object SalesVoid(SalesVoidFact row) => new
+    {
+        SaleDate = Date(row.SaleDate), VoidDate = Date(row.VoidDate), row.BranchId, row.RegisterId, row.CashierId, row.VariantId, row.CategoryId, row.Units, row.Gross, row.Discounts, row.Net,
+        row.Tax, row.Total, row.Cost, row.SalesCount, row.CategorySalesCount, row.VariantSalesCount,
+    };
+
+    private static object Payment(PaymentDailyFact row) => new
+    {
+        Date = Date(row.Date), row.BranchId, row.RegisterId, row.CashierId, row.MethodId, row.MethodName, row.Amount, row.Count,
+    };
+
+    private static object PaymentVoid(PaymentVoidFact row) => new
+    {
+        SaleDate = Date(row.SaleDate), VoidDate = Date(row.VoidDate), row.BranchId, row.RegisterId, row.CashierId, row.MethodId, row.MethodName, row.Amount, row.Count,
+    };
+}

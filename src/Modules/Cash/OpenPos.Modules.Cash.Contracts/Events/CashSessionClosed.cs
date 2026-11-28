@@ -22,8 +22,8 @@ public sealed record CashSessionClosed(
     long Number,
     Guid OpenedBy,
     Guid ClosedBy,
-    decimal ExpectedCash,
-    decimal CountedCash,
-    decimal CashDifference,
-    decimal FloatLeft,
+    [property: MoneyString] decimal ExpectedCash,
+    [property: MoneyString] decimal CountedCash,
+    [property: MoneyString] decimal CashDifference,
+    [property: MoneyString] decimal FloatLeft,
     Guid? ApprovedBy) : IIntegrationEvent;

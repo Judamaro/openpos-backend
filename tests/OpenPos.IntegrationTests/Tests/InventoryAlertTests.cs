@@ -30,8 +30,8 @@ public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestB
         Assert.Equal(branch, payload["branch_id"]!.GetValue<Guid>());
         Assert.Equal(item.Id, payload["variant_id"]!.GetValue<Guid>());
         Assert.Equal("UMB-1", payload["sku"]!.GetValue<string>());
-        Assert.Equal(4m, payload["on_hand"]!.GetValue<decimal>());
-        Assert.Equal(5m, payload["threshold"]!.GetValue<decimal>());
+        Assert.Equal("4.000", payload["on_hand"]!.GetValue<string>());
+        Assert.Equal("5.000", payload["threshold"]!.GetValue<string>());
 
         var alert = (await AlertsAsync(admin, branch, "ACTIVE")).Single()!;
         Assert.Equal("UMB-1", alert["sku"]!.GetValue<string>());

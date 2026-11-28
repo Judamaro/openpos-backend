@@ -17,5 +17,5 @@ public sealed record CashSessionOpened(
     Guid BranchId,
     long Number,
     Guid OpenedBy,
-    decimal OpeningFloat,
-    decimal? SuggestedFloat) : IIntegrationEvent;
+    [property: MoneyString] decimal OpeningFloat,
+    [property: MoneyString] decimal? SuggestedFloat) : IIntegrationEvent;

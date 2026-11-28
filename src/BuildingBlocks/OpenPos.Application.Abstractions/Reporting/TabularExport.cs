@@ -100,6 +100,20 @@ public sealed record ExportedFile(byte[] Content, string ContentType, string Fil
 /// <param name="Delimiter">Field delimiter.</param>
 public sealed record CsvExportOptions(char Delimiter = ',');
 
+/// <summary>Paper size of a PDF report (REP-02 RN-2).</summary>
+public enum PdfPageSize
+{
+    /// <summary>ISO A4.</summary>
+    A4,
+
+    /// <summary>US Letter.</summary>
+    Letter,
+}
+
+/// <summary>Options of the PDF exporter.</summary>
+/// <param name="PageSize">Paper size.</param>
+public sealed record PdfExportOptions(PdfPageSize PageSize = PdfPageSize.A4);
+
 /// <summary>Formats shared by the exporters: invariant culture, dot as decimal separator and no thousands separator (REP-02 RN-1).</summary>
 public static class TabularFormat
 {
@@ -133,8 +147,9 @@ public interface ITabularExporter
     /// <returns>The CSV file.</returns>
     ExportedFile ToCsv(TabularReport report, CsvExportOptions? options = null);
 
-    /// <summary>A4 PDF with the report heading and the table.</summary>
+    /// <summary>PDF (A4 or Letter) with the report heading and the table.</summary>
     /// <param name="report">Report to export.</param>
+    /// <param name="options">PDF options, or null for A4.</param>
     /// <returns>The PDF file.</returns>
-    ExportedFile ToPdf(TabularReport report);
+    ExportedFile ToPdf(TabularReport report, PdfExportOptions? options = null);
 }

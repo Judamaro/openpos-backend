@@ -19,7 +19,7 @@ public sealed record CashMovementRecorded(
     Guid BranchId,
     int Number,
     string Type,
-    decimal Amount,
+    [property: MoneyString] decimal Amount,
     string ReasonCode,
     Guid? ReversesId,
     Guid? AuthorizedBy) : IIntegrationEvent;

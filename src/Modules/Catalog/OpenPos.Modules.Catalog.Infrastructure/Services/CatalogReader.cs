@@ -33,6 +33,24 @@ internal sealed class CatalogReader(IDbSession session, IOptions<ScaleBarcodeOpt
         return rows.Select(row => row.ToModel()).ToDictionary(item => item.VariantId);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> GetCategoryNamesAsync(IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken = default)
+    {
+        if (categoryIds.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var rows = await session.QueryAsync<CategoryNameRow>("SELECT id, name FROM catalog.categories WHERE id = ANY(@ids)", new { ids = categoryIds.ToArray() }, cancellationToken);
+        return rows.ToDictionary(row => row.Id, row => row.Name);
+    }
+
+    private sealed class CategoryNameRow
+    {
+        public Guid Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+    }
+
     public async Task<IReadOnlyDictionary<string, SellableVariant>> FindBySkusAsync(IReadOnlyCollection<string> skus, CancellationToken cancellationToken = default)
     {
         if (skus.Count == 0)

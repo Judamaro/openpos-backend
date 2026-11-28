@@ -54,7 +54,7 @@ public sealed record ProductArchived(Guid ProductId, Guid VariantId, string Sku)
 /// <param name="NewCost">The cost after the change.</param>
 /// <param name="Reason">The reason given, if any.</param>
 [IntegrationEventType("price.changed")]
-public sealed record PriceChanged(Guid VariantId, Guid ProductId, string Sku, decimal? OldPrice, decimal NewPrice, decimal? OldCost, decimal NewCost, string? Reason)
+public sealed record PriceChanged(Guid VariantId, Guid ProductId, string Sku, [property: MoneyString] decimal? OldPrice, [property: MoneyString] decimal NewPrice, [property: MoneyString] decimal? OldCost, [property: MoneyString] decimal NewCost, string? Reason)
     : IIntegrationEvent;
 
 /// <summary>Published when a product import finishes.</summary>

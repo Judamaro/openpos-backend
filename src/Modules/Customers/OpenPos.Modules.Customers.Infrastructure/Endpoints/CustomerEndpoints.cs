@@ -42,6 +42,23 @@ internal static class CustomerEndpoints
             .WithSummary("A customer")
             .RequirePermission(PermissionCodes.CustomersRead);
 
+        group.MapGet("/{id:guid}/sales", async (
+                    Guid id,
+                    [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "from")] DateTimeOffset? from,
+                    [FromQuery(Name = "to")] DateTimeOffset? to,
+                    [FromQuery(Name = "limit")] int? limit,
+                    IDispatcher dispatcher,
+                    CancellationToken cancellationToken) =>
+                (await dispatcher.Query(new ListCustomerSalesQuery(id, from, to, cursor, limit), cancellationToken)).ToHttpResult(page => Results.Ok(new { data = page.Data, next_cursor = page.NextCursor })))
+            .WithSummary("Purchase history of the customer, newest first (COMPLETED and VOIDED marked). The lines need customers.history.read")
+            .RequirePermission(PermissionCodes.CustomersRead);
+
+        group.MapGet("/{id:guid}/stats", async (Guid id, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+                (await dispatcher.Query(new GetCustomerStatsQuery(id), cancellationToken)).ToHttpResult())
+            .WithSummary("Purchases, total spent (voided sales excluded), average ticket, last purchase and top 5 products")
+            .RequirePermission(PermissionCodes.CustomersRead);
+
         group.MapPatch("/{id:guid}", async (Guid id, UpdateCustomerRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken cancellationToken) =>
                 (await dispatcher.Send(
                     new UpdateCustomerCommand(

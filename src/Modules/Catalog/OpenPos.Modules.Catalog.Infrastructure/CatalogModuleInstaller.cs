@@ -13,6 +13,7 @@ public sealed class CatalogModuleInstaller : IModuleInstaller
     {
         services.AddModuleDbContext<CatalogDbContext>(CatalogDbContext.SchemaName);
         services.AddHandlersFromAssembly(typeof(CreateTaxRateCommand).Assembly);
+        services.AddHandlersFromAssembly(typeof(CatalogModuleInstaller).Assembly);
         services.Configure<ScaleBarcodeOptions>(configuration.GetSection(ScaleBarcodeOptions.Section));
 
         services.AddScoped<ICatalogUnitOfWork, CatalogUnitOfWork>();
@@ -44,6 +45,10 @@ public sealed class CatalogModuleInstaller : IModuleInstaller
         // Import jobs: the import_jobs table is the queue, polled by the worker (and run synchronously by integration tests).
         services.AddScoped<IImportJobProcessor, ImportJobProcessor>();
         services.AddScheduledJob<ImportJobsPollingJob>();
+
+        // CAT-04 RN-3: 30-day unit sales per variant, from sale.completed / sale.voided.
+        services.AddScoped<VariantSalesStatsProjector>();
+        services.AddScheduledJob<VariantSalesStatsRefreshJob>();
 
         services.AddSingleton<IExceptionMapper, CatalogUniqueViolationMapper>();
     }

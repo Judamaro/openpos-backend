@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Reporting.Application.Dashboard;
+
+/// <summary>The dashboard (REP-03). <c>sales_by_hour</c> always describes today, because the facts are daily.</summary>
+/// <param name="Currency">The currency of the amounts.</param>
+/// <param name="Period">The period requested.</param>
+/// <param name="From">First day of the period.</param>
+/// <param name="To">Last day of the period (today).</param>
+/// <param name="BranchId">The branch asked for, or null for all the branches of the caller.</param>
+/// <param name="Kpis">Headline figures.</param>
+/// <param name="Comparison">Comparison with the previous week.</param>
+/// <param name="SalesByHour">Today's sales by hour.</param>
+/// <param name="TopProducts">The ten best sellers by net sales.</param>
+/// <param name="PaymentMix">The payment mix.</param>
+/// <param name="OpenRegisters">Registers with an open session.</param>
+/// <param name="ActiveStockAlerts">Active low-stock alerts.</param>
+/// <param name="CashDifferencesWeek">Cash differences of this week.</param>
+/// <param name="Margin">Gross margin, null without <c>reports.margin.read</c>.</param>
+/// <param name="GeneratedAt">When the figures were computed (they may be up to 60 seconds old).</param>
+public sealed record DashboardDto(
+    string Currency,
+    string Period,
+    DateOnly From,
+    DateOnly To,
+    Guid? BranchId,
+    DashboardKpisDto Kpis,
+    DashboardComparisonDto Comparison,
+    IReadOnlyList<DashboardHourDto> SalesByHour,
+    IReadOnlyList<DashboardProductDto> TopProducts,
+    IReadOnlyList<DashboardPaymentMixDto> PaymentMix,
+    DashboardOpenRegistersDto OpenRegisters,
+    int ActiveStockAlerts,
+    DashboardCashDifferencesDto CashDifferencesWeek,
+    DashboardMarginDto? Margin,
+    DateTimeOffset GeneratedAt);

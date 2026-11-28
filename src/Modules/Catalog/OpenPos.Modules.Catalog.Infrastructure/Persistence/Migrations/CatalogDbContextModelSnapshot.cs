@@ -647,6 +647,29 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("sku_sequences", "catalog");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Infrastructure.Persistence.VariantDailySale", b =>
+                {
+                    b.Property<Guid>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<decimal>("Units")
+                        .HasColumnType("numeric(19,3)")
+                        .HasColumnName("units");
+
+                    b.HasKey("VariantId", "Day")
+                        .HasName("pk_variant_daily_sales");
+
+                    b.HasIndex("Day")
+                        .HasDatabaseName("ix_variant_daily_sales_day");
+
+                    b.ToTable("variant_daily_sales", "catalog");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Catalog.Infrastructure.Persistence.VariantSalesStat", b =>
                 {
                     b.Property<Guid>("VariantId")

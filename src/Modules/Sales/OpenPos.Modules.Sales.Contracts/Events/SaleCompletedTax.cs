@@ -9,4 +9,4 @@ namespace OpenPos.Modules.Sales.Contracts.Events;
 /// <param name="FiscalCode">The fiscal code, if any.</param>
 /// <param name="TaxableBase">The sum of the bases.</param>
 /// <param name="TaxAmount">The sum of the tax amounts.</param>
-public sealed record SaleCompletedTax(string Name, string Type, decimal Rate, string? FiscalCode, decimal TaxableBase, decimal TaxAmount);
+public sealed record SaleCompletedTax(string Name, string Type, [property: RateString] decimal Rate, string? FiscalCode, [property: MoneyString] decimal TaxableBase, [property: MoneyString] decimal TaxAmount);

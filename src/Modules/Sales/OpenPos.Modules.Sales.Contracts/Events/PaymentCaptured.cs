@@ -28,8 +28,8 @@ public sealed record PaymentCaptured(
     string MethodCode,
     string Kind,
     string Currency,
-    decimal Amount,
-    decimal? TenderedAmount,
-    decimal ChangeAmount,
+    [property: MoneyString] decimal Amount,
+    [property: MoneyString] decimal? TenderedAmount,
+    [property: MoneyString] decimal ChangeAmount,
     string? Reference,
     DateTimeOffset CapturedAt) : IIntegrationEvent;

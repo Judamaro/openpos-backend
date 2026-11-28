@@ -19,8 +19,8 @@ public sealed record SaleCompletedPayment(
     string MethodCode,
     string MethodName,
     string Kind,
-    decimal Amount,
-    decimal? TenderedAmount,
-    decimal ChangeAmount,
+    [property: MoneyString] decimal Amount,
+    [property: MoneyString] decimal? TenderedAmount,
+    [property: MoneyString] decimal ChangeAmount,
     string? Reference,
     string Status);

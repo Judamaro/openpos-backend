@@ -22,6 +22,12 @@ public sealed class CashModuleInstaller : IModuleInstaller
         services.AddScoped<IRegisterCashSettingsRepository>(sp => sp.GetRequiredService<CashStore>());
         services.AddScoped<ICashUnitOfWork>(sp => sp.GetRequiredService<CashStore>());
         services.AddScoped<ICashQueries, CashQueries>();
+        services.AddScoped<ICashDashboardQuery, CashDashboardQuery>();
+
+        // REP-02: the export worker rebuilds the CAJ-03 reports by name.
+        services.AddScoped<CashReportHandlers>();
+        services.AddScoped<IReportDefinition>(provider => new CashReportDefinition("cash-differences", provider.GetRequiredService<CashReportHandlers>()));
+        services.AddScoped<IReportDefinition>(provider => new CashReportDefinition("cash-differences-by-cashier", provider.GetRequiredService<CashReportHandlers>()));
 
         services.AddScoped<CashSessionAccess>();
         services.AddScoped<BreakdownFactory>();

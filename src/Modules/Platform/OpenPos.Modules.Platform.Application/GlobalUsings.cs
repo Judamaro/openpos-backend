@@ -16,5 +16,6 @@ global using OpenPos.Modules.Platform.Application.Export;
 global using OpenPos.Modules.Platform.Contracts;
 global using OpenPos.Modules.Platform.Domain;
 global using OpenPos.SharedKernel;
+global using OpenPos.SharedKernel.Domain;
 global using OpenPos.SharedKernel.Results;
 global using OpenPos.SharedKernel.Time;

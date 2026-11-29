@@ -296,6 +296,31 @@ public abstract class ApiTestBase(OpenPosFixture fixture) : IAsyncLifetime
             ("role", roleId));
     }
 
+    /// <summary>
+    /// PUTs <paramref name="body"/> to <paramref name="url"/> with the current version as <c>If-Match</c>, read with a GET of
+    /// <paramref name="readUrl"/> (default: the same URL). Without a readable ETag the request goes out without the header.
+    /// </summary>
+    protected async Task<HttpResponseMessage> PutLatestAsync(HttpClient client, string url, object body, string? readUrl = null)
+    {
+        var read = await client.GetAsync(readUrl ?? url);
+        using var request = new HttpRequestMessage(HttpMethod.Put, url) { Content = JsonContent.Create(body, options: Json) };
+        if (read.Headers.ETag is { } tag)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", tag.Tag);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    /// <summary>The <c>after</c> payload of the single <c>security.permission_denied</c> audit entry with the code, or null when there is none.</summary>
+    protected async Task<JsonNode?> DeniedAuditAsync(string code)
+    {
+        var rows = await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'code' = @code", ("code", code));
+        Assert.True(rows <= 1, $"{rows} denial entries for {code}");
+        var json = await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'code' = @code", ("code", code));
+        return json is null ? null : JsonNode.Parse(json);
+    }
+
     protected async Task<T?> ScalarAsync<T>(string sql, params (string Name, object? Value)[] parameters)
     {
         await using var connection = new NpgsqlConnection(Fixture.ConnectionString);

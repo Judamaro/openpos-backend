@@ -86,4 +86,78 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         Assert.Contains(checkout, operation => operation["x-accepts-idempotency-key"]!.GetValue<bool>() && operation["parameters"]!.AsArray().Any(parameter => parameter!["name"]!.GetValue<string>() == "Idempotency-Key"));
         Assert.Contains(checkout, operation => operation["x-accepts-if-match"]!.GetValue<bool>() && operation["parameters"]!.AsArray().Any(parameter => parameter!["name"]!.GetValue<string>() == "If-Match"));
     }
+
+    private static JsonNode OperationOf(JsonNode document, string method, string rawPath)
+    {
+        var path = System.Text.RegularExpressions.Regex.Replace(rawPath, ":[a-z]+}", "}").TrimEnd('/');
+        return document["paths"]?[path]?[method.ToLowerInvariant()] ?? throw new InvalidOperationException($"{method} {path} is not in the document");
+    }
+
+    private static bool AcceptsHeader(JsonNode operation, string flag, string header) =>
+        operation[flag]!.GetValue<bool>() && operation["parameters"]!.AsArray().Any(parameter => parameter!["name"]!.GetValue<string>() == header);
+
+    [Theory]
+    [InlineData("/api/v1/sales/")]
+    [InlineData("/api/v1/sales/{id:guid}/complete")]
+    [InlineData("/api/v1/sales/{id:guid}/void")]
+    [InlineData("/api/v1/cash-sessions/")]
+    [InlineData("/api/v1/cash-sessions/{id:guid}/movements")]
+    [InlineData("/api/v1/cash-movements/{id:guid}/reverse")]
+    [InlineData("/api/v1/stock-adjustments/")]
+    [InlineData("/api/v1/stock-adjustments/{id:guid}/post")]
+    [InlineData("/api/v1/stock-adjustments/{id:guid}/reverse")]
+    [InlineData("/api/v1/imports/initial-stock")]
+    public async Task Document_MarksEveryBusinessDocumentPostAsAcceptingIdempotencyKey(string route)
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, "POST", route.TrimEnd('/'));
+
+        Assert.True(AcceptsHeader(operation, "x-accepts-idempotency-key", "Idempotency-Key"), route);
+        Assert.Contains("IDEMPOTENCY_CONFLICT", operation["x-error-codes"]!.AsArray().Select(code => code!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Document_MarksEveryPutAndPatchAsRequiringIfMatchExceptTheLogoUpload()
+    {
+        var document = await DocumentAsync();
+        var checkedOperations = 0;
+        var withoutIfMatch = new List<string>();
+
+        foreach (var endpoint in ApiEndpoints())
+        {
+            foreach (var method in endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Where(method => method is "PUT" or "PATCH"))
+            {
+                var operation = OperationOf(document, method, endpoint.RoutePattern.RawText!);
+                checkedOperations++;
+                if (!AcceptsHeader(operation, "x-accepts-if-match", "If-Match"))
+                {
+                    withoutIfMatch.Add($"{method} {endpoint.RoutePattern.RawText}");
+                }
+            }
+        }
+
+        Assert.True(checkedOperations >= 20, $"only {checkedOperations} PUT/PATCH operations found");
+        Assert.Equal(["PUT /api/v1/settings/business/logo"], withoutIfMatch);
+    }
+
+    [Fact]
+    public async Task Document_ListsTheHandlerEvaluatedPermissionsAsConditional()
+    {
+        var document = await DocumentAsync();
+
+        string[] Conditional(string method, string path) => OperationOf(document, method, path)["x-permission-conditional"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray();
+
+        Assert.Equal("sales.create", OperationOf(document, "POST", "/api/v1/sales/{id:guid}/void")["x-permission"]!.GetValue<string>());
+        Assert.Contains("sales.void", Conditional("POST", "/api/v1/sales/{id:guid}/void"));
+        Assert.Contains("sales.void.closed_session", Conditional("POST", "/api/v1/sales/{id:guid}/void"));
+        Assert.Contains("sales.receipt.reprint", Conditional("POST", "/api/v1/sales/{id:guid}/reprint"));
+        Assert.Contains("sales.price.override", Conditional("PATCH", "/api/v1/sales/{id:guid}/lines/{lineId:guid}"));
+        Assert.Contains("sales.discount.apply_above_limit", Conditional("PUT", "/api/v1/sales/{id:guid}/discount"));
+        Assert.Contains("cash.movement.approve", Conditional("POST", "/api/v1/cash-sessions/{id:guid}/movements"));
+        Assert.Contains("cash.difference.approve", Conditional("POST", "/api/v1/cash-sessions/{id:guid}/close"));
+        Assert.Contains("inventory.adjust.approve", Conditional("POST", "/api/v1/stock-adjustments/{id:guid}/post"));
+        Assert.Contains("reports.cash.read", Conditional("GET", "/api/v1/reports/cash-differences"));
+        Assert.Null(OperationOf(document, "GET", "/api/v1/sales/{id:guid}")["x-permission-conditional"]);
+    }
 }

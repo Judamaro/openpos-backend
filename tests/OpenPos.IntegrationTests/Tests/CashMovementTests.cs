@@ -102,6 +102,7 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
         Assert.Equal("CASH_MOVEMENT_APPROVAL_REQUIRED", problem["code"]!.GetValue<string>());
         Assert.Equal(500000m, Dec(problem["threshold"]));
         Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM cash.cash_movements")));
+        Assert.Equal("cash.movement.approve", (await DeniedAuditAsync("CASH_MOVEMENT_APPROVAL_REQUIRED"))!["permission"]!.GetValue<string>());
 
         // Exactly at the threshold it is still the cashier's call.
         Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "OUT", "500000.0000", "VAULT_DROP")).StatusCode);
@@ -142,7 +143,7 @@ public sealed class CashMovementTests(OpenPosFixture fixture) : CashTestBase(fix
     {
         var (cashier, id, _) = await OpenWithSalesAsync(cashSales: 0);
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { withdrawal_approval_threshold = 30000 }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { withdrawal_approval_threshold = 30000 })).StatusCode);
 
         Assert.Equal("CASH_MOVEMENT_APPROVAL_REQUIRED", (await FailureAsync(await MoveAsync(cashier.Client, id, "OUT", "40000.0000", "PETTY_EXPENSE"))).Code);
         Assert.Equal(HttpStatusCode.Created, (await MoveAsync(cashier.Client, id, "OUT", "30000.0000", "PETTY_EXPENSE")).StatusCode);

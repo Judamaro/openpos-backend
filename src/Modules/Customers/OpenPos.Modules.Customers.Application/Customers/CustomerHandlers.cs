@@ -48,10 +48,17 @@ internal sealed class CustomerHandlers(
         await customers.GetAsync(query.Id, cancellationToken) is { } customer ? CustomerDto.From(customer) : CustomerErrors.NotFound();
 
     /// <inheritdoc />
-    public async Task<Result<CustomerExportDto>> Handle(ExportCustomerQuery query, CancellationToken cancellationToken) =>
-        await customers.GetAsync(query.Id, cancellationToken) is { } customer
-            ? new CustomerExportDto(clock.UtcNow, CustomerDto.From(customer))
-            : CustomerErrors.NotFound();
+    public async Task<Result<CustomerExportDto>> Handle(ExportCustomerQuery query, CancellationToken cancellationToken)
+    {
+        if (await customers.GetAsync(query.Id, cancellationToken) is not { } customer)
+        {
+            return CustomerErrors.NotFound();
+        }
+
+        // Personal data leaves the system (habeas data): the export is audited (SEG-01 RN-1).
+        await audit.RecordAsync(new AuditEntry("customers.customer.exported", "customer", customer.Id.ToString()), cancellationToken);
+        return new CustomerExportDto(clock.UtcNow, CustomerDto.From(customer));
+    }
 
     /// <inheritdoc />
     public async Task<Result<CustomerDto>> Handle(CreateCustomerCommand command, CancellationToken cancellationToken)

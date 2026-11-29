@@ -9,19 +9,21 @@ namespace OpenPos.Modules.Cash.Application.Settings;
 /// <param name="OpeningDifferenceThreshold">Opening-float difference that needs a note.</param>
 /// <param name="ClosingTolerance">Largest closing difference accepted without approval.</param>
 /// <param name="WithdrawalApprovalThreshold">Withdrawal amount above which a supervisor must approve; null means never.</param>
+/// <param name="Version">Optimistic-concurrency version (the <c>ETag</c>); 0 while nothing is stored.</param>
 public sealed record RegisterCashSettingsDto(
     Guid RegisterId,
     bool AllowSharedSession,
     bool BlindClose,
     [property: MoneyString] decimal OpeningDifferenceThreshold,
     [property: MoneyString] decimal ClosingTolerance,
-    [property: MoneyString] decimal? WithdrawalApprovalThreshold)
+    [property: MoneyString] decimal? WithdrawalApprovalThreshold,
+    int Version) : IVersioned
 {
     /// <summary>Maps the entity to its DTO.</summary>
     /// <param name="s">The s.</param>
     /// <returns>The DTO.</returns>
     public static RegisterCashSettingsDto From(RegisterCashSettings s) =>
-        new(s.RegisterId, s.AllowSharedSession, s.BlindClose, s.OpeningDifferenceThreshold, s.ClosingTolerance, s.WithdrawalApprovalThreshold);
+        new(s.RegisterId, s.AllowSharedSession, s.BlindClose, s.OpeningDifferenceThreshold, s.ClosingTolerance, s.WithdrawalApprovalThreshold, s.Version);
 }
 
 /// <summary>GET /registers/{id}/cash-settings: the cash settings of a register (defaults when none were stored).</summary>
@@ -36,7 +38,8 @@ public sealed record SetRegisterCashSettingsCommand(
     bool BlindClose,
     decimal OpeningDifferenceThreshold,
     decimal ClosingTolerance,
-    decimal? WithdrawalApprovalThreshold) : ICommand<RegisterCashSettingsDto>;
+    decimal? WithdrawalApprovalThreshold,
+    int ExpectedVersion) : ICommand<RegisterCashSettingsDto>;
 
 internal sealed class RegisterCashSettingsHandlers(
     IRegisterCashSettingsRepository settings,
@@ -65,7 +68,14 @@ internal sealed class RegisterCashSettingsHandlers(
         }
 
         var stored = await settings.FindAsync(command.RegisterId, cancellationToken);
-        var before = RegisterCashSettingsDto.From(stored ?? RegisterCashSettings.DefaultsFor(command.RegisterId));
+        var current = stored ?? RegisterCashSettings.DefaultsFor(command.RegisterId);
+        var version = current.EnsureVersion(command.ExpectedVersion);
+        if (version.IsFailure)
+        {
+            return version.Error;
+        }
+
+        var before = RegisterCashSettingsDto.From(current);
         if (stored is null)
         {
             var created = RegisterCashSettings.Create(
@@ -98,7 +108,7 @@ internal sealed class RegisterCashSettingsHandlers(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        var after = RegisterCashSettingsDto.From(stored);
+        var after = RegisterCashSettingsDto.From(stored) with { Version = command.ExpectedVersion + 1 };
         await audit.RecordAsync(new AuditEntry("cash.register_settings.updated", "register", command.RegisterId.ToString(), Before: before, After: after), cancellationToken);
         return after;
     }

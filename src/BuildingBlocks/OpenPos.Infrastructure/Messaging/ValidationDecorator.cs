@@ -2,7 +2,10 @@
 
 namespace OpenPos.Infrastructure.Messaging;
 
-/// <summary>Runs every FluentValidation validator of the request and returns <c>VALIDATION_FAILED</c> with per-field errors.</summary>
+/// <summary>
+/// Runs every FluentValidation validator of the request, checks that client-chosen identifiers are UUID v7 (D-06) and returns
+/// <c>VALIDATION_FAILED</c> with per-field errors.
+/// </summary>
 /// <typeparam name="TRequest">Request type handled by the pipeline.</typeparam>
 /// <typeparam name="TResponse">Payload type of the request's result.</typeparam>
 /// <param name="validators">Validators registered for the request type.</param>
@@ -14,13 +17,13 @@ internal sealed class ValidationDecorator<TRequest, TResponse>(IEnumerable<IVali
     public async Task<Result<TResponse>> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
         var validatorList = validators.ToList();
+        var failures = new List<FieldError>(ClientIdValidator.Validate(request));
         if (validatorList.Count == 0)
         {
-            return await next();
+            return failures.Count == 0 ? await next() : Error.Validation(failures);
         }
 
         var context = new ValidationContext<TRequest>(request);
-        var failures = new List<FieldError>();
         foreach (var validator in validatorList)
         {
             var result = await validator.ValidateAsync(context, cancellationToken);

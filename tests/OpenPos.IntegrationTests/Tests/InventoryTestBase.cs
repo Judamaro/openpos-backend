@@ -57,10 +57,16 @@ public abstract class InventoryTestBase(OpenPosFixture fixture) : CatalogTestBas
     }
 
     /// <summary>Initial stock through the CSV import (the INITIAL movement).</summary>
-    protected async Task<HttpResponseMessage> ImportInitialStockAsync(HttpClient client, Guid branchId, string csv)
+    protected async Task<HttpResponseMessage> ImportInitialStockAsync(HttpClient client, Guid branchId, string csv, string? idempotencyKey = null)
     {
         using var form = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes(csv)), "file", "stock.csv" } };
-        return await client.PostAsync($"/api/v1/imports/initial-stock?branch_id={branchId}", form);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/imports/initial-stock?branch_id={branchId}") { Content = form };
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        return await client.SendAsync(request);
     }
 
     protected Task<decimal> OnHandAsync(Guid branchId, Guid variantId) =>

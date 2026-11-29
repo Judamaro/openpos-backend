@@ -106,20 +106,23 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
     }
 
     [Fact]
-    public async Task A_denied_attempt_on_a_sensitive_permission_is_audited_but_a_non_sensitive_one_is_not()
+    public async Task Every_denied_attempt_is_audited_with_permission_route_and_sensitivity()
     {
         var cashier = await CreateCashierClientAsync();
 
         Assert.Equal(HttpStatusCode.Forbidden, (await cashier.Client.GetAsync("/api/v1/users")).StatusCode); // users.read is not sensitive
-        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'permission' = 'users.read'")));
+        Assert.Equal("false", await ScalarAsync<string>("SELECT after->>'is_sensitive' FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'permission' = 'users.read'"));
 
         var sensitive = await cashier.Client.PostAsJsonAsync("/api/v1/api-keys", new { name = "k", user_id = cashier.User.Id }, Json);
         Assert.Equal(HttpStatusCode.Forbidden, sensitive.StatusCode);
         Assert.Equal("integrations.api_keys.manage", (await ReadAsync(sensitive))["detail"]!.GetValue<string>());
 
-        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied' AND actor_id = @u", ("u", cashier.User.Id))));
-        Assert.Contains("integrations.api_keys.manage", (await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'security.permission.denied'"))!);
-        Assert.Equal(cashier.TerminalId, (await ScalarAsync<Guid>("SELECT terminal_id FROM platform.audit_log WHERE action = 'security.permission.denied'")));
+        Assert.Equal(2, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission_denied' AND actor_id = @u", ("u", cashier.User.Id))));
+        Assert.Equal("true", await ScalarAsync<string>("SELECT after->>'is_sensitive' FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'permission' = 'integrations.api_keys.manage'"));
+        Assert.Equal("POST /api/v1/api-keys", await ScalarAsync<string>("SELECT after->>'route' FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'permission' = 'integrations.api_keys.manage'"));
+        Assert.Equal("FORBIDDEN", await ScalarAsync<string>("SELECT after->>'code' FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'permission' = 'integrations.api_keys.manage'"));
+        Assert.Equal(cashier.TerminalId, (await ScalarAsync<Guid>("SELECT terminal_id FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'permission' = 'integrations.api_keys.manage'")));
     }
 
     [Fact]
@@ -133,10 +136,10 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
             ("id", otherBranch));
 
         var user = await CreateUserAsync("cajero", "multi");
-        var assign = await admin.PutAsJsonAsync($"/api/v1/users/{user.Id}/roles", new
+        var assign = await PutLatestAsync(admin, $"/api/v1/users/{user.Id}/roles", new
         {
             roles = new object[] { new { role_code = "cajero", branch_id = setup.BranchId }, new { role_code = "supervisor", branch_id = otherBranch } },
-        }, Json);
+        }, $"/api/v1/users/{user.Id}");
         Assert.True(HttpStatusCode.OK == assign.StatusCode, await assign.Content.ReadAsStringAsync());
 
         var client = await LoginAsync("multi", user.Password);
@@ -162,7 +165,7 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         client.DefaultRequestHeaders.Authorization = new("Bearer", login["access_token"]!.GetValue<string>());
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/me/permissions")).StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/v1/users/{user.Id}/roles", new { roles = new[] { new { role_code = "supervisor" } } }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/users/{user.Id}/roles", new { roles = new[] { new { role_code = "supervisor" } } }, $"/api/v1/users/{user.Id}")).StatusCode);
 
         var stale = await client.GetAsync("/api/v1/me/permissions");
         Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
@@ -355,13 +358,13 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         Assert.Equal(HttpStatusCode.Conflict, disable.StatusCode);
         Assert.Equal("LAST_ADMIN", (await CodeOf(disable)));
 
-        var demote = await admin.PutAsJsonAsync($"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, Json);
+        var demote = await PutLatestAsync(admin, $"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, $"/api/v1/users/{setup.AdminUserId}");
         Assert.Equal(HttpStatusCode.Conflict, demote.StatusCode);
         Assert.Equal("LAST_ADMIN", (await CodeOf(demote)));
 
         // With a second administrator the first can be demoted; then the second is the last one.
         var second = await CreateUserAsync("admin", "root2");
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, $"/api/v1/users/{setup.AdminUserId}")).StatusCode);
         var secondClient = await LoginAsync(second.Username, second.Password);
         Assert.Equal("LAST_ADMIN", (await CodeOf(await secondClient.PostAsync($"/api/v1/users/{second.Id}/disable", null))));
     }
@@ -389,8 +392,8 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
 
             var tasks = new[]
             {
-                first.PutAsJsonAsync($"/api/v1/users/{second.Id}/roles", new { roles = new[] { new { role_code = "cajero" } } }, Json),
-                other.PutAsJsonAsync($"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, Json),
+                PutLatestAsync(first, $"/api/v1/users/{second.Id}/roles", new { roles = new[] { new { role_code = "cajero" } } }, $"/api/v1/users/{second.Id}"),
+                PutLatestAsync(other, $"/api/v1/users/{setup.AdminUserId}/roles", new { roles = new[] { new { role_code = "cajero" } } }, $"/api/v1/users/{setup.AdminUserId}"),
             };
             var responses = await Task.WhenAll(tasks);
 
@@ -641,6 +644,6 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
         var (supervisor, _) = await CreateSupervisorClientAsync();
 
         Assert.Equal(HttpStatusCode.Forbidden, (await supervisor.GetAsync("/api/v1/api-keys")).StatusCode);
-        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied'")));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission_denied'")));
     }
 }

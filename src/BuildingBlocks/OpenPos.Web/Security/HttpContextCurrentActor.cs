@@ -65,6 +65,11 @@ internal sealed class HttpContextCurrentActor(IHttpContextAccessor accessor) : I
     public string? UserAgent => Http?.Request.Headers.UserAgent.ToString() is { Length: > 0 } ua ? ua : null;
 
     /// <inheritdoc />
+    public string? Route => Http is null
+        ? null
+        : $"{Http.Request.Method} {NormalizePath((Http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? Http.Request.Path.Value)}";
+
+    /// <inheritdoc />
     public string? RequestId => Http?.TraceIdentifier;
 
     /// <inheritdoc />
@@ -82,6 +87,9 @@ internal sealed class HttpContextCurrentActor(IHttpContextAccessor accessor) : I
 
         Http.Items[OverrideGrantItemKey] = grant;
     }
+
+    private static string NormalizePath(string? path) =>
+        string.IsNullOrEmpty(path) ? "/" : System.Text.RegularExpressions.Regex.Replace(path.Length > 1 ? path.TrimEnd('/') : path, @"\{([^}:]+):[^}]+\}", "{$1}");
 
     private Guid? GuidClaim(string type) => Guid.TryParse(User?.FindFirstValue(type), out var id) ? id : null;
 }

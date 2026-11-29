@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Inventory.Domain;
 
 /// <summary>Business-wide inventory settings (single row).</summary>
-public sealed class InventorySettings
+public sealed class InventorySettings : IVersioned
 {
     /// <summary>The default approval threshold (500,000 in the business currency, INV-01 RN-7).</summary>
     public const decimal DefaultApprovalThreshold = 500_000m;
@@ -15,6 +15,9 @@ public sealed class InventorySettings
 
     /// <summary>Gets the key of the single settings row (always 1).</summary>
     public short Id { get; private set; } = 1;
+
+    /// <summary>Gets the optimistic-concurrency version; 0 while the row has not been stored yet.</summary>
+    public int Version { get; private set; }
 
     /// <summary>Gets the adjustment value above which posting needs approval.</summary>
     public decimal AdjustmentApprovalThreshold { get; private set; } = DefaultApprovalThreshold;

@@ -164,7 +164,7 @@ public sealed class DashboardTests(OpenPosFixture fixture) : ReportingTestBase(f
             "INSERT INTO organization.branches (id, code, name, status, is_main, version, created_at, updated_at) VALUES (@id, 'SUC2', 'Sucursal 2', 'ACTIVE', false, 1, now(), now())",
             ("id", otherBranch));
         var manager = await CreateUserAsync("supervisor", "gerente2");
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/v1/users/{manager.Id}/roles", new { roles = new[] { new { role_code = "supervisor", branch_id = (Guid?)otherBranch } } }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/users/{manager.Id}/roles", new { roles = new[] { new { role_code = "supervisor", branch_id = (Guid?)otherBranch } } }, $"/api/v1/users/{manager.Id}")).StatusCode);
         var login = await NewClient().PostAsJsonAsync("/api/v1/auth/login", new { username = manager.Username, password = manager.Password, branch_id = otherBranch }, Json);
         var scoped = NewClient();
         scoped.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await OkAsync(login))["access_token"]!.GetValue<string>());

@@ -11,7 +11,7 @@ namespace OpenPos.Modules.Sales.Application.Payments;
 /// <param name="ProofAssetId">The optional photo of the transfer proof (an asset of the asset store).</param>
 /// <param name="ProviderTransactionId">The provider transaction, for plugin methods.</param>
 public sealed record PaymentRequest(
-    Guid? Id,
+    [property: ClientGeneratedId] Guid? Id,
     Guid MethodId,
     [property: MoneyString] decimal Amount,
     [property: MoneyString] decimal? TenderedAmount,

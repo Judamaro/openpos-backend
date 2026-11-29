@@ -2,8 +2,14 @@
 
 namespace OpenPos.IntegrationTests.Infrastructure;
 
-/// <summary>The real API host wired to the test database, plus a probe module with endpoints, handlers and a DbContext for the tests.</summary>
-public sealed class OpenPosApiFactory(string connectionString) : WebApplicationFactory<Program>
+/// <summary>
+/// The real API host wired to the test database, plus a probe module with endpoints, handlers and a DbContext for the tests. The host
+/// runs as the restricted <c>openpos_app</c> login role (the compose default, SEG-01 RN-3); the owner role only migrates and restores.
+/// </summary>
+/// <param name="ownerConnectionString">Connection string of the database owner (migrations, restore).</param>
+/// <param name="appConnectionString">Connection string of the restricted application role.</param>
+/// <param name="appRolePassword">Password the migrator gives to the application role.</param>
+public sealed class OpenPosApiFactory(string ownerConnectionString, string appConnectionString, string appRolePassword) : WebApplicationFactory<Program>
 {
     /// <summary>Root of the filesystem asset store (logos) of the test host.</summary>
     public string AssetsPath { get; } = Path.Combine(Path.GetTempPath(), "openpos-tests-assets-" + Guid.NewGuid().ToString("N"));
@@ -22,7 +28,9 @@ public sealed class OpenPosApiFactory(string connectionString) : WebApplicationF
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:Default", connectionString);
+        builder.UseSetting("ConnectionStrings:Default", appConnectionString);
+        builder.UseSetting("ConnectionStrings:Migrations", ownerConnectionString);
+        builder.UseSetting("Database:AppRolePassword", appRolePassword);
         builder.UseSetting("Jwt:SigningKey", JwtSigningKey);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("Assets:Path", AssetsPath);

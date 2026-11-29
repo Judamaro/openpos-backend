@@ -43,7 +43,7 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
             var take = filter.LowOnly ? LowScanBatch : filter.Limit + 1;
             var rows = (await session.QueryAsync<LevelRow>(
                 $"""
-                SELECT branch_id, variant_id, on_hand, reserved, avg_cost, low_stock_threshold, updated_at
+                SELECT branch_id, variant_id, on_hand, reserved, avg_cost, low_stock_threshold, updated_at, version
                 FROM inventory.stock_levels
                 WHERE branch_id = @branchId AND variant_id > @after
                   AND (@restrict::uuid[] IS NULL OR variant_id = ANY(@restrict))
@@ -85,7 +85,7 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
     public async Task<StockLevelDto?> GetLevelAsync(Guid branchId, Guid variantId, CancellationToken cancellationToken)
     {
         var row = await session.QuerySingleOrDefaultAsync<LevelRow>(
-            "SELECT branch_id, variant_id, on_hand, reserved, avg_cost, low_stock_threshold, updated_at FROM inventory.stock_levels WHERE branch_id = @branchId AND variant_id = @variantId",
+            "SELECT branch_id, variant_id, on_hand, reserved, avg_cost, low_stock_threshold, updated_at, version FROM inventory.stock_levels WHERE branch_id = @branchId AND variant_id = @variantId",
             new { branchId, variantId },
             cancellationToken);
         return row is null ? null : Map(row, await catalog.GetVariantAsync(variantId, cancellationToken));
@@ -106,7 +106,8 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
             threshold,
             row.LowStockThreshold,
             threshold is { } effective && row.OnHand <= effective,
-            Utc(row.UpdatedAt));
+            Utc(row.UpdatedAt),
+            row.Version);
     }
 
     // ---- movements ----
@@ -344,6 +345,8 @@ internal sealed class InventoryQueries(IDbSession session, ICatalogReader catalo
         public decimal? LowStockThreshold { get; set; }
 
         public DateTime UpdatedAt { get; set; }
+
+        public int Version { get; set; }
     }
 
     private sealed class MovementRow

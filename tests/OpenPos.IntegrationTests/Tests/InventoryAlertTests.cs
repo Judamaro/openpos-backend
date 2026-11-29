@@ -6,8 +6,17 @@ namespace OpenPos.IntegrationTests.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class InventoryAlertTests(OpenPosFixture fixture) : InventoryTestBase(fixture)
 {
-    private async Task<HttpResponseMessage> PatchThresholdAsync(HttpClient client, Guid branch, Guid variantId, string json) =>
-        await client.PatchAsync($"/api/v1/stock/{variantId}/threshold?branch_id={branch}", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+    private async Task<HttpResponseMessage> PatchThresholdAsync(HttpClient client, Guid branch, Guid variantId, string json, int? version = null)
+    {
+        // The stock level row is created (version 1) by the first thing that locks it, so a missing row reads as 1.
+        var current = version ?? Math.Max(1, await ScalarAsync<int>("SELECT version FROM inventory.stock_levels WHERE branch_id = @b AND variant_id = @v", ("b", branch), ("v", variantId)));
+        using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/stock/{variantId}/threshold?branch_id={branch}")
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{current}\"");
+        return await client.SendAsync(request);
+    }
 
     private async Task<JsonArray> AlertsAsync(HttpClient client, Guid branch, string? status = null) =>
         (await ReadAsync(await client.GetAsync($"/api/v1/stock-alerts?branch_id={branch}" + (status is null ? string.Empty : $"&status={status}"))))["data"]!.AsArray();

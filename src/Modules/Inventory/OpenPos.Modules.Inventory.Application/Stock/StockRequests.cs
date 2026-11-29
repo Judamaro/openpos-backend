@@ -49,11 +49,13 @@ public sealed record ResolveStockDiscrepancyCommand(Guid Id, string? Note) : ICo
 /// <param name="BranchId">Branch; defaults to the branch of the token.</param>
 /// <param name="VariantId">The variant.</param>
 /// <param name="Threshold">The new override, or null to clear it.</param>
-public sealed record SetStockThresholdCommand(Guid? BranchId, Guid VariantId, decimal? Threshold) : ICommand<StockLevelDto>;
+/// <param name="ExpectedVersion">The stock level version the client last saw (<c>If-Match</c>).</param>
+public sealed record SetStockThresholdCommand(Guid? BranchId, Guid VariantId, decimal? Threshold, int ExpectedVersion) : ICommand<StockLevelDto>;
 
 /// <summary>Gets the inventory settings.</summary>
 public sealed record GetInventorySettingsQuery : IQuery<InventorySettingsDto>;
 
 /// <summary>Updates the adjustment approval threshold.</summary>
 /// <param name="AdjustmentApprovalThreshold">New threshold.</param>
-public sealed record UpdateInventorySettingsCommand(decimal AdjustmentApprovalThreshold) : ICommand<InventorySettingsDto>;
+/// <param name="ExpectedVersion">The settings version the client last saw (<c>If-Match</c>; 0 when nothing was stored yet).</param>
+public sealed record UpdateInventorySettingsCommand(decimal AdjustmentApprovalThreshold, int ExpectedVersion) : ICommand<InventorySettingsDto>;

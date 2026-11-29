@@ -21,7 +21,7 @@ public static class DependencyInjection
         // Dapper reads snake_case columns into PascalCase properties (legal_name into LegalName).
         Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
 
-        services.AddSingleton(new DatabaseSettings(connectionString, configuration.GetConnectionString("Migrations")));
+        services.AddSingleton(new DatabaseSettings(connectionString, configuration.GetConnectionString("Migrations"), configuration["Database:AppRolePassword"]));
         services.AddSingleton(NpgsqlDataSource.Create(connectionString));
         services.AddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClock, SystemClock>();
@@ -39,6 +39,7 @@ public static class DependencyInjection
         // Dispatcher and decorator pipeline (order matters: first registered is outermost).
         services.AddScoped<IDispatcher, Dispatcher>();
         services.AddScoped(typeof(IPipelineDecorator<,>), typeof(LoggingDecorator<,>));
+        services.AddScoped(typeof(IPipelineDecorator<,>), typeof(PermissionDenialDecorator<,>));
         services.AddScoped(typeof(IPipelineDecorator<,>), typeof(ValidationDecorator<,>));
         services.AddScoped(typeof(IPipelineDecorator<,>), typeof(SensitiveDataDecorator<,>));
         services.AddScoped(typeof(IPipelineDecorator<,>), typeof(IdempotencyDecorator<,>));
@@ -50,6 +51,7 @@ public static class DependencyInjection
         services.AddSingleton<IOutboxProcessor, OutboxProcessor>();
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
         services.AddScoped<IAuditLog, AuditLog>();
+        services.AddScoped<IPermissionDenialAuditor, PermissionDenialAuditor>();
         services.AddSingleton<IAuditChainVerifier, AuditChainVerifier>();
         services.AddSingleton<ITabularExporter, TabularExporter>();
 

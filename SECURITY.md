@@ -61,7 +61,7 @@ data; such plugins are out of the scope of this policy and would bring the deplo
 ## Deployment hardening checklist
 
 * Terminate TLS in front of the API (reverse proxy) and keep `/health` and the database private.
-* Set a unique `Jwt__SigningKey` (32+ characters) and strong database passwords; keep `deploy/.env` out of version control.
+* Set a unique `Jwt__SigningKey` (32+ characters) and strong database passwords; keep `.env` out of version control; the compose file runs the API and the worker as the restricted `openpos_app` database role (no `UPDATE`/`DELETE` on the audit trail or the ledgers).
 * Run the application with the restricted `openpos_app` database role (see the README, "Hardened database role").
 * Restrict `Cors__AllowedOrigins` to the origins of your front ends.
 * Schedule backups and test restores; verify the audit chain regularly (the worker does it daily).

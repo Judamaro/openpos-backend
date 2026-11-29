@@ -17,13 +17,14 @@ modular monolith (Clean Architecture per module), exposing a documented REST API
 
 ```bash
 git clone https://github.com/openpos-dev/openpos-backend.git && cd openpos-backend
-cp deploy/.env.example deploy/.env
-# edit deploy/.env: set POSTGRES_PASSWORD and JWT_SIGNING_KEY (see the comments in the file)
-docker compose -f deploy/docker-compose.yml up -d
+cp .env.example .env
+# edit .env: set POSTGRES_PASSWORD, OPENPOS_APP_PASSWORD and JWT_SIGNING_KEY (see the comments in the file)
+docker compose up -d
 ```
 
-This starts three containers: `db` (PostgreSQL 17), `api` and `worker`. The API applies the database migrations at startup
-under a PostgreSQL advisory lock, so replicas never migrate concurrently.
+This starts `db` (PostgreSQL 17), the one-shot `migrate` job, `api` and `worker`. `migrate` connects as the database owner under a
+PostgreSQL advisory lock, applies the migrations and gives the restricted `openpos_app` role its password; `api` and `worker` start
+after it finished and run as `openpos_app` (see "Least-privilege database role" below).
 
 | What | Where |
 | --- | --- |
@@ -61,7 +62,8 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | Variable | Purpose |
 | --- | --- |
 | `ConnectionStrings__Default` | PostgreSQL connection string used by the application |
-| `ConnectionStrings__Migrations` | Optional connection string with DDL rights, used only to run migrations |
+| `ConnectionStrings__Migrations` | Optional connection string of the database owner (DDL rights): used by `pos migrate` and by the restore of a backup, never for normal requests |
+| `Database__AppRolePassword` | When set, the migrator gives the `openpos_app` role this password (it becomes a login role). The compose `migrate` job sets it from `OPENPOS_APP_PASSWORD` |
 | `Jwt__SigningKey` | HS256 signing key, 32+ characters (required) |
 | `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenMinutes` | Token settings (defaults `openpos`, `openpos`, 15) |
 | `Assets__Path` | Folder of the asset store (business logo); the compose files mount the `assets` volume at `/data/assets` |
@@ -70,20 +72,20 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `Backups__EncryptionKey` | AES-256 key of the backups, base64 of 32 bytes (`openssl rand -base64 32`). Never stored in the database; without it backups refuse to run |
 | `Backups__Path` | Backup folder (compose: the `backups` volume at `/data/backups`) |
 | `Audit__RetentionYears`, `Audit__ArchiveSigningKey` | Audit retention (5 years) and the HMAC key that signs archived months |
-| `Database__MigrateOnStartup` | `true` by default; set `false` to migrate only with `pos migrate` |
+| `Database__MigrateOnStartup` | `true` by default; the compose file sets `false` for `api` and `worker` because the `migrate` job does it |
 | `Serilog__MinimumLevel__Default` | Log level |
 
 ### Backups, restore and full export
 
-Generate the key once and keep a copy outside the server: `openssl rand -base64 32` goes into `BACKUPS__ENCRYPTIONKEY` of `deploy/.env`.
+Generate the key once and keep a copy outside the server: `openssl rand -base64 32` goes into `BACKUPS__ENCRYPTIONKEY` of `.env`.
 The worker takes a daily backup (03:00 business time by default; `PUT /api/v1/settings/backups`), keeps 7 daily / 4 weekly / 12 monthly
 and raises `backup_overdue` on the dashboard after 48 hours without one. Manual backups: `POST /api/v1/backups` or the CLI. The CLI
 works without the API (it ships in the API image under `/app/cli`):
 
 ```bash
-docker compose -f deploy/docker-compose.yml exec api dotnet /app/cli/pos.dll backup
-docker compose -f deploy/docker-compose.yml exec api dotnet /app/cli/pos.dll restore --file /data/backups/openpos-....opbak --key "$BACKUPS__ENCRYPTIONKEY"
-docker compose -f deploy/docker-compose.yml exec api dotnet /app/cli/pos.dll export-all --output /data/backups/export.zip --password "a long passphrase"
+docker compose exec api dotnet /app/cli/pos.dll backup
+docker compose exec api dotnet /app/cli/pos.dll restore --file /data/backups/openpos-....opbak --key "$BACKUPS__ENCRYPTIONKEY"
+docker compose exec api dotnet /app/cli/pos.dll export-all --output /data/backups/export.zip --password "a long passphrase"
 dotnet run --project src/Hosts/OpenPos.Cli -- backup      # from a source checkout: backup | restore --file --key [--yes] | export-all --output [--password] | migrate
 ```
 
@@ -92,19 +94,21 @@ dotnet run --project src/Hosts/OpenPos.Cli -- backup      # from a source checko
 truncate the audit log). `POST /api/v1/system/export-all` queues a ZIP of CSV files without secrets (optional AES-256-GCM password) that is
 downloaded from `GET /api/v1/exports/{job_id}/download`. Formats and decisions: `docs/adr/0009-f7-decisions.md`.
 
-### Hardened database role
+### Least-privilege database role
 
-The initial migration creates a restricted role, `openpos_app`, that can only `INSERT` and `SELECT` on `platform.audit_log`
-(no `UPDATE`, `DELETE` or `TRUNCATE`), so a compromised application cannot rewrite the audit trail. The compose file connects
-as the database owner for simplicity; in production run the application with the restricted role:
+The initial migration creates a restricted role, `openpos_app`. It can `INSERT` and `SELECT` on `platform.audit_log` (no `UPDATE`,
+`DELETE` or `TRUNCATE`, SEG-01 RN-3) and has no `UPDATE`/`DELETE` on the append-only ledgers (`stock_movements`, `cash_movements`,
+`cash_session_entries`, `payments`), so a compromised application cannot rewrite history. **The compose file runs the API and the
+worker as this role by default**:
 
-```sql
--- as the database owner (the POSTGRES_USER role)
-ALTER ROLE openpos_app LOGIN PASSWORD 'a-long-random-password';
-```
+* `migrate` (one-shot, owner connection, `pos migrate`) applies the migrations and runs `ALTER ROLE openpos_app LOGIN PASSWORD ...`
+  with `OPENPOS_APP_PASSWORD`, on every `docker compose up` (so rotating the password is editing `.env` and running `up -d` again).
+* `api` and `worker` connect as `openpos_app` and do not migrate at startup.
+* The `api` container also receives the owner connection as `ConnectionStrings__Migrations`, used only by the restore of a backup
+  (it truncates and reloads tables). Remove that variable if you prefer to restore with the CLI from a one-off container.
 
-Then set `ConnectionStrings__Default` to `Username=openpos_app;...` and `ConnectionStrings__Migrations` to the owner
-connection string (migrations need DDL rights; the readiness check only needs `SELECT`, which the role has).
+Outside compose, create the login yourself: run `pos migrate` with `Database__AppRolePassword` set and the owner as
+`ConnectionStrings__Default`, then run the application with `Username=openpos_app` (and `ConnectionStrings__Migrations` pointing at the owner).
 
 ## Development
 
@@ -130,7 +134,8 @@ src/BuildingBlocks/   SharedKernel, Application.Abstractions, Infrastructure, We
 src/Modules/<Module>/ Domain, Application, Contracts, Infrastructure (Platform, Organization, Identity; more per phase)
 src/Hosts/            OpenPos.Api, OpenPos.Worker, OpenPos.Cli
 tests/                SharedKernel.Tests, IntegrationTests (Testcontainers), ArchitectureTests
-deploy/               Dockerfiles, docker-compose.yml, .env.example
+deploy/docker/        Dockerfiles of the API and the worker
+docker-compose.yml   db + migrate + api + worker (the repository root has the compose file and .env.example)
 docs/                 spec, architecture, adr, rfcs
 ```
 

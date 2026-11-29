@@ -54,6 +54,12 @@ public static class OpenApiSetup
                     codes.Add(ErrorCodes.Unauthenticated);
                 }
 
+                var conditional = metadata.OfType<HandlerPermissionMetadata>().SelectMany(declared => declared.Permissions).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                if (conditional.Count > 0)
+                {
+                    operation.Extensions["x-permission-conditional"] = new JsonNodeExtension(new JsonArray([.. conditional.Select(item => (JsonNode?)JsonValue.Create(item))]));
+                }
+
                 var idempotent = metadata.OfType<IdempotentEndpointMetadata>().Any();
                 var ifMatch = metadata.OfType<RequiresIfMatchMetadata>().Any();
                 operation.Extensions["x-accepts-idempotency-key"] = new JsonNodeExtension(JsonValue.Create(idempotent));

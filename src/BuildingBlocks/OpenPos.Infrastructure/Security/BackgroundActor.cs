@@ -59,6 +59,9 @@ internal sealed class BackgroundActor : ICurrentActor, IActorImpersonation
     public string? UserAgent => null;
 
     /// <inheritdoc />
+    public string? Route => null;
+
+    /// <inheritdoc />
     public string? RequestId => null;
 
     /// <inheritdoc />

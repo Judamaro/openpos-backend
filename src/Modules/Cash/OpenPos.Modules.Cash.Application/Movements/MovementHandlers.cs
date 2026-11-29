@@ -9,7 +9,7 @@ namespace OpenPos.Modules.Cash.Application.Movements;
 [Audited(PermissionCodes.CashMovementApprove)]
 public sealed record RecordCashMovementCommand(
     Guid SessionId,
-    Guid? Id,
+    [property: ClientGeneratedId] Guid? Id,
     MovementType Type,
     decimal Amount,
     string? ReasonCode,

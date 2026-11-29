@@ -67,9 +67,10 @@ internal static class BackupEndpoints
             .WithSummary("Backup schedule, retention, destination and test-restore flag")
             .RequirePermission(PermissionCodes.SystemBackupsManage);
 
-        settings.MapPut(string.Empty, async (UpdateBackupSettingsCommand command, IDispatcher dispatcher, CancellationToken cancellationToken) =>
-                (await dispatcher.Send(command, cancellationToken)).ToHttpResult())
-            .WithSummary("Sets the hour of the daily backup in business time (default 03:00), the retention (7 daily, 4 weekly, 12 monthly), the destination folder and the test-restore flag")
-            .RequirePermission(PermissionCodes.SystemBackupsManage);
+        settings.MapPut(string.Empty, async (UpdateBackupSettingsCommand command, ExpectedVersion version, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+                (await dispatcher.Send(command with { ExpectedVersion = version.Value }, cancellationToken)).ToHttpResult())
+            .WithSummary("Sets the hour of the daily backup in business time (default 03:00), the retention (7 daily, 4 weekly, 12 monthly), the destination folder and the test-restore flag; requires If-Match")
+            .RequirePermission(PermissionCodes.SystemBackupsManage)
+            .WithIfMatch();
     }
 }

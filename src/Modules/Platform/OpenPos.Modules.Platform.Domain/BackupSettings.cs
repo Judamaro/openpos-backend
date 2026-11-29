@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Platform.Domain;
 
 /// <summary>Singleton row of the backup configuration (SEG-02 RN-1 and RN-3).</summary>
-public sealed class BackupSettings
+public sealed class BackupSettings : IVersioned
 {
     /// <summary>Identifier of the only row.</summary>
     public const int SingletonId = 1;
@@ -27,6 +27,9 @@ public sealed class BackupSettings
 
     /// <summary>Gets the identifier (always <see cref="SingletonId"/>).</summary>
     public int Id { get; private set; } = SingletonId;
+
+    /// <summary>Gets the optimistic-concurrency version (incremented by the persistence layer on every update).</summary>
+    public int Version { get; private set; }
 
     /// <summary>Gets the hour (0 to 23) of the daily backup in business time.</summary>
     public int ScheduleHour { get; private set; } = DefaultScheduleHour;

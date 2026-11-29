@@ -10,7 +10,8 @@ namespace OpenPos.Modules.Platform.Application.Backups;
 /// <param name="DestinationPath">Destination folder; null means the configured default.</param>
 /// <param name="TestRestoreEnabled">The test-restore flag.</param>
 /// <param name="UpdatedAt">When the settings changed last.</param>
-public sealed record BackupSettingsDto(int ScheduleHour, int RetentionDaily, int RetentionWeekly, int RetentionMonthly, string? DestinationPath, bool TestRestoreEnabled, DateTimeOffset UpdatedAt)
+/// <param name="Version">Optimistic-concurrency version (the <c>ETag</c>).</param>
+public sealed record BackupSettingsDto(int ScheduleHour, int RetentionDaily, int RetentionWeekly, int RetentionMonthly, string? DestinationPath, bool TestRestoreEnabled, DateTimeOffset UpdatedAt, int Version) : IVersioned
 {
     /// <summary>Maps the settings.</summary>
     /// <param name="settings">The settings.</param>
@@ -22,5 +23,6 @@ public sealed record BackupSettingsDto(int ScheduleHour, int RetentionDaily, int
         settings.RetentionMonthly,
         settings.DestinationPath,
         settings.TestRestoreEnabled,
-        settings.UpdatedAt);
+        settings.UpdatedAt,
+        settings.Version);
 }

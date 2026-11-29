@@ -8,7 +8,7 @@ namespace OpenPos.Modules.Sales.Application.Sales;
 /// <param name="OfflineOrigin">The offline origin.</param>
 /// <param name="ClientCreatedAt">The client created at.</param>
 /// <param name="IdempotencyKey">The idempotency key.</param>
-public sealed record CreateSaleCommand(Guid? Id, Guid? CustomerId, bool OfflineOrigin, DateTimeOffset? ClientCreatedAt, string? IdempotencyKey)
+public sealed record CreateSaleCommand([property: ClientGeneratedId] Guid? Id, Guid? CustomerId, bool OfflineOrigin, DateTimeOffset? ClientCreatedAt, string? IdempotencyKey)
     : ICommand<SaleDto>, IIdempotentCommand;
 
 /// <summary>Query: get sale.</summary>

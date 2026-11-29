@@ -53,7 +53,7 @@ public sealed record GetPaymentMethodQuery(Guid Id) : IQuery<PaymentMethodDto>;
 /// <param name="BranchIds">Branches where the method is offered; null means every branch.</param>
 [Audited(PermissionCodes.SettingsPaymentsManage)]
 public sealed record CreatePaymentMethodCommand(
-    Guid? Id,
+    [property: ClientGeneratedId] Guid? Id,
     string? Code,
     string? Name,
     PaymentKind Kind,

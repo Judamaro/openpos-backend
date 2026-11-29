@@ -89,6 +89,12 @@ internal sealed class BackupHandlers(
     public async Task<Result<BackupSettingsDto>> Handle(UpdateBackupSettingsCommand command, CancellationToken cancellationToken)
     {
         var settings = await repository.GetSettingsAsync(cancellationToken);
+        var version = settings.EnsureVersion(command.ExpectedVersion);
+        if (version.IsFailure)
+        {
+            return version.Error;
+        }
+
         var before = BackupSettingsDto.From(settings);
         settings.Update(
             command.ScheduleHour ?? settings.ScheduleHour,
@@ -100,7 +106,7 @@ internal sealed class BackupHandlers(
             actor.UserId,
             clock.UtcNow);
         await repository.SaveSettingsAsync(cancellationToken);
-        var after = BackupSettingsDto.From(settings);
+        var after = BackupSettingsDto.From(settings) with { Version = command.ExpectedVersion + 1 };
         await audit.RecordAsync(new AuditEntry("system.backup_settings.updated", "backup_settings", "1", Before: before, After: after), cancellationToken);
         return after;
     }

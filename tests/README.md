@@ -69,6 +69,12 @@ public sealed class MyTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 * `WithScopeAsync` runs code in a DI scope like a request would; `IOutboxProcessor.ProcessPendingAsync()` dispatches the outbox
   synchronously.
 * `ScalarAsync` / `ExecuteSqlAsync` run SQL as the database owner, e.g. to inspect or tamper with rows.
+* **The API host under test runs as the restricted `openpos_app` login role**, exactly like the default compose file (SEG-01 RN-3):
+  `OpenPosFixture` gives the role a password through `Database__AppRolePassword`, the host connects with it
+  (`OpenPosFixture.AppConnectionString`) and keeps the owner only in `ConnectionStrings__Migrations` (migrations and restore). So the whole
+  suite proves normal operation without UPDATE/DELETE on `audit_log` and the ledgers; `LeastPrivilegeRoleTests` checks the grants and
+  that tampering is denied. A table that a test creates by hand (such as the probe schema) must be granted to `openpos_app`
+  explicitly. Use `Fixture.AppConnectionString` to open a connection as the application role.
 * The test assembly contains a **probe module** (`Probe/`) with endpoints, commands, handlers, integration events and a
   DbContext used to exercise the building blocks; copy its patterns for new tests. `POST /api/v1/_probe/sensitive` is guarded by the
   sensitive permission `sales.void` and is handy for override tests.

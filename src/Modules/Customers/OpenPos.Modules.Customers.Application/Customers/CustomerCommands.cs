@@ -18,7 +18,7 @@ namespace OpenPos.Modules.Customers.Application.Customers;
 /// <param name="Notes">Free-form notes.</param>
 /// <param name="FiscalData">Free-form fiscal data (a JSON object).</param>
 public sealed record CreateCustomerCommand(
-    Guid? Id,
+    [property: ClientGeneratedId] Guid? Id,
     CustomerType Type,
     string? FullName,
     string? DocumentType,

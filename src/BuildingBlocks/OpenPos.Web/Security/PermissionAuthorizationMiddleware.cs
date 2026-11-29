@@ -4,7 +4,7 @@ namespace OpenPos.Web.Security;
 
 /// <summary>
 /// Central permission enforcement (spec CFG-02): reads the access metadata of the matched endpoint. Endpoints
-/// without any declared policy fail closed. A 403 on a sensitive permission is recorded in the audit trail.
+/// without any declared policy fail closed. Every 403 is recorded in the audit trail.
 /// </summary>
 /// <param name="next">The next middleware in the pipeline.</param>
 /// <param name="logger">The logger.</param>
@@ -14,15 +14,15 @@ internal sealed class PermissionAuthorizationMiddleware(RequestDelegate next, IL
     /// <param name="context">The HTTP context.</param>
     /// <param name="actor">The current actor.</param>
     /// <param name="permissions">Evaluates permissions and supervisor overrides.</param>
-    /// <param name="sensitive">Tells which permissions are sensitive (audited when denied).</param>
     /// <param name="audit">The audit log.</param>
+    /// <param name="denials">Audits every denied attempt.</param>
     /// <returns>A task that completes when the request has been handled.</returns>
     public async Task InvokeAsync(
         HttpContext context,
         ICurrentActor actor,
         IPermissionEvaluator permissions,
-        ISensitivePermissionCatalog sensitive,
-        IAuditLog audit)
+        IAuditLog audit,
+        IPermissionDenialAuditor denials)
     {
         var endpoint = context.GetEndpoint();
         if (endpoint is null || endpoint.Metadata.GetMetadata<AnonymousPublicMetadata>() is not null)
@@ -54,10 +54,15 @@ internal sealed class PermissionAuthorizationMiddleware(RequestDelegate next, IL
             var decision = await permissions.RequireOrOverrideAsync(requirement.Permission, context.RequestAborted);
             if (decision.IsFailure)
             {
-                await RecordDeniedAsync(context, requirement.Permission, sensitive, audit, decision.Error.Code);
-                await ProblemResult.WriteAsync(context, decision.Error.Code == ErrorCodes.Forbidden
+                var denial = decision.Error.Code == ErrorCodes.Forbidden
                     ? Error.From(ErrorCodes.Forbidden, detail: requirement.Permission)
-                    : decision.Error);
+                    : decision.Error;
+                if (denial.Type == ErrorType.Forbidden)
+                {
+                    await denials.RecordAsync(denial, requirement.Permission, context.RequestAborted);
+                }
+
+                await ProblemResult.WriteAsync(context, denial);
                 return;
             }
 
@@ -83,29 +88,6 @@ internal sealed class PermissionAuthorizationMiddleware(RequestDelegate next, IL
         catch (Exception ex)
         {
             logger.LogError(ex, "Could not audit the override used for {Permission}", permission);
-        }
-    }
-
-    private async Task RecordDeniedAsync(HttpContext context, string permission, ISensitivePermissionCatalog sensitive, IAuditLog audit, string reason)
-    {
-        if (!sensitive.IsSensitive(permission))
-        {
-            return;
-        }
-
-        try
-        {
-            await audit.RecordAsync(
-                new AuditEntry(
-                    "security.permission.denied",
-                    EntityType: "endpoint",
-                    EntityId: $"{context.Request.Method} {context.Request.Path}",
-                    After: new { permission, reason }),
-                context.RequestAborted);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Could not audit the denied attempt on {Permission}", permission);
         }
     }
 }

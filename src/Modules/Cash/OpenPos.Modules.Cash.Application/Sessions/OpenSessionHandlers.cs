@@ -5,7 +5,7 @@ namespace OpenPos.Modules.Cash.Application.Sessions;
 /// <summary>POST /cash-sessions (CAJ-01). The float is a total, a breakdown by denomination, or both (they must agree).</summary>
 [Audited(PermissionCodes.CashSessionOpen)]
 public sealed record OpenCashSessionCommand(
-    Guid? Id,
+    [property: ClientGeneratedId] Guid? Id,
     Guid RegisterId,
     decimal? OpeningFloat,
     IReadOnlyList<BreakdownLine>? OpeningBreakdown,

@@ -15,6 +15,7 @@ namespace OpenPos.Modules.Inventory.Application.Stock;
 /// <param name="ThresholdOverride">The branch-level override, if any.</param>
 /// <param name="IsLow">Whether on_hand is at or below the effective threshold.</param>
 /// <param name="UpdatedAt">Instant of the last change.</param>
+/// <param name="Version">Optimistic-concurrency version (the <c>ETag</c>).</param>
 public sealed record StockLevelDto(
     Guid BranchId,
     Guid VariantId,
@@ -27,7 +28,8 @@ public sealed record StockLevelDto(
     [property: QuantityString] decimal? Threshold,
     [property: QuantityString] decimal? ThresholdOverride,
     bool IsLow,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    int Version) : IVersioned;
 
 /// <summary>An entry of the stock ledger as returned by the API.</summary>
 /// <param name="Id">Identifier of the movement.</param>
@@ -139,4 +141,11 @@ public sealed record ReorderSuggestionDto(
 
 /// <summary>The inventory settings as returned by the API.</summary>
 /// <param name="AdjustmentApprovalThreshold">Adjustment value above which posting needs approval.</param>
-public sealed record InventorySettingsDto([property: MoneyString] decimal AdjustmentApprovalThreshold);
+/// <param name="Version">Optimistic-concurrency version (the <c>ETag</c>); 0 while nothing is stored.</param>
+public sealed record InventorySettingsDto([property: MoneyString] decimal AdjustmentApprovalThreshold, int Version) : IVersioned
+{
+    /// <summary>Maps the settings.</summary>
+    /// <param name="settings">The settings.</param>
+    /// <returns>The DTO.</returns>
+    public static InventorySettingsDto From(InventorySettings settings) => new(settings.AdjustmentApprovalThreshold, settings.Version);
+}

@@ -2,6 +2,7 @@
 global using System.Globalization;
 global using System.Runtime.CompilerServices;
 global using System.Text;
+global using System.Text.Json;
 global using System.Text.RegularExpressions;
 global using CsvHelper;
 global using CsvHelper.Configuration;
@@ -16,6 +17,7 @@ global using Microsoft.Extensions.DependencyInjection.Extensions;
 global using Microsoft.Extensions.Logging;
 global using Microsoft.Extensions.Options;
 global using Npgsql;
+global using OpenPos.Application.Abstractions.Auditing;
 global using OpenPos.Application.Abstractions.Errors;
 global using OpenPos.Application.Abstractions.Events;
 global using OpenPos.Application.Abstractions.Jobs;

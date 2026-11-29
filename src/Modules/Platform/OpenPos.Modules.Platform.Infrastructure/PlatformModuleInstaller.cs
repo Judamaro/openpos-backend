@@ -53,6 +53,7 @@ public sealed class PlatformModuleInstaller : IModuleInstaller
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapAssetEndpoints();
         endpoints.MapAuditEndpoints();
         endpoints.MapBackupEndpoints();
         endpoints.MapSystemEndpoints();

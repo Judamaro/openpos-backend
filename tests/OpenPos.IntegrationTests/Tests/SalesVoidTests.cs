@@ -66,6 +66,13 @@ public sealed class SalesVoidTests(OpenPosFixture fixture) : CheckoutTestBase(fi
 
         Assert.Equal("FORBIDDEN", await ProblemCodeAsync(response, HttpStatusCode.Forbidden));
         Assert.Equal("COMPLETED", await SaleStatusAsync(sale));
+
+        // The denial is evaluated inside the handler and its transaction rolled back, yet the attempt is in the audit trail.
+        var denied = await DeniedAuditAsync("FORBIDDEN");
+        Assert.Equal("sales.void", denied!["permission"]!.GetValue<string>());
+        Assert.True(denied["is_sensitive"]!.GetValue<bool>());
+        Assert.Equal("POST /api/v1/sales/{id}/void", denied["route"]!.GetValue<string>());
+        Assert.Equal(till.User.Id, await ScalarAsync<Guid>("SELECT actor_id FROM platform.audit_log WHERE action = 'security.permission_denied'"));
     }
 
     [Fact]
@@ -121,6 +128,7 @@ public sealed class SalesVoidTests(OpenPosFixture fixture) : CheckoutTestBase(fi
 
         var response = await ProblemCodeAsync(rejected, HttpStatusCode.Forbidden);
         Assert.Equal("VOID_AMOUNT_ABOVE_LIMIT", response);
+        Assert.Equal("sales.void", (await DeniedAuditAsync("VOID_AMOUNT_ABOVE_LIMIT"))!["permission"]!.GetValue<string>());
         Assert.Equal("VOIDED", authorized["status"]!.GetValue<string>());
         Assert.Equal(supervisor.User.Id, authorized["authorized_by"]!.GetValue<Guid>());
         Assert.NotEqual(Guid.Empty, setup.BranchId);
@@ -161,6 +169,9 @@ public sealed class SalesVoidTests(OpenPosFixture fixture) : CheckoutTestBase(fi
         var response = await TryVoidAsync(till.Client, sale);
 
         Assert.Equal("SESSION_CLOSED", await ProblemCodeAsync(response, HttpStatusCode.Forbidden));
+        var denied = await DeniedAuditAsync("SESSION_CLOSED");
+        Assert.Equal("sales.void.closed_session", denied!["permission"]!.GetValue<string>());
+        Assert.True(denied["is_sensitive"]!.GetValue<bool>());
     }
 
     [Fact]

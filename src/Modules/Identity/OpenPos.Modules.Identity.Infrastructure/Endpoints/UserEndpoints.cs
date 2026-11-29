@@ -121,10 +121,11 @@ internal static class UserEndpoints
             .WithSummary("Unlocks a locked account")
             .RequirePermission(PermissionCodes.UsersUpdate);
 
-        users.MapPut("/{id:guid}/roles", async (Guid id, SetUserRolesRequest body, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new SetUserRolesCommand(id, body.Roles), ct)).ToHttpResult())
-            .WithSummary("Replaces the role assignments of a user (role by id or code, branch_id null = all branches)")
-            .RequirePermission(PermissionCodes.UsersUpdate);
+        users.MapPut("/{id:guid}/roles", async (Guid id, SetUserRolesRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new SetUserRolesCommand(id, version.Value, body.Roles), ct)).ToHttpResult())
+            .WithSummary("Replaces the role assignments of a user (role by id or code, branch_id null = all branches); requires If-Match")
+            .RequirePermission(PermissionCodes.UsersUpdate)
+            .WithIfMatch();
 
         var roles = endpoints.MapGroup("/roles").WithTags("Roles");
 

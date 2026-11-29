@@ -72,7 +72,7 @@ internal sealed class StockHandlers(
 
     /// <inheritdoc />
     public async Task<Result<InventorySettingsDto>> Handle(GetInventorySettingsQuery query, CancellationToken cancellationToken) =>
-        new InventorySettingsDto((await settingsStore.GetAsync(cancellationToken)).AdjustmentApprovalThreshold);
+        InventorySettingsDto.From(await settingsStore.GetAsync(cancellationToken));
 
     /// <inheritdoc />
     public async Task<Result<StockAlertDto>> Handle(DismissStockAlertCommand command, CancellationToken cancellationToken)
@@ -143,6 +143,12 @@ internal sealed class StockHandlers(
 
         var levels = await store.LockLevelsAsync(branch.Value, [variant.VariantId], cancellationToken);
         var level = levels[variant.VariantId];
+        var version = level.EnsureVersion(command.ExpectedVersion);
+        if (version.IsFailure)
+        {
+            return version.Error;
+        }
+
         var now = clock.UtcNow;
         var set = level.SetThresholdOverride(command.Threshold, now);
         if (set.IsFailure)
@@ -193,17 +199,28 @@ internal sealed class StockHandlers(
     public async Task<Result<InventorySettingsDto>> Handle(UpdateInventorySettingsCommand command, CancellationToken cancellationToken)
     {
         var settings = await settingsStore.GetAsync(cancellationToken);
+        var version = settings.EnsureVersion(command.ExpectedVersion);
+        if (version.IsFailure)
+        {
+            return version.Error;
+        }
+
         var updated = settings.SetApprovalThreshold(command.AdjustmentApprovalThreshold, actor.UserId, clock.UtcNow);
         if (updated.IsFailure)
         {
             return updated.Error;
         }
 
-        await settingsStore.SaveAsync(settings, cancellationToken);
+        var saved = await settingsStore.SaveAsync(settings, command.ExpectedVersion, cancellationToken);
+        if (!saved)
+        {
+            return Error.From(ErrorCodes.VersionMismatch, detail: "The settings changed meanwhile");
+        }
+
         await audit.RecordAsync(
             new AuditEntry("inventory.settings.updated", "inventory_settings", "1", After: new { adjustment_approval_threshold = settings.AdjustmentApprovalThreshold }),
             cancellationToken);
-        return new InventorySettingsDto(settings.AdjustmentApprovalThreshold);
+        return new InventorySettingsDto(settings.AdjustmentApprovalThreshold, command.ExpectedVersion + 1);
     }
 
     private static string? NormalizeStatus(string? status) => string.IsNullOrWhiteSpace(status) ? null : status.Trim().ToUpperInvariant();

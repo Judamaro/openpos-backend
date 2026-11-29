@@ -10,4 +10,4 @@ namespace OpenPos.Modules.Sales.Application.Printing;
 /// <param name="IsDefault">Whether it is the default.</param>
 /// <param name="PaperWidth">58 or 80.</param>
 /// <param name="RegisterId">The register, or null for every register.</param>
-public sealed record CreatePrintTemplateCommand(Guid? Id, string? Type, string? Name, string? Body, bool IsDefault, int PaperWidth, Guid? RegisterId) : ICommand<PrintTemplateDto>;
+public sealed record CreatePrintTemplateCommand([property: ClientGeneratedId] Guid? Id, string? Type, string? Name, string? Body, bool IsDefault, int PaperWidth, Guid? RegisterId) : ICommand<PrintTemplateDto>;

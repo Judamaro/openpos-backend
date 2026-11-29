@@ -280,6 +280,7 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         Assert.Equal("500000.0000", body["threshold"]!.GetValue<string>());
         Assert.Equal("600000.0000", body["value"]!.GetValue<string>());
         Assert.Equal(9m, (await OnHandAsync(branch, item.Id)));
+        Assert.Equal("inventory.adjust.approve", (await DeniedAuditAsync("ADJUSTMENT_APPROVAL_REQUIRED"))!["permission"]!.GetValue<string>());
 
         // The approve permission (or an administrator) posts it directly.
         Assert.Equal(HttpStatusCode.Created, (await AdjustAsync(admin, branch, "DAMAGE", [Line(item.Id, "-2")])).StatusCode);
@@ -332,11 +333,11 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var clerk = CreateAuthenticatedClient("inventory.adjust", "inventory.read");
 
         Assert.Equal("500000.0000", (await ReadAsync(await clerk.GetAsync("/api/v1/settings/inventory")))["adjustment_approval_threshold"]!.GetValue<string>());
-        var forbidden = await clerk.PutAsJsonAsync("/api/v1/settings/inventory", new { adjustment_approval_threshold = "100000.0000" }, Json);
+        var forbidden = await PutLatestAsync(clerk, "/api/v1/settings/inventory", new { adjustment_approval_threshold = "100000.0000" });
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
 
         Assert.Equal(HttpStatusCode.Created, (await AdjustAsync(clerk, branch, "DAMAGE", [Line(item.Id, "-5")])).StatusCode); // exactly 500,000: not above
-        var updated = await admin.PutAsJsonAsync("/api/v1/settings/inventory", new { adjustment_approval_threshold = "100000.0000" }, Json);
+        var updated = await PutLatestAsync(admin, "/api/v1/settings/inventory", new { adjustment_approval_threshold = "100000.0000" });
         Assert.True(HttpStatusCode.OK == updated.StatusCode, await updated.Content.ReadAsStringAsync());
 
         var blocked = await AdjustAsync(clerk, branch, "DAMAGE", [Line(item.Id, "-2")]); // 200,000
@@ -425,6 +426,80 @@ public sealed class InventoryAdjustmentTests(OpenPosFixture fixture) : Inventory
         var encoding = await admin.PostAsync($"/api/v1/imports/initial-stock?branch_id={branch}", form);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, encoding.StatusCode);
         Assert.Equal("INVALID_ENCODING", (await CodeOf(encoding)));
+    }
+
+    // ---- idempotency of the stock-movement POSTs (INV-01, 0.1) ----
+
+    [Fact]
+    public async Task Posting_a_draft_twice_with_the_same_key_returns_the_original_response_and_moves_stock_once()
+    {
+        var (admin, branch) = await AdminAndBranchAsync();
+        var item = await CreateVariantAsync(admin, "Idem post");
+        var draft = await ReadAsync(await AdjustAsync(admin, branch, "CORRECTION", [Line(item.Id, "5", "1000")], post: false));
+        var id = draft["id"]!.GetValue<Guid>();
+        var key = Guid.NewGuid().ToString();
+
+        var first = await PostWithKeyAsync(admin, $"/api/v1/stock-adjustments/{id}/post", key);
+        var retry = await PostWithKeyAsync(admin, $"/api/v1/stock-adjustments/{id}/post", key);
+        var withoutKey = await PostWithKeyAsync(admin, $"/api/v1/stock-adjustments/{id}/post", null);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal("POSTED", (await ReadAsync(retry))["status"]!.GetValue<string>());
+        Assert.Equal(5m, await OnHandAsync(branch, item.Id));
+        Assert.Equal(1, await MovementCountAsync(item.Id));
+        Assert.Equal("INVALID_STATE", await CodeOf(withoutKey));
+    }
+
+    [Fact]
+    public async Task Reversing_twice_with_the_same_key_returns_the_original_reversal_and_reverses_once()
+    {
+        var (admin, branch) = await AdminAndBranchAsync();
+        var item = await CreateVariantAsync(admin, "Idem reverse");
+        var original = await ReadAsync(await AdjustAsync(admin, branch, "CORRECTION", [Line(item.Id, "4", "1000")]));
+        var url = $"/api/v1/stock-adjustments/{original["id"]!.GetValue<Guid>()}/reverse";
+        var key = Guid.NewGuid().ToString();
+
+        var first = await PostWithKeyAsync(admin, url, key);
+        var retry = await PostWithKeyAsync(admin, url, key);
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.Equal((await ReadAsync(first))["id"]!.GetValue<Guid>(), (await ReadAsync(retry))["id"]!.GetValue<Guid>());
+        Assert.Equal(0m, await OnHandAsync(branch, item.Id));
+        Assert.Equal(2, await MovementCountAsync(item.Id));
+        Assert.Equal("INVALID_STATE", await CodeOf(await PostWithKeyAsync(admin, url, null)));
+    }
+
+    [Fact]
+    public async Task Importing_initial_stock_twice_with_the_same_key_and_file_loads_once_and_another_file_conflicts()
+    {
+        var (admin, branch) = await AdminAndBranchAsync();
+        var item = await CreateVariantAsync(admin, "Idem import", "IDEM-1");
+        var key = Guid.NewGuid().ToString();
+        const string file = "sku,quantity,unit_cost\nIDEM-1,7,10\n";
+
+        var first = await ImportInitialStockAsync(admin, branch, file, key);
+        var retry = await ImportInitialStockAsync(admin, branch, file, key);
+        var other = await ImportInitialStockAsync(admin, branch, "sku,quantity,unit_cost\nIDEM-1,9,10\n", key);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(await first.Content.ReadAsStringAsync(), await retry.Content.ReadAsStringAsync());
+        Assert.Equal(7m, await OnHandAsync(branch, item.Id));
+        Assert.Equal(1, await MovementCountAsync(item.Id, "INITIAL"));
+        Assert.Equal((HttpStatusCode.Conflict, "IDEMPOTENCY_CONFLICT"), (other.StatusCode, await CodeOf(other)));
+    }
+
+    private static async Task<HttpResponseMessage> PostWithKeyAsync(HttpClient client, string url, string? key)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(new { }) };
+        if (key is not null)
+        {
+            request.Headers.Add("Idempotency-Key", key);
+        }
+
+        return await client.SendAsync(request);
     }
 
     // ---- events, audit, idempotency, permissions ----

@@ -10,9 +10,10 @@ public interface IInventorySettingsStore
     /// <returns>The settings.</returns>
     Task<InventorySettings> GetAsync(CancellationToken cancellationToken);
 
-    /// <summary>Inserts or updates the settings row.</summary>
+    /// <summary>Inserts the settings row (expected version 0) or updates it when its version still is the expected one.</summary>
     /// <param name="settings">The settings to store.</param>
+    /// <param name="expectedVersion">The version that was read (0 when no row existed).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A task that completes when the row is written.</returns>
-    Task SaveAsync(InventorySettings settings, CancellationToken cancellationToken);
+    /// <returns>False when another writer changed the row meanwhile.</returns>
+    Task<bool> SaveAsync(InventorySettings settings, int expectedVersion, CancellationToken cancellationToken);
 }

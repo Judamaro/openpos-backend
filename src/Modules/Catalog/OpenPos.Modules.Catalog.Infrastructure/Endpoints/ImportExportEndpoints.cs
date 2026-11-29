@@ -86,16 +86,22 @@ internal static class ImportExportEndpoints
             .WithSummary("Applies a VALIDATED job in the background (JOB_ALREADY_APPLIED on a second call)")
             .RequirePermission(PermissionCodes.CatalogImport);
 
-        endpoints.MapGet("/exports/products.csv", (
+        endpoints.MapGet("/exports/products.csv", async Task<IResult> (
                     [FromQuery(Name = "filter[category]")] Guid? category,
                     [FromQuery(Name = "filter[status]")] string? status,
-                    IProductExportReader reader) =>
+                    IProductExportReader reader,
+                    IAuditLog audit,
+                    CancellationToken cancellationToken) =>
             {
                 var parsed = CatalogEndpoints.ParseStatus(status);
                 if (parsed.IsFailure)
                 {
                     return parsed.Error.ToProblem();
                 }
+
+                await audit.RecordAsync(
+                    new AuditEntry("catalog.products.exported", "export", "products.csv", After: new { filter_category = category, filter_status = status }),
+                    cancellationToken);
 
                 return Results.Stream(
                     async (stream) =>

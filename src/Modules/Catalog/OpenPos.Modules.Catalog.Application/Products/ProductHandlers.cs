@@ -10,7 +10,7 @@ namespace OpenPos.Modules.Catalog.Application.Products;
 /// <param name="Cost">The cost; 0 when null.</param>
 /// <param name="LowStockThreshold">The low-stock threshold, or null.</param>
 /// <param name="Barcodes">The barcodes, or null for none.</param>
-public sealed record CreateVariantInput(Guid? Id, [property: SensitiveDataExempt] string? Sku, string? NameSuffix, decimal Price, decimal? Cost, decimal? LowStockThreshold, IReadOnlyList<BarcodeInput>? Barcodes);
+public sealed record CreateVariantInput([property: ClientGeneratedId] Guid? Id, [property: SensitiveDataExempt] string? Sku, string? NameSuffix, decimal Price, decimal? Cost, decimal? LowStockThreshold, IReadOnlyList<BarcodeInput>? Barcodes);
 
 /// <summary>Creates a product with its default variant.</summary>
 /// <param name="Id">A client-supplied id, or null to generate one.</param>
@@ -28,7 +28,7 @@ public sealed record CreateVariantInput(Guid? Id, [property: SensitiveDataExempt
 /// <param name="ImageAssetId">The image asset, or null.</param>
 /// <param name="Variant">The default variant.</param>
 public sealed record CreateProductCommand(
-    Guid? Id,
+    [property: ClientGeneratedId] Guid? Id,
     Guid? CategoryId,
     string Name,
     string? Description,

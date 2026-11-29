@@ -450,6 +450,47 @@ public sealed class CatalogTests(OpenPosFixture fixture) : CatalogTestBase(fixtu
     }
 
     [Fact]
+    public async Task A_cashier_who_patches_a_product_gets_403_naming_the_permission_and_the_attempt_is_audited()
+    {
+        var admin = await CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, "Agua");
+        var cashier = await CreateCashierClientAsync();
+        var id = product["id"]!.GetValue<Guid>();
+
+        var response = await PatchAsync(cashier.Client, $"/api/v1/products/{id}", new { name = "Agua cara" }, "\"1\"");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var body = await ReadAsync(response);
+        Assert.Equal("FORBIDDEN", body["code"]!.GetValue<string>());
+        Assert.Equal("catalog.products.update", body["detail"]!.GetValue<string>());
+        var denied = await DeniedAuditAsync("FORBIDDEN");
+        Assert.Equal("catalog.products.update", denied!["permission"]!.GetValue<string>());
+        Assert.False(denied["is_sensitive"]!.GetValue<bool>());
+        Assert.Equal("PATCH /api/v1/products/{id}", denied["route"]!.GetValue<string>());
+        Assert.Equal(cashier.User.Id, await ScalarAsync<Guid>("SELECT actor_id FROM platform.audit_log WHERE action = 'security.permission_denied'"));
+        Assert.Equal("Agua", await ScalarAsync<string>("SELECT name FROM catalog.products WHERE id = @id", ("id", id)));
+    }
+
+    [Fact]
+    public async Task Patching_a_product_with_price_or_cost_is_rejected_pointing_to_the_price_endpoint()
+    {
+        var admin = await CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, "Agua");
+        var url = $"/api/v1/products/{product["id"]!.GetValue<Guid>()}";
+
+        var topLevel = await PatchAsync(admin, url, new { name = "Agua 600", price = "9999.0000" }, "\"1\"");
+        var nested = await PatchAsync(admin, url, new { variant = new { cost = "5.0000" } }, "\"1\"");
+
+        Assert.Equal(HttpStatusCode.BadRequest, topLevel.StatusCode);
+        var body = await ReadAsync(topLevel);
+        Assert.Equal("VALIDATION_FAILED", body["code"]!.GetValue<string>());
+        Assert.Equal("price", body["errors"]![0]!["field"]!.GetValue<string>());
+        Assert.Contains("PUT /variants/{id}/price", body["detail"]!.GetValue<string>());
+        Assert.Equal("variant.cost", (await ReadAsync(nested))["errors"]![0]!["field"]!.GetValue<string>());
+        Assert.Equal("Agua", await ScalarAsync<string>("SELECT name FROM catalog.products WHERE id = @id", ("id", product["id"]!.GetValue<Guid>())));
+    }
+
+    [Fact]
     public async Task The_catalog_reader_contract_serves_variants_inside_another_modules_transaction()
     {
         var admin = await CreateAdminClientAsync();

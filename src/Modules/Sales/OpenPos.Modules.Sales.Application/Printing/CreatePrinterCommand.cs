@@ -10,4 +10,4 @@ namespace OpenPos.Modules.Sales.Application.Printing;
 /// <param name="Address">The address.</param>
 /// <param name="PaperWidth">58 or 80.</param>
 /// <param name="Codepage">The codepage.</param>
-public sealed record CreatePrinterCommand(Guid? Id, Guid? BranchId, string? Name, string? ConnectionType, string? Address, int PaperWidth, string? Codepage) : ICommand<PrinterDto>;
+public sealed record CreatePrinterCommand([property: ClientGeneratedId] Guid? Id, Guid? BranchId, string? Name, string? ConnectionType, string? Address, int PaperWidth, string? Codepage) : ICommand<PrinterDto>;

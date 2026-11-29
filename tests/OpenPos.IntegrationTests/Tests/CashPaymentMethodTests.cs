@@ -183,13 +183,13 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
         Assert.Equal(2000m, Dec(defaults["closing_tolerance"]));
         Assert.Equal(500000m, Dec(defaults["withdrawal_approval_threshold"]));
 
-        var saved = await OkAsync(await PutAsync(admin, url, new { allow_shared_session = true, blind_close = false, opening_difference_threshold = "1000.0000", closing_tolerance = "5000.0000", withdrawal_approval_threshold = 250000 }, null));
+        var saved = await OkAsync(await PutLatestAsync(admin, url, new { allow_shared_session = true, blind_close = false, opening_difference_threshold = "1000.0000", closing_tolerance = "5000.0000", withdrawal_approval_threshold = 250000 }));
         Assert.True(saved["allow_shared_session"]!.GetValue<bool>());
         Assert.False(saved["blind_close"]!.GetValue<bool>());
         Assert.Equal(5000m, Dec(saved["closing_tolerance"]));
         Assert.Equal(250000m, Dec(saved["withdrawal_approval_threshold"]));
 
-        var disabled = await OkAsync(await PutAsync(admin, url, new { withdrawal_approval_threshold = (decimal?)null }, null));
+        var disabled = await OkAsync(await PutLatestAsync(admin, url, new { withdrawal_approval_threshold = (decimal?)null }));
         Assert.Null(disabled["withdrawal_approval_threshold"]);
         Assert.False(disabled["allow_shared_session"]!.GetValue<bool>(), "a PUT replaces every field: absent ones take their default");
         Assert.Equal(2, (await AuditCountAsync("cash.register_settings.updated")));
@@ -203,8 +203,8 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
         var cashier = await CreateCashierClientAsync();
         var url = $"/api/v1/registers/{setup.RegisterId}/cash-settings";
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(admin, url, new { closing_tolerance = "-1.0000" }, null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await PutAsync(admin, $"/api/v1/registers/{Guid.CreateVersion7()}/cash-settings", new { }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PutLatestAsync(admin, url, new { closing_tolerance = "-1.0000" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await PutAsync(admin, $"/api/v1/registers/{Guid.CreateVersion7()}/cash-settings", new { }, "\"0\"")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(admin, $"/api/v1/registers/{Guid.CreateVersion7()}/cash-settings")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await PutAsync(cashier.Client, url, new { blind_close = false }, null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(cashier.Client, url)).StatusCode);

@@ -56,6 +56,7 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
         Assert.Equal((HttpStatusCode.Forbidden, "DIFFERENCE_APPROVAL_REQUIRED"), (await FailureAsync(await CloseAsync(cashier.Client, id))));
         Assert.Equal((HttpStatusCode.Forbidden, "DIFFERENCE_APPROVAL_REQUIRED"), (await FailureAsync(await CloseAsync(cashier.Client, id, note: "Billete roto"))));
         Assert.Equal("CLOSING", (await GetSessionAsync(await CreateAdminClientAsync(), id))["status"]!.GetValue<string>());
+        Assert.Equal(2, await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'code' = 'DIFFERENCE_APPROVAL_REQUIRED' AND after->>'permission' = 'cash.difference.approve'"));
 
         var supervisor = await CreateUserAsync("supervisor");
         var withoutNote = await RequestOverrideAsync(cashier.Client, supervisor.Username, supervisor.Pin!, "cash.difference.approve");
@@ -105,7 +106,7 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var (cashier, id) = await ScenarioAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { closing_tolerance = "0.0000" }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { closing_tolerance = "0.0000" })).StatusCode);
         await StartClosingAsync(cashier.Client, id);
         await DeclareAsync(cashier.Client, id, "249000.0000");
 
@@ -117,7 +118,7 @@ public sealed class CashClosingTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var cashier = await CreateCashierClientAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { closing_tolerance = "500.0000" }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { closing_tolerance = "500.0000" })).StatusCode);
         var id = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
         await StartClosingAsync(cashier.Client, id);
         await DeclareAsync(cashier.Client, id, "99000.0000");

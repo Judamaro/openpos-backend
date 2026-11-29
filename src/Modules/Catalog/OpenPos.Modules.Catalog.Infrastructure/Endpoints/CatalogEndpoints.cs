@@ -82,7 +82,15 @@ public sealed record CreateProductRequest(
 /// <param name="NameSuffix">New name suffix.</param>
 /// <param name="LowStockThreshold">New low-stock threshold.</param>
 /// <param name="Barcodes">Replacement list of barcodes.</param>
-public sealed record UpdateVariantRequest(string? Sku, Patchable<string?> NameSuffix, Patchable<decimal?> LowStockThreshold, IReadOnlyList<BarcodeInput>? Barcodes);
+/// <param name="Price">Never accepted: prices change through <c>PUT /variants/{id}/price</c> (a body carrying it is rejected).</param>
+/// <param name="Cost">Never accepted: costs change through <c>PUT /variants/{id}/price</c> (a body carrying it is rejected).</param>
+public sealed record UpdateVariantRequest(
+    string? Sku,
+    Patchable<string?> NameSuffix,
+    Patchable<decimal?> LowStockThreshold,
+    IReadOnlyList<BarcodeInput>? Barcodes,
+    JsonElement? Price = null,
+    JsonElement? Cost = null);
 
 /// <summary>PATCH body: absent leaves a field unchanged; an explicit null clears description, brand, category_id, tax_profile_id or image_asset_id.</summary>
 /// <param name="Name">New name.</param>
@@ -98,6 +106,8 @@ public sealed record UpdateVariantRequest(string? Sku, Patchable<string?> NameSu
 /// <param name="NoDiscount">New no-discount flag.</param>
 /// <param name="ImageAssetId">New image asset.</param>
 /// <param name="Variant">Variant fields to change.</param>
+/// <param name="Price">Never accepted: prices change through <c>PUT /variants/{id}/price</c> (a body carrying it is rejected).</param>
+/// <param name="Cost">Never accepted: costs change through <c>PUT /variants/{id}/price</c> (a body carrying it is rejected).</param>
 public sealed record UpdateProductRequest(
     string? Name,
     Patchable<string?> Description,
@@ -111,7 +121,30 @@ public sealed record UpdateProductRequest(
     bool? AllowNegativeStock,
     bool? NoDiscount,
     Patchable<Guid?> ImageAssetId,
-    UpdateVariantRequest? Variant);
+    UpdateVariantRequest? Variant,
+    JsonElement? Price = null,
+    JsonElement? Cost = null)
+{
+    /// <summary>Rejects a body that tries to change the price or the cost through the product PATCH.</summary>
+    /// <returns>A VALIDATION_FAILED error naming the offending fields and <c>PUT /variants/{id}/price</c>, or null when the body is fine.</returns>
+    public Error? RejectPriceFields()
+    {
+        var fields = new List<FieldError>();
+        AddField(fields, "price", Price);
+        AddField(fields, "cost", Cost);
+        AddField(fields, "variant.price", Variant?.Price);
+        AddField(fields, "variant.cost", Variant?.Cost);
+        return fields.Count == 0 ? null : Error.Validation(fields, "Prices and costs are not changed through PATCH /products/{id}: use PUT /variants/{id}/price");
+    }
+
+    private static void AddField(List<FieldError> fields, string field, JsonElement? value)
+    {
+        if (value is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined })
+        {
+            fields.Add(new FieldError(field, "not_patchable", "Use PUT /variants/{id}/price to change prices and costs"));
+        }
+    }
+}
 
 /// <summary>Body of <c>PUT /variants/{id}/price</c>.</summary>
 /// <param name="Price">New selling price.</param>
@@ -192,7 +225,9 @@ internal static class CatalogEndpoints
             .RequirePermission(PermissionCodes.CatalogRead);
 
         products.MapPatch("/{id:guid}", async (Guid id, UpdateProductRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(
+                body.RejectPriceFields() is { } rejected
+                ? rejected.ToProblem()
+                : (await dispatcher.Send(
                     new UpdateProductCommand(
                         id,
                         version.Value,

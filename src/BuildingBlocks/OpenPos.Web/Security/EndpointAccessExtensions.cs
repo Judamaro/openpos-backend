@@ -31,6 +31,21 @@ public static class EndpointAccessExtensions
         return builder.WithMetadata(new PermissionRequirementMetadata(permission, alternatives));
     }
 
+    /// <summary>
+    /// Documents permissions that the handler evaluates itself (through <c>IPermissionEvaluator.RequireOrOverrideAsync</c>), for example
+    /// <c>sales.void</c> on a route that the middleware only guards with <c>sales.create</c>. Listed as <c>x-permission-conditional</c>.
+    /// </summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint builder.</param>
+    /// <param name="permissions">The permission codes the handler may require.</param>
+    /// <returns>The same <paramref name="builder"/> for chaining.</returns>
+    public static TBuilder RequiresHandlerPermission<TBuilder>(this TBuilder builder, params string[] permissions)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        ArgumentNullException.ThrowIfNull(permissions);
+        return builder.WithMetadata(new HandlerPermissionMetadata(permissions));
+    }
+
     /// <summary>Marks the endpoint as deprecated: responses carry <c>Deprecation</c> (and <c>Sunset</c>) headers (API-01 RN-4).</summary>
     /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
     /// <param name="builder">The endpoint builder.</param>

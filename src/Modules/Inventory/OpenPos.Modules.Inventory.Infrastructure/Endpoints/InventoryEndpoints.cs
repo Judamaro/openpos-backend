@@ -43,13 +43,15 @@ internal static class InventoryEndpoints
                     Guid variantId,
                     [FromQuery(Name = "branch_id")] Guid? branchId,
                     SetThresholdRequest body,
+                    ExpectedVersion version,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
                 body.LowStockThreshold.IsSet
-                    ? (await dispatcher.Send(new SetStockThresholdCommand(branchId, variantId, body.LowStockThreshold.Value), ct)).ToHttpResult()
+                    ? (await dispatcher.Send(new SetStockThresholdCommand(branchId, variantId, body.LowStockThreshold.Value, version.Value), ct)).ToHttpResult()
                     : StockLevelErrors.ThresholdRequired().ToProblem())
-            .WithSummary("Overrides the low-stock threshold of the variant in the branch (null clears the override, 0 disables alerts)")
-            .RequirePermission(PermissionCodes.InventorySettingsUpdate);
+            .WithSummary("Overrides the low-stock threshold of the variant in the branch (null clears the override, 0 disables alerts); requires the If-Match of the stock level")
+            .RequirePermission(PermissionCodes.InventorySettingsUpdate)
+            .WithIfMatch();
 
         var adjustments = endpoints.MapGroup("/stock-adjustments").WithTags("Stock adjustments");
 
@@ -66,6 +68,7 @@ internal static class InventoryEndpoints
                     ct)).ToCreatedResult(adjustment => $"/api/v1/stock-adjustments/{adjustment.Id}"))
             .WithSummary("Creates an adjustment as DRAFT, or POSTED atomically with post=true (REASON_REQUIRED, INSUFFICIENT_STOCK, NOT_TRACKED, ADJUSTMENT_APPROVAL_REQUIRED above the value threshold)")
             .RequirePermission(PermissionCodes.InventoryAdjust)
+            .RequiresHandlerPermission(PermissionCodes.InventoryAdjustApprove)
             .WithIdempotencyKey();
 
         adjustments.MapGet("/", async (
@@ -84,15 +87,18 @@ internal static class InventoryEndpoints
             .WithSummary("An adjustment with its lines")
             .RequirePermission(PermissionCodes.InventoryRead);
 
-        adjustments.MapPost("/{id:guid}/post", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new PostStockAdjustmentCommand(id), ct)).ToHttpResult())
+        adjustments.MapPost("/{id:guid}/post", async (Guid id, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new PostStockAdjustmentCommand(id, key.Value), ct)).ToHttpResult())
             .WithSummary("Posts a DRAFT adjustment atomically with its stock movements")
-            .RequirePermission(PermissionCodes.InventoryAdjust);
+            .RequirePermission(PermissionCodes.InventoryAdjust)
+            .RequiresHandlerPermission(PermissionCodes.InventoryAdjustApprove)
+            .WithIdempotencyKey();
 
-        adjustments.MapPost("/{id:guid}/reverse", async (Guid id, ReverseAdjustmentRequest? body, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new ReverseStockAdjustmentCommand(id, body?.Note), ct)).ToCreatedResult(adjustment => $"/api/v1/stock-adjustments/{adjustment.Id}"))
+        adjustments.MapPost("/{id:guid}/reverse", async (Guid id, ReverseAdjustmentRequest? body, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ReverseStockAdjustmentCommand(id, body?.Note, key.Value), ct)).ToCreatedResult(adjustment => $"/api/v1/stock-adjustments/{adjustment.Id}"))
             .WithSummary("Reverses a POSTED adjustment with an inverse adjustment that references it; the original becomes REVERSED")
-            .RequirePermission(PermissionCodes.InventoryAdjust);
+            .RequirePermission(PermissionCodes.InventoryAdjust)
+            .WithIdempotencyKey();
 
         endpoints.MapGet("/adjustment-reasons", async (IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Query(new ListAdjustmentReasonsQuery(), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
@@ -103,6 +109,7 @@ internal static class InventoryEndpoints
         endpoints.MapPost("/imports/initial-stock", async (
                     HttpRequest request,
                     [FromQuery(Name = "branch_id")] Guid? branchId,
+                    IdempotencyKey key,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
                 {
@@ -130,18 +137,20 @@ internal static class InventoryEndpoints
 
                     using var buffer = new MemoryStream();
                     await file.CopyToAsync(buffer, ct);
-                    var rows = InitialStockCsv.Parse(buffer.ToArray());
+                    var bytes = buffer.ToArray();
+                    var rows = InitialStockCsv.Parse(bytes);
                     if (rows.IsFailure)
                     {
                         return rows.Error.ToProblem();
                     }
 
-                    return (await dispatcher.Send(new ImportInitialStockCommand(branchId, rows.Value), ct)).ToHttpResult();
+                    return (await dispatcher.Send(new ImportInitialStockCommand(branchId, rows.Value, key.Value), ct)).ToHttpResult();
                 })
             .WithTags("Imports")
             .WithSummary("Initial stock from a CSV (multipart 'file': sku, quantity, unit_cost). Synchronous, up to 10,000 rows or 5 MB; all or nothing (INITIAL_STOCK_NOT_ALLOWED when a variant already has movements)")
             .DisableAntiforgery()
-            .RequirePermission(PermissionCodes.InventoryAdjust);
+            .RequirePermission(PermissionCodes.InventoryAdjust)
+            .WithIdempotencyKey();
 
         var discrepancies = endpoints.MapGroup("/stock-discrepancies").WithTags("Stock discrepancies");
 
@@ -186,9 +195,10 @@ internal static class InventoryEndpoints
             .WithSummary("Inventory settings: the value above which an adjustment needs approval")
             .RequirePermission(PermissionCodes.InventoryRead);
 
-        settings.MapPut("/", async (UpdateInventorySettingsRequest body, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new UpdateInventorySettingsCommand(body.AdjustmentApprovalThreshold), ct)).ToHttpResult())
-            .WithSummary("Sets the adjustment approval threshold (default 500000)")
-            .RequirePermission(PermissionCodes.InventorySettingsUpdate);
+        settings.MapPut("/", async (UpdateInventorySettingsRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new UpdateInventorySettingsCommand(body.AdjustmentApprovalThreshold, version.Value), ct)).ToHttpResult())
+            .WithSummary("Sets the adjustment approval threshold (default 500000); requires If-Match (0 while nothing is stored)")
+            .RequirePermission(PermissionCodes.InventorySettingsUpdate)
+            .WithIfMatch();
     }
 }

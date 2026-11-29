@@ -38,7 +38,7 @@ public sealed record GetCategoryQuery(Guid Id) : IQuery<CategoryDto>;
 /// <param name="TaxProfileId">The tax profile, or null to inherit.</param>
 /// <param name="SortOrder">The position among its siblings; 0 when null.</param>
 /// <param name="Color">The display color, or null.</param>
-public sealed record CreateCategoryCommand(Guid? Id, string Name, Guid? ParentId, string? CodePrefix, Guid? TaxProfileId, int? SortOrder, string? Color) : ICommand<CategoryDto>;
+public sealed record CreateCategoryCommand([property: ClientGeneratedId] Guid? Id, string Name, Guid? ParentId, string? CodePrefix, Guid? TaxProfileId, int? SortOrder, string? Color) : ICommand<CategoryDto>;
 
 /// <summary>Updates a category.</summary>
 /// <param name="Id">The category.</param>

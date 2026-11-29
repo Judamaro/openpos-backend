@@ -379,4 +379,27 @@ public sealed class SalesCompleteTests(OpenPosFixture fixture) : CheckoutTestBas
         var session = await OpenAsync(client, registerId);
         return new Till(client, user, terminalId, branchId, registerId, IdOf(session));
     }
+
+    [Fact]
+    public async Task Complete_AroundMidnightOfTheNewYear_PricesEachSaleWithTheRateOfItsLocalDate()
+    {
+        var admin = await CreateAdminClientAsync();
+        var old = await CreateTaxRateAsync(admin, "IVA", 19, to: "2026-12-31");
+        var next = await CreateTaxRateAsync(admin, "IVA", 20, from: "2027-01-01");
+        var profile = await CreateTaxProfileAsync(admin, "General", [old["id"]!.GetValue<Guid>(), next["id"]!.GetValue<Guid>()]);
+        var till = await OpenTillAsync();
+        var product = await PlainProductAsync("Cuaderno", "12000.0000", profile["id"]!.GetValue<Guid>());
+
+        // Bogota is UTC-5: 2026-12-31 23:55 local is 04:55 UTC of the next day and 2027-01-01 00:05 local is 05:05 UTC (CFG-05 Gherkin 2).
+        Clock.Advance(new DateTimeOffset(2027, 1, 1, 4, 55, 0, TimeSpan.Zero) - Clock.UtcNow);
+        var beforeMidnight = await CompleteAsync(till.Client, await SaleOfAsync(till.Client, product), CashPayment("12000.0000"));
+        Clock.Advance(TimeSpan.FromMinutes(10));
+        var afterMidnight = await CompleteAsync(till.Client, await SaleOfAsync(till.Client, product), CashPayment("12000.0000"));
+
+        Assert.Equal(19m, Dec(beforeMidnight["lines"]![0]!["taxes"]![0]!["rate"]));
+        Assert.Equal(20m, Dec(afterMidnight["lines"]![0]!["taxes"]![0]!["rate"]));
+        Assert.Equal(2000m, Dec(afterMidnight["lines"]![0]!["tax_amount"]));
+        Assert.Equal(1916m, Dec(beforeMidnight["lines"]![0]!["tax_amount"]));
+        Assert.Equal(20m, await ScalarAsync<decimal>("SELECT t.rate FROM sales.sale_line_taxes t JOIN sales.sale_lines l ON l.id = t.sale_line_id WHERE l.sale_id = @id", ("id", IdOf(afterMidnight))));
+    }
 }

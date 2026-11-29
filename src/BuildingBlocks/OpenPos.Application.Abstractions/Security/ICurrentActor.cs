@@ -64,6 +64,9 @@ public interface ICurrentActor
     /// <summary>Gets the client user agent, if known.</summary>
     string? UserAgent { get; }
 
+    /// <summary>Gets the matched route of the current HTTP request as <c>METHOD /route/pattern</c>, or null outside HTTP.</summary>
+    string? Route { get; }
+
     /// <summary>Gets the correlation identifier of the request.</summary>
     string? RequestId { get; }
 

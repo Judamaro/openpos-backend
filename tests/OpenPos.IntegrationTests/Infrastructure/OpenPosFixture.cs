@@ -19,6 +19,16 @@ public sealed class OpenPosFixture : IAsyncLifetime
 
     public OpenPosApiFactory Factory { get; private set; } = null!;
 
+    /// <summary>The password of the <c>openpos_app</c> login role the API host runs with.</summary>
+    public const string AppRolePassword = "openpos-app-test-password";
+
+    /// <summary>Gets the connection string of the restricted <c>openpos_app</c> role (the one the API host uses).</summary>
+    public string AppConnectionString => new NpgsqlConnectionStringBuilder(ConnectionString)
+    {
+        Username = "openpos_app",
+        Password = AppRolePassword,
+    }.ConnectionString;
+
     public string ConnectionString => _container?.GetConnectionString() ?? throw new InvalidOperationException("Container not started.");
 
     public async ValueTask InitializeAsync()
@@ -28,7 +38,7 @@ public sealed class OpenPosFixture : IAsyncLifetime
         _container = new PostgreSqlBuilder(PostgresImage).Build();
         await _container.StartAsync();
 
-        Factory = new OpenPosApiFactory(ConnectionString);
+        Factory = new OpenPosApiFactory(ConnectionString, AppConnectionString, AppRolePassword);
         using (Factory.CreateClient())
         {
             // Creating the first client boots the host, which runs the migrations.

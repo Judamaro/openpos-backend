@@ -135,13 +135,25 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
         await db.InventorySettings.AsNoTracking().SingleOrDefaultAsync(settings => settings.Id == 1, cancellationToken) ?? InventorySettings.Defaults();
 
     /// <inheritdoc />
-    public async Task SaveAsync(InventorySettings settings, CancellationToken cancellationToken) =>
-        await session.ExecuteAsync(
-            """
-            INSERT INTO inventory.inventory_settings (id, adjustment_approval_threshold, updated_at, updated_by)
-            VALUES (1, @threshold, @at, @by)
-            ON CONFLICT (id) DO UPDATE SET adjustment_approval_threshold = @threshold, updated_at = @at, updated_by = @by
-            """,
-            new { threshold = settings.AdjustmentApprovalThreshold, at = settings.UpdatedAt, by = settings.UpdatedBy },
-            cancellationToken);
+    public async Task<bool> SaveAsync(InventorySettings settings, int expectedVersion, CancellationToken cancellationToken)
+    {
+        var rows = expectedVersion == 0
+            ? await session.ExecuteAsync(
+                """
+                INSERT INTO inventory.inventory_settings (id, adjustment_approval_threshold, updated_at, updated_by, version)
+                VALUES (1, @threshold, @at, @by, 1)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                new { threshold = settings.AdjustmentApprovalThreshold, at = settings.UpdatedAt, by = settings.UpdatedBy },
+                cancellationToken)
+            : await session.ExecuteAsync(
+                """
+                UPDATE inventory.inventory_settings
+                SET adjustment_approval_threshold = @threshold, updated_at = @at, updated_by = @by, version = version + 1
+                WHERE id = 1 AND version = @expectedVersion
+                """,
+                new { threshold = settings.AdjustmentApprovalThreshold, at = settings.UpdatedAt, by = settings.UpdatedBy, expectedVersion },
+                cancellationToken);
+        return rows == 1;
+    }
 }

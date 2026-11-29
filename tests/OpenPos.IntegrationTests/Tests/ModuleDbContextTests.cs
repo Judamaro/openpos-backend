@@ -13,6 +13,8 @@ public sealed class ModuleDbContextTests(OpenPosFixture fixture) : ApiTestBase(f
                 id uuid PRIMARY KEY, name text NOT NULL, version int NOT NULL,
                 created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, created_by uuid NULL)
             """);
+        await ExecuteSqlAsync("GRANT USAGE ON SCHEMA probe TO openpos_app");
+        await ExecuteSqlAsync("GRANT SELECT, INSERT, UPDATE, DELETE ON probe.widgets TO openpos_app");
         await ExecuteSqlAsync("DELETE FROM probe.widgets");
     }
 

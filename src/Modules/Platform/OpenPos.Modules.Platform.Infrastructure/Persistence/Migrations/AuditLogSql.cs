@@ -90,4 +90,26 @@ internal static class AuditLogSql
         REVOKE ALL ON FUNCTION platform.ensure_audit_partitions(integer) FROM PUBLIC;
         GRANT EXECUTE ON FUNCTION platform.ensure_audit_partitions(integer) TO openpos_app;
         """;
+
+    /// <summary>
+    /// Lets the application role read (never write) the monthly partitions: SELECT on the existing ones and default privileges so the
+    /// ones created later by <c>ensure_audit_partitions</c> (same owner) inherit it. Needed because the archiver reads a partition by name.
+    /// </summary>
+    public const string GrantPartitionReads = """
+        DO $$
+        DECLARE
+            partition_table regclass;
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openpos_app') THEN
+                FOR partition_table IN
+                    SELECT i.inhrelid::regclass FROM pg_inherits i WHERE i.inhparent = 'platform.audit_log'::regclass
+                LOOP
+                    EXECUTE format('GRANT SELECT ON %s TO openpos_app', partition_table);
+                END LOOP;
+
+                ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT SELECT ON TABLES TO openpos_app;
+            END IF;
+        END
+        $$;
+        """;
 }

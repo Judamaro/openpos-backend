@@ -41,6 +41,7 @@ internal static class SalesPaymentEndpoints
                 (await dispatcher.Send(new VoidSaleCommand(id, body.ReasonCode, body.Note, key.Value), ct)).ToHttpResult())
             .WithSummary("Voids a COMPLETED sale (sales.void or X-Override-Token; max_void_amount; sales.void.closed_session for a closed session)")
             .RequirePermission(PermissionCodes.SalesCreate)
+            .RequiresHandlerPermission(PermissionCodes.SalesVoid, PermissionCodes.SalesVoidClosedSession)
             .WithIdempotencyKey();
 
         sales.MapGet("/{id:guid}/receipt", async (Guid id, string? format, [FromQuery(Name = "printer_id")] Guid? printerId, IDispatcher dispatcher, CancellationToken ct) =>
@@ -51,7 +52,8 @@ internal static class SalesPaymentEndpoints
         sales.MapPost("/{id:guid}/reprint", async (Guid id, string? format, [FromQuery(Name = "printer_id")] Guid? printerId, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new ReprintSaleCommand(id, format, printerId), ct)).ToHttpResult(ToResult))
             .WithSummary("The receipt as a copy (is_copy, reprint_number, ANULADA when voided); the last sale of the open session is free, otherwise sales.receipt.reprint")
-            .RequirePermission(PermissionCodes.SalesCreate);
+            .RequirePermission(PermissionCodes.SalesCreate)
+            .RequiresHandlerPermission(PermissionCodes.SalesReceiptReprint);
 
         sales.MapPost("/{id:guid}/print-status", async (Guid id, PrintStatusRequest body, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new ReportPrintStatusCommand(id, body.Status, body.Error, body.PrinterId), ct)).ToHttpResult())

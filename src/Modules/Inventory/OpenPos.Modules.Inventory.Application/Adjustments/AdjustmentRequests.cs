@@ -19,7 +19,7 @@ public sealed record AdjustmentLineInput(Guid VariantId, decimal QuantityDelta, 
 [Audited(PermissionCodes.InventoryAdjust)]
 [Audited(PermissionCodes.InventoryAdjustApprove)]
 public sealed record CreateStockAdjustmentCommand(
-    Guid? Id,
+    [property: ClientGeneratedId] Guid? Id,
     Guid? BranchId,
     string? ReasonCode,
     string? Note,
@@ -29,15 +29,17 @@ public sealed record CreateStockAdjustmentCommand(
 
 /// <summary>Posts a DRAFT adjustment atomically with its stock movements.</summary>
 /// <param name="Id">Identifier of the adjustment.</param>
+/// <param name="IdempotencyKey">Idempotency key of the request; a retry returns the original response.</param>
 [Audited(PermissionCodes.InventoryAdjust)]
 [Audited(PermissionCodes.InventoryAdjustApprove)]
-public sealed record PostStockAdjustmentCommand(Guid Id) : ICommand<StockAdjustmentDto>;
+public sealed record PostStockAdjustmentCommand(Guid Id, string? IdempotencyKey = null) : ICommand<StockAdjustmentDto>, IIdempotentCommand;
 
 /// <summary>Creates and posts the inverse adjustment that references the original; the original becomes REVERSED.</summary>
 /// <param name="Id">Identifier of the adjustment to reverse.</param>
 /// <param name="Note">Optional note appended to the reversal's.</param>
+/// <param name="IdempotencyKey">Idempotency key of the request; a retry returns the original response.</param>
 [Audited(PermissionCodes.InventoryAdjust)]
-public sealed record ReverseStockAdjustmentCommand(Guid Id, string? Note) : ICommand<StockAdjustmentDto>;
+public sealed record ReverseStockAdjustmentCommand(Guid Id, string? Note, string? IdempotencyKey = null) : ICommand<StockAdjustmentDto>, IIdempotentCommand;
 
 /// <summary>Gets one adjustment with its lines.</summary>
 /// <param name="Id">Identifier of the adjustment.</param>

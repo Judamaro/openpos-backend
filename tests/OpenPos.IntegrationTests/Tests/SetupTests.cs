@@ -152,6 +152,7 @@ public sealed class SetupTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 
         var admin = await CreateAdminClientAsync();
         var denominations = await ReadAsync(await admin.GetAsync("/api/v1/currencies/COP/denominations"));
-        Assert.Equal(100000m, denominations["data"]![0]!["value"]!.GetValue<decimal>());
+        Assert.Equal("100000.0000", denominations["data"]![0]!["value"]!.GetValue<string>());
+        Assert.All(denominations["data"]!.AsArray(), item => Assert.Equal(JsonValueKind.String, item!["value"]!.GetValueKind()));
     }
 }

@@ -50,8 +50,8 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
         Assert.Equal("FORBIDDEN", problem.GetProperty("code").GetString());
         Assert.Equal("catalog.read", problem.GetProperty("detail").GetString());
 
-        // A non-sensitive permission is not audited.
-        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log")));
+        // Every denial is audited, sensitive or not (CFG-02 Gherkin 1).
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission_denied' AND after->>'permission' = 'catalog.read' AND after->>'is_sensitive' = 'false'")));
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public sealed class AuthorizationTests(OpenPosFixture fixture) : ApiTestBase(fix
         var response = await client.PostAsync("/api/v1/_probe/sensitive", null);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission.denied' AND actor_id = @a", ("a", userId))));
+        Assert.Equal(1, (await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'security.permission_denied' AND actor_id = @a", ("a", userId))));
         Assert.Contains("sales.void", (await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE actor_id = @a", ("a", userId)))!);
     }
 

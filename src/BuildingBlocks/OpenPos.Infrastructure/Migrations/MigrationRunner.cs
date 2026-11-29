@@ -35,6 +35,8 @@ public sealed class MigrationRunner(IEnumerable<IModuleMigrator> migrators, Data
                 logger.LogInformation("Applying migrations for module {Module}", migrator.Module);
                 await migrator.MigrateAsync(settings.MigrationString, cancellationToken);
             }
+
+            await ApplyAppRolePasswordAsync(connection, cancellationToken);
         }
         finally
         {
@@ -58,6 +60,27 @@ public sealed class MigrationRunner(IEnumerable<IModuleMigrator> migrators, Data
         }
 
         return true;
+    }
+
+    private async Task ApplyAppRolePasswordAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(settings.AppRolePassword))
+        {
+            return;
+        }
+
+        // The role is created NOLOGIN by the first migration; the password turns it into the login role the application runs with.
+        await using var build = new NpgsqlCommand("SELECT format('ALTER ROLE openpos_app LOGIN PASSWORD %L', @password::text)", connection);
+        build.Parameters.AddWithValue("password", settings.AppRolePassword);
+        var statement = await build.ExecuteScalarAsync(cancellationToken) as string;
+        if (statement is null)
+        {
+            return;
+        }
+
+        await using var alter = new NpgsqlCommand(statement, connection);
+        await alter.ExecuteNonQueryAsync(cancellationToken);
+        logger.LogInformation("The openpos_app role can now log in");
     }
 
     private async Task<NpgsqlConnection> OpenWithRetryAsync(CancellationToken cancellationToken)

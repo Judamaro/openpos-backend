@@ -524,8 +524,9 @@ internal sealed class UnlockUserCommandHandler(
 
 /// <summary>Replaces the role assignments of a user. Bumps <c>perm_version</c>; refuses to remove the admin role from the last active administrator.</summary>
 /// <param name="Id">The user identifier.</param>
+/// <param name="ExpectedVersion">The user version the client last saw (<c>If-Match</c>).</param>
 /// <param name="Roles">The complete new set of role assignments.</param>
-public sealed record SetUserRolesCommand(Guid Id, IReadOnlyList<RoleAssignmentInput> Roles) : ICommand<UserDto>;
+public sealed record SetUserRolesCommand(Guid Id, int ExpectedVersion, IReadOnlyList<RoleAssignmentInput> Roles) : ICommand<UserDto>;
 
 /// <summary>Handles <see cref="SetUserRolesCommand" />.</summary>
 /// <param name="users">The user repository.</param>
@@ -552,6 +553,12 @@ internal sealed class SetUserRolesCommandHandler(
         if (user is null)
         {
             return UserErrors.NotFound();
+        }
+
+        var version = user.EnsureVersion(command.ExpectedVersion);
+        if (version.IsFailure)
+        {
+            return version.Error;
         }
 
         var resolved = await assignments.ResolveAsync(command.Roles, cancellationToken);

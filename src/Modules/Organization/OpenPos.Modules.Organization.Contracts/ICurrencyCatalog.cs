@@ -22,7 +22,7 @@ public enum DenominationKind
 /// <param name="CurrencyCode">Code of the currency.</param>
 /// <param name="Value">Face value.</param>
 /// <param name="Kind">Bill or coin.</param>
-public sealed record DenominationInfo(string CurrencyCode, decimal Value, DenominationKind Kind);
+public sealed record DenominationInfo(string CurrencyCode, [property: MoneyString] decimal Value, DenominationKind Kind);
 
 /// <summary>ISO 4217 reference data and the cash denominations used for the cash count (CAJ-02).</summary>
 public interface ICurrencyCatalog

@@ -175,7 +175,7 @@ internal static class CashEndpoints
             .WithSummary("Cash settings of a register (defaults when never configured)")
             .RequirePermission(PermissionCodes.SettingsBranchesManage);
 
-        endpoints.MapPut("/registers/{id:guid}/cash-settings", async (Guid id, RegisterCashSettingsRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+        endpoints.MapPut("/registers/{id:guid}/cash-settings", async (Guid id, RegisterCashSettingsRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(
                     new SetRegisterCashSettingsCommand(
                         id,
@@ -183,11 +183,13 @@ internal static class CashEndpoints
                         body.BlindClose ?? CashSettingsDefaults.BlindClose,
                         body.OpeningDifferenceThreshold ?? CashSettingsDefaults.OpeningDifferenceThreshold,
                         body.ClosingTolerance ?? CashSettingsDefaults.ClosingTolerance,
-                        body.WithdrawalApprovalThreshold.IsSet ? body.WithdrawalApprovalThreshold.Value : CashSettingsDefaults.WithdrawalApprovalThreshold),
+                        body.WithdrawalApprovalThreshold.IsSet ? body.WithdrawalApprovalThreshold.Value : CashSettingsDefaults.WithdrawalApprovalThreshold,
+                        version.Value),
                     ct)).ToHttpResult())
             .WithTags("Cash settings")
-            .WithSummary("Replaces the cash settings of a register: shared sessions, blind close, opening difference threshold, closing tolerance and withdrawal approval threshold")
-            .RequirePermission(PermissionCodes.SettingsBranchesManage);
+            .WithSummary("Replaces the cash settings of a register: shared sessions, blind close, opening difference threshold, closing tolerance and withdrawal approval threshold; requires If-Match (0 while the register has no stored settings)")
+            .RequirePermission(PermissionCodes.SettingsBranchesManage)
+            .WithIfMatch();
     }
 
     private static void MapSessions(IEndpointRouteBuilder endpoints)
@@ -241,7 +243,8 @@ internal static class CashEndpoints
         sessions.MapPost("/{id:guid}/close", async (Guid id, CloseSessionRequest? body, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new CloseCashSessionCommand(id, body?.Note), ct)).ToHttpResult())
             .WithSummary("Closes the session. Beyond the tolerance it needs a note and cash.difference.approve (X-Override-Token); OPEN_SALES_PENDING, PENDING_PAYMENTS, NOT_DECLARED")
-            .RequirePermission(PermissionCodes.CashSessionClose);
+            .RequirePermission(PermissionCodes.CashSessionClose)
+            .RequiresHandlerPermission(PermissionCodes.CashDifferenceApprove);
 
         sessions.MapPost("/{id:guid}/cancel-closing", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new CancelClosingCommand(id), ct)).ToHttpResult())
@@ -271,6 +274,7 @@ internal static class CashEndpoints
             .WithTags("Cash movements")
             .WithSummary("Records money in (IN) or out (OUT) of the drawer. INSUFFICIENT_CASH, CASH_MOVEMENT_APPROVAL_REQUIRED above the threshold, SESSION_NOT_OPEN, REASON_REQUIRED")
             .RequirePermission(PermissionCodes.CashMovementCreate)
+            .RequiresHandlerPermission(PermissionCodes.CashMovementApprove)
             .WithIdempotencyKey();
 
         endpoints.MapGet("/cash-sessions/{id:guid}/movements", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
@@ -284,6 +288,7 @@ internal static class CashEndpoints
             .WithTags("Cash movements")
             .WithSummary("Records the inverse movement that references the original (the original then shows reversed = true); only while the session is OPEN")
             .RequirePermission(PermissionCodes.CashMovementCreate)
+            .RequiresHandlerPermission(PermissionCodes.CashMovementApprove)
             .WithIdempotencyKey();
     }
 
@@ -305,7 +310,8 @@ internal static class CashEndpoints
                     .ToHttpResult(value => value.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : value.JobId is { } jobId ? Results.Accepted($"/api/v1/exports/{jobId}", new { job_id = jobId, status = "PENDING", status_url = $"/api/v1/exports/{jobId}" }) : Results.Ok(value.Body)))
             .WithTags("Cash reports")
             .WithSummary("Closed sessions with their differences, by opening date in the business time zone (max 366 days). format=csv|pdf needs reports.export (more than 10,000 rows: 202 with an export job). A cashier sees their own sessions (cash.session.read_own), the others need reports.cash.read")
-            .RequireAuthenticatedUser();
+            .RequireAuthenticatedUser()
+            .RequiresHandlerPermission(PermissionCodes.ReportsCashRead, PermissionCodes.CashSessionReadOwn, PermissionCodes.ReportsExport);
 
         endpoints.MapGet("/reports/cash-differences/by-cashier", async (
                     [FromQuery(Name = "from")] DateOnly? from,
@@ -323,6 +329,7 @@ internal static class CashEndpoints
                     .ToHttpResult(value => value.File is { } file ? Results.File(file.Content, file.ContentType, file.FileName) : value.JobId is { } jobId ? Results.Accepted($"/api/v1/exports/{jobId}", new { job_id = jobId, status = "PENDING", status_url = $"/api/v1/exports/{jobId}" }) : Results.Ok(value.Body)))
             .WithTags("Cash reports")
             .WithSummary("Differences aggregated by cashier: sessions, surplus, shortage (negative), net, sessions out of tolerance and authorized voids")
-            .RequireAuthenticatedUser();
+            .RequireAuthenticatedUser()
+            .RequiresHandlerPermission(PermissionCodes.ReportsCashRead, PermissionCodes.CashSessionReadOwn, PermissionCodes.ReportsExport);
     }
 }

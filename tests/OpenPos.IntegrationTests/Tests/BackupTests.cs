@@ -68,8 +68,8 @@ public sealed class BackupTests(OpenPosFixture fixture) : PlatformTestBase(fixtu
         Assert.Equal(HttpStatusCode.Forbidden, (await PostBackupAsync(cashier.Client)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(cashier.Client, "/api/v1/backups")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(cashier.Client, $"/api/v1/backups/{Guid.NewGuid()}/restore", new { password = "x", confirmation = "RESTAURAR" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await cashier.Client.PutAsJsonAsync("/api/v1/settings/backups", new { schedule_hour = 4 }, Json)).StatusCode);
-        Assert.True(await AuditCountAsync("security.permission.denied") >= 4);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PutLatestAsync(cashier.Client, "/api/v1/settings/backups", new { schedule_hour = 4 })).StatusCode);
+        Assert.True(await AuditCountAsync("security.permission_denied") >= 4);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class BackupTests(OpenPosFixture fixture) : PlatformTestBase(fixtu
     {
         await CompleteSetupAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/settings/backups", new { destination_path = "/proc/openpos/forbidden" }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, "/api/v1/settings/backups", new { destination_path = "/proc/openpos/forbidden" })).StatusCode);
 
         var response = await PostBackupAsync(admin);
 
@@ -137,8 +137,8 @@ public sealed class BackupTests(OpenPosFixture fixture) : PlatformTestBase(fixtu
         var admin = await CreateAdminClientAsync();
 
         var defaults = await OkAsync(await GetAsync(admin, "/api/v1/settings/backups"));
-        var updated = await OkAsync(await admin.PutAsJsonAsync("/api/v1/settings/backups", new { schedule_hour = 5, retention_daily = 3, retention_weekly = 2, retention_monthly = 6, destination_path = "/data/other", test_restore_enabled = true }, Json));
-        var kept = await OkAsync(await admin.PutAsJsonAsync("/api/v1/settings/backups", new { schedule_hour = 6 }, Json));
+        var updated = await OkAsync(await PutLatestAsync(admin, "/api/v1/settings/backups", new { schedule_hour = 5, retention_daily = 3, retention_weekly = 2, retention_monthly = 6, destination_path = "/data/other", test_restore_enabled = true }));
+        var kept = await OkAsync(await PutLatestAsync(admin, "/api/v1/settings/backups", new { schedule_hour = 6 }));
 
         Assert.Equal((3, 7, 4, 12), (defaults["schedule_hour"]!.GetValue<int>(), defaults["retention_daily"]!.GetValue<int>(), defaults["retention_weekly"]!.GetValue<int>(), defaults["retention_monthly"]!.GetValue<int>()));
         Assert.Null(defaults["destination_path"]);
@@ -158,7 +158,10 @@ public sealed class BackupTests(OpenPosFixture fixture) : PlatformTestBase(fixtu
         await CompleteSetupAsync();
         var admin = await CreateAdminClientAsync();
 
-        var response = await admin.PutAsync("/api/v1/settings/backups", new StringContent(body, Encoding.UTF8, "application/json"));
+        var version = ETagOf(await GetAsync(admin, "/api/v1/settings/backups"));
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings/backups") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        request.Headers.TryAddWithoutValidation("If-Match", version);
+        var response = await admin.SendAsync(request);
 
         Assert.Equal((HttpStatusCode.BadRequest, "VALIDATION_FAILED"), await FailureAsync(response));
     }
@@ -168,7 +171,7 @@ public sealed class BackupTests(OpenPosFixture fixture) : PlatformTestBase(fixtu
     {
         await CompleteSetupAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/settings/backups", new { retention_daily = 2, retention_weekly = 0, retention_monthly = 0 }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, "/api/v1/settings/backups", new { retention_daily = 2, retention_weekly = 0, retention_monthly = 0 })).StatusCode);
         var taken = new List<Backup>();
         for (var day = 0; day < 4; day++)
         {
@@ -208,7 +211,7 @@ public sealed class BackupTests(OpenPosFixture fixture) : PlatformTestBase(fixtu
     {
         await CompleteSetupAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/settings/backups", new { schedule_hour = 0 }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, "/api/v1/settings/backups", new { schedule_hour = 0 })).StatusCode);
 
         await RunJobAsync();
         await RunJobAsync();
@@ -228,7 +231,7 @@ public sealed class BackupTests(OpenPosFixture fixture) : PlatformTestBase(fixtu
         var admin = await CreateAdminClientAsync();
         var settings = await WithScopeAsync(sp => sp.GetRequiredService<IBusinessSettingsReader>().GetAsync());
         var localHour = TimeZoneInfo.ConvertTime(Clock.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(settings!.Timezone)).Hour;
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/settings/backups", new { schedule_hour = (localHour + 1) % 24 }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, "/api/v1/settings/backups", new { schedule_hour = (localHour + 1) % 24 })).StatusCode);
 
         await RunJobAsync();
 
@@ -241,7 +244,7 @@ public sealed class BackupTests(OpenPosFixture fixture) : PlatformTestBase(fixtu
     {
         await CompleteSetupAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/settings/backups", new { schedule_hour = 0, destination_path = "/proc/openpos/forbidden" }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, "/api/v1/settings/backups", new { schedule_hour = 0, destination_path = "/proc/openpos/forbidden" })).StatusCode);
 
         for (var attempt = 0; attempt < 5; attempt++)
         {

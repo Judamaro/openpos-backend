@@ -14,6 +14,7 @@ global using OpenPos.Modules.Inventory.Contracts;
 global using OpenPos.Modules.Inventory.Contracts.Events;
 global using OpenPos.Modules.Inventory.Domain;
 global using OpenPos.SharedKernel;
+global using OpenPos.SharedKernel.Domain;
 global using OpenPos.SharedKernel.Json;
 global using OpenPos.SharedKernel.Results;
 global using OpenPos.SharedKernel.Security;

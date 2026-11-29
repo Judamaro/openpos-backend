@@ -124,18 +124,21 @@ internal static class SalesEndpoints
                 (await dispatcher.Send(new AddSaleLineCommand(id, version.Value, body.VariantId, body.Code, body.Quantity, body.UnitPrice), ct)).ToHttpResult())
             .WithSummary("Adds a variant (variant_id) or a scanned code to a DRAFT; the same variant at the same price adds to the existing line. unit_price overrides the price (sales.price.override). Requires If-Match")
             .RequirePermission(PermissionCodes.SalesCreate)
+            .RequiresHandlerPermission(PermissionCodes.SalesPriceOverride)
             .WithIfMatch();
 
         lines.MapPatch("/{lineId:guid}", async (Guid id, Guid lineId, UpdateLineRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new UpdateSaleLineCommand(id, lineId, version.Value, body.Quantity, body.UnitPrice, body.Note), ct)).ToHttpResult())
             .WithSummary("Changes quantity (0 removes the line), unit price (sales.price.override, X-Override-Token allowed) or note; requires If-Match")
             .RequirePermission(PermissionCodes.SalesCreate)
+            .RequiresHandlerPermission(PermissionCodes.SalesPriceOverride)
             .WithIfMatch();
 
         lines.MapDelete("/{lineId:guid}", async (Guid id, Guid lineId, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new RemoveSaleLineCommand(id, lineId, version.Value), ct)).ToHttpResult())
             .WithSummary("Removes a line; after the pre-bill was printed it needs sales.line.remove_after_print; requires If-Match")
             .RequirePermission(PermissionCodes.SalesCreate)
+            .RequiresHandlerPermission(PermissionCodes.SalesLineRemoveAfterPrint)
             .WithIfMatch();
     }
 
@@ -149,6 +152,7 @@ internal static class SalesEndpoints
                     : (await dispatcher.Send(new SetLineDiscountCommand(id, lineId, version.Value, body.Type!.Value, body.Value!.Value, body.ReasonCode), ct)).ToHttpResult())
             .WithSummary("Sets the discount of a line (PERCENT 0-100 or AMOUNT). Above the role limit: DISCOUNT_LIMIT_EXCEEDED unless sales.discount.apply_above_limit or X-Override-Token; DISCOUNT_REASON_REQUIRED, DISCOUNT_EXCEEDS_AMOUNT, PRODUCT_NOT_DISCOUNTABLE; requires If-Match")
             .RequirePermission(PermissionCodes.SalesDiscountApply)
+            .RequiresHandlerPermission(PermissionCodes.SalesDiscountApplyAboveLimit)
             .WithIfMatch();
 
         sales.MapDelete("/lines/{lineId:guid}/discount", async (Guid id, Guid lineId, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
@@ -163,6 +167,7 @@ internal static class SalesEndpoints
                     : (await dispatcher.Send(new SetDocumentDiscountCommand(id, version.Value, body.Type!.Value, body.Value!.Value, body.ReasonCode), ct)).ToHttpResult())
             .WithSummary("Sets the document discount, prorated over the discountable lines with the rounding residue on the largest one; same errors as the line discount; requires If-Match")
             .RequirePermission(PermissionCodes.SalesDiscountApply)
+            .RequiresHandlerPermission(PermissionCodes.SalesDiscountApplyAboveLimit)
             .WithIfMatch();
 
         sales.MapDelete("/discount", async (Guid id, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>

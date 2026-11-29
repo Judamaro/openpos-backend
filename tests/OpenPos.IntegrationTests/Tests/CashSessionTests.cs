@@ -81,7 +81,7 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         var body = await GetOkAsync(cashier.Client, "/api/v1/currencies/COP/denominations");
 
-        Assert.Contains("100000", body.ToJsonString());
+        Assert.Contains("\"100000.0000\"", body.ToJsonString());
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var cashier = await CreateCashierClientAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { opening_difference_threshold = "5000.0000" }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { opening_difference_threshold = "5000.0000" })).StatusCode);
         await CloseSessionAsync(cashier.Client, IdOf(await OpenAsync(cashier.Client, cashier.RegisterId)), counted: "100000.0000", floatLeft: "60000.0000");
 
         var within = await OpenAsync(cashier.Client, cashier.RegisterId, "63000.0000");
@@ -276,7 +276,7 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
     {
         var cashier = await CreateCashierClientAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { blind_close = false }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/registers/{cashier.RegisterId}/cash-settings", new { blind_close = false })).StatusCode);
         var id = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
         await SellAsync(id, 50000m);
 
@@ -373,7 +373,7 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var owner = await CreateCashierClientAsync();
         var other = await CreateCashierClientAsync();
         var admin = await CreateAdminClientAsync();
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{owner.RegisterId}/cash-settings", new { allow_shared_session = true }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/registers/{owner.RegisterId}/cash-settings", new { allow_shared_session = true })).StatusCode);
         var session = await OpenAsync(owner.Client, owner.RegisterId);
         var id = IdOf(session);
 
@@ -391,7 +391,7 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
         var admin = await CreateAdminClientAsync();
         var id = IdOf(await OpenAsync(owner.Client, owner.RegisterId));
 
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/registers/{owner.RegisterId}/cash-settings", new { allow_shared_session = true }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutLatestAsync(admin, $"/api/v1/registers/{owner.RegisterId}/cash-settings", new { allow_shared_session = true })).StatusCode);
 
         Assert.True((await EnsureCanSellAsync(id, other.User.Id, canUseShared: true)).IsFailure);
     }

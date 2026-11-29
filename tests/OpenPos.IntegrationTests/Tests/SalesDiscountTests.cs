@@ -112,6 +112,9 @@ public sealed class SalesDiscountTests(OpenPosFixture fixture) : SalesTestBase(f
         Assert.Contains("5", problem["detail"]!.GetValue<string>());
         Assert.Equal(10000m, Total(await GetSaleAsync(till.Client, sale)));
         Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM sales.sale_lines WHERE discount_type IS NOT NULL")));
+        var denied = await DeniedAuditAsync("DISCOUNT_LIMIT_EXCEEDED");
+        Assert.Equal("sales.discount.apply_above_limit", denied!["permission"]!.GetValue<string>());
+        Assert.StartsWith("PUT /api/v1/sales/{id}/lines/{lineId}/discount", denied["route"]!.GetValue<string>());
     }
 
     [Fact]

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\OpenPos.Modules.Inventory.Domain\OpenPos.Modules.Inventory.Domain.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Inventory.Application\OpenPos.Modules.Inventory.Application.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Inventory.Contracts\OpenPos.Modules.Inventory.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Infrastructure\OpenPos.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Web\OpenPos.Web.csproj" />
+    <ProjectReference Include="..\..\Catalog\OpenPos.Modules.Catalog.Contracts\OpenPos.Modules.Catalog.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <PackageReference Include="CsvHelper" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPos.IntegrationTests" />
+  </ItemGroup>
+</Project>

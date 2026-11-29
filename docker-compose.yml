@@ -1,0 +1,109 @@
+# OpenPOS: PostgreSQL + one-shot migrator + API + worker.
+#
+#   cp .env.example .env              # then edit the secrets
+#   docker compose up -d
+#
+# Least privilege by default (SEG-01 RN-3): the `migrate` job connects as the database owner, applies the migrations and gives the
+# restricted `openpos_app` role its password; the API and the worker run as `openpos_app`, which cannot UPDATE or DELETE the audit trail
+# or the append-only ledgers. They start only after the migrator finished.
+name: openpos
+
+x-api-build: &api-build
+  context: .
+  dockerfile: deploy/docker/Dockerfile.api
+
+x-app-connection: &app-connection Host=db;Port=5432;Database=${POSTGRES_DB:-openpos};Username=openpos_app;Password=${OPENPOS_APP_PASSWORD:?set OPENPOS_APP_PASSWORD in .env}
+
+x-owner-connection: &owner-connection Host=db;Port=5432;Database=${POSTGRES_DB:-openpos};Username=${POSTGRES_USER:-openpos};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-openpos}
+      POSTGRES_USER: ${POSTGRES_USER:-openpos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  migrate:
+    build: *api-build
+    image: ${OPENPOS_API_IMAGE:-openpos-api}:${OPENPOS_VERSION:-latest}
+    # One-shot job: `pos migrate` under the migration advisory lock; it also (re)sets the password of the openpos_app role.
+    entrypoint: ["dotnet", "/app/cli/pos.dll", "migrate"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__Default: *owner-connection
+      Database__AppRolePassword: ${OPENPOS_APP_PASSWORD:?set OPENPOS_APP_PASSWORD in .env}
+      Serilog__MinimumLevel__Default: ${LOG_LEVEL:-Information}
+
+  api:
+    build: *api-build
+    image: ${OPENPOS_API_IMAGE:-openpos-api}:${OPENPOS_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Default: *app-connection
+      # Used only by the restore of a backup (it truncates and reloads tables, which the application role cannot do).
+      ConnectionStrings__Migrations: *owner-connection
+      Database__MigrateOnStartup: "false"
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY (at least 32 characters) in .env}
+      Assets__Path: /data/assets
+      Backups__Path: /data/backups
+      Backups__EncryptionKey: ${BACKUPS__ENCRYPTIONKEY:-}
+      Audit__ArchiveSigningKey: ${AUDIT__ARCHIVESIGNINGKEY:-}
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:-http://localhost:3000}
+      Serilog__MinimumLevel__Default: ${LOG_LEVEL:-Information}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - assets:/data/assets
+      - backups:/data/backups
+    healthcheck:
+      # The aspnet image has no curl: a raw HTTP request over bash's /dev/tcp is enough (CMD-SHELL would use dash, which has no /dev/tcp).
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.worker
+    image: ${OPENPOS_WORKER_IMAGE:-openpos-worker}:${OPENPOS_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      Assets__Path: /data/assets
+      Backups__Path: /data/backups
+      Backups__EncryptionKey: ${BACKUPS__ENCRYPTIONKEY:-}
+      Audit__ArchiveSigningKey: ${AUDIT__ARCHIVESIGNINGKEY:-}
+      ConnectionStrings__Default: *app-connection
+      Database__MigrateOnStartup: "false"
+      Serilog__MinimumLevel__Default: ${LOG_LEVEL:-Information}
+    volumes:
+      - assets:/data/assets
+      - backups:/data/backups
+
+volumes:
+  db-data:
+  assets:
+  backups:

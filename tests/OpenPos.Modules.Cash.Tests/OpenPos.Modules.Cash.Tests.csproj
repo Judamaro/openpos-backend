@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Cash\OpenPos.Modules.Cash.Domain\OpenPos.Modules.Cash.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Cash\OpenPos.Modules.Cash.Application\OpenPos.Modules.Cash.Application.csproj" />
+  </ItemGroup>
+</Project>

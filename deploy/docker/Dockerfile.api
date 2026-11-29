@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+# OpenPOS API image. Build from the repository root:
+#   docker build -f deploy/docker/Dockerfile.api -t openpos-api .
+# Multi-arch: docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/Dockerfile.api .
+
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG TARGETARCH
+WORKDIR /src
+
+COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY src/ src/
+
+# Restore and publish for the target architecture (cross-compiles natively on the build platform).
+RUN dotnet restore src/Hosts/OpenPos.Api/OpenPos.Api.csproj -a $TARGETARCH
+RUN dotnet publish src/Hosts/OpenPos.Api/OpenPos.Api.csproj \
+      -c Release -a $TARGETARCH --no-restore -o /app/publish /p:UseAppHost=false
+
+# The operator command line (`pos backup`, `pos restore`, `pos export-all`) ships next to the API.
+RUN dotnet publish src/Hosts/OpenPos.Cli/OpenPos.Cli.csproj \
+      -c Release -a $TARGETARCH -o /app/cli /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+WORKDIR /app
+
+# A TrueType font family for the PDF reports (PDFsharp bundles none).
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+
+# Writable locations for uploaded assets and backups (mount the named volumes here).
+RUN mkdir -p /data/assets /data/backups && chown -R $APP_UID:$APP_UID /data
+
+COPY --from=build /app/publish .
+COPY --from=build /app/cli /app/cli
+
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    ASPNETCORE_ENVIRONMENT=Production \
+    Assets__Path=/data/assets \
+    Backups__Path=/data/backups
+
+# Non-root user (uid 1654, built into the Microsoft images).
+USER $APP_UID
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "OpenPos.Api.dll"]

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+global using System.Buffers.Text;
+global using System.Data;
+global using System.Data.Common;
+global using System.Diagnostics.CodeAnalysis;
+global using System.Globalization;
+global using System.Security.Claims;
+global using System.Text;
+global using System.Text.Json;
+global using OpenPos.SharedKernel.Events;
+global using OpenPos.SharedKernel.Results;

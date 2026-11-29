@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.IntegrationTests.Tests;
+
+public sealed class DispatcherAndIdempotencyTests(OpenPosFixture fixture) : ApiTestBase(fixture)
+{
+    [Fact]
+    public async Task Store_returns_New_then_Replay_for_the_same_hash_and_Conflict_for_another()
+    {
+        await WithScopeAsync(async sp =>
+        {
+            var store = sp.GetRequiredService<IIdempotencyStore>();
+            var key = Guid.NewGuid().ToString();
+
+            Assert.Equal(IdempotencyOutcome.New, (await store.CheckAsync(key, "hash-a")).Outcome);
+
+            await store.SaveAsync(key, "hash-a", 200, """{"ok":true}""");
+            var replay = await store.CheckAsync(key, "hash-a");
+            Assert.Equal(IdempotencyOutcome.Replay, replay.Outcome);
+            Assert.Equal(200, replay.Record!.StatusCode);
+            Assert.Equal("""{"ok":true}""", replay.Record.ResponseBody);
+
+            Assert.Equal(IdempotencyOutcome.Conflict, (await store.CheckAsync(key, "hash-b")).Outcome);
+
+            // First writer wins: a duplicate save is ignored.
+            await store.SaveAsync(key, "hash-b", 201, """{"other":1}""");
+            Assert.Equal("""{"ok":true}""", (await store.CheckAsync(key, "hash-a")).Record!.ResponseBody);
+        });
+    }
+
+    [Fact]
+    public async Task Same_key_and_same_body_replays_the_first_response_without_running_the_handler_again()
+    {
+        var key = Guid.NewGuid().ToString();
+
+        var first = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", key)));
+        var second = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", key)));
+
+        Assert.True(first.IsSuccess);
+        Assert.True(second.IsSuccess);
+        Assert.Equal(first.Value, second.Value);
+        Assert.Equal(1, Counter.Count);
+    }
+
+    [Fact]
+    public async Task Same_key_with_a_different_body_is_IDEMPOTENCY_CONFLICT()
+    {
+        var key = Guid.NewGuid().ToString();
+        await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", key)));
+
+        var conflict = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("luis", key)));
+
+        Assert.True(conflict.IsFailure);
+        Assert.Equal(ErrorCodes.IdempotencyConflict, conflict.Error.Code);
+        Assert.Equal(1, Counter.Count);
+    }
+
+    [Fact]
+    public async Task Commands_without_a_key_are_never_deduplicated()
+    {
+        await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", null)));
+        await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("ana", null)));
+
+        Assert.Equal(2, Counter.Count);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.idempotency_keys")));
+    }
+
+    [Fact]
+    public async Task Failed_commands_are_not_remembered_so_the_client_can_retry()
+    {
+        var key = Guid.NewGuid().ToString();
+
+        var first = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new FailingIdempotentCommand(key)));
+        var second = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new FailingIdempotentCommand(key)));
+
+        Assert.Equal(ErrorCodes.InsufficientStock, first.Error.Code);
+        Assert.Equal(ErrorCodes.InsufficientStock, second.Error.Code);
+        Assert.Equal(2, Counter.Count);
+        Assert.Equal(0, (await ScalarAsync<long>("SELECT count(*) FROM platform.idempotency_keys")));
+    }
+
+    [Fact]
+    public async Task An_idempotency_key_that_looks_like_a_card_number_is_not_rejected_as_card_data()
+    {
+        // The dashes of a UUID are digit separators for the PAN detector: about one random UUID in 460 holds a Luhn-valid run of 13 to
+        // 19 digits. That made unrelated tests (and real clients) fail at random with SENSITIVE_DATA_REJECTED.
+        var key = FindUuidThatLooksLikeACardNumber();
+        Assert.True(OpenPos.SharedKernel.Security.SensitiveDataDetector.ContainsPan(key), "the fixture key must trip the detector");
+
+        var first = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("pan-like-key", key)));
+        var replay = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("pan-like-key", key)));
+
+        Assert.True(first.IsSuccess, first.IsFailure ? first.Error.Code : string.Empty);
+        Assert.True(replay.IsSuccess);
+        Assert.Equal(1, Counter.Count);
+    }
+
+    [Fact]
+    public async Task Real_card_data_in_an_ordinary_field_is_still_rejected_next_to_an_idempotency_key()
+    {
+        var result = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("4111 1111 1111 1111", Guid.NewGuid().ToString())));
+
+        Assert.Equal(ErrorCodes.SensitiveDataRejected, result.Error.Code);
+    }
+
+    private static string FindUuidThatLooksLikeACardNumber()
+    {
+        var random = new Random(7);
+        var bytes = new byte[16];
+        for (var attempt = 0; attempt < 5_000_000; attempt++)
+        {
+            random.NextBytes(bytes);
+            var candidate = new Guid(bytes).ToString("D");
+            if (OpenPos.SharedKernel.Security.SensitiveDataDetector.ContainsPan(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("No UUID that trips the detector was found.");
+    }
+
+    [Fact]
+    public async Task Concurrent_requests_with_the_same_key_execute_the_handler_once()
+    {
+        var key = Guid.NewGuid().ToString();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Send(new CountingCommand("race", key)))));
+
+        Assert.True(results.All(outcome => outcome.IsSuccess));
+        Assert.Single(results.Select(result => result.Value.Executions).Distinct());
+        Assert.Equal(1, Counter.Count);
+    }
+
+    [Fact]
+    public async Task Idempotency_works_end_to_end_over_HTTP_with_the_header()
+    {
+        await SetSetupCompletedAsync();
+        using var client = CreateAuthenticatedClient();
+        var key = Guid.NewGuid().ToString();
+
+        async Task<HttpResponseMessage> Post(string name)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/_probe/idempotent") { Content = JsonContent.Create(new { name }) };
+            request.Headers.Add("Idempotency-Key", key);
+            return await client.SendAsync(request);
+        }
+
+        var first = await Post("ana");
+        var second = await Post("ana");
+        var third = await Post("luis");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(await first.Content.ReadAsStringAsync(), (await second.Content.ReadAsStringAsync()));
+        Assert.Equal(HttpStatusCode.Conflict, third.StatusCode);
+        Assert.Equal("IDEMPOTENCY_CONFLICT", JsonDocument.Parse(await third.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString());
+        Assert.Equal(1, Counter.Count);
+
+        using var invalid = new HttpRequestMessage(HttpMethod.Post, "/api/v1/_probe/idempotent") { Content = JsonContent.Create(new { name = "x" }) };
+        invalid.Headers.Add("Idempotency-Key", "not-a-uuid");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(invalid)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Queries_run_through_the_pipeline()
+    {
+        var result = await WithScopeAsync(sp => sp.GetRequiredService<IDispatcher>().Query(new EchoQuery("hello")));
+        Assert.Equal("hello", result.Value);
+    }
+
+    [Fact]
+    public async Task Unit_of_work_joins_nested_scopes_and_rolls_back_when_not_committed()
+    {
+        await WithScopeAsync(async sp =>
+        {
+            var uow = sp.GetRequiredService<IUnitOfWork>();
+            await using (var outer = await uow.BeginAsync())
+            {
+                Assert.True(outer.IsOwner);
+                await using var inner = await uow.BeginAsync();
+                Assert.False(inner.IsOwner);
+                Assert.True(uow.IsActive);
+            }
+
+            Assert.False(uow.IsActive);
+        });
+    }
+}

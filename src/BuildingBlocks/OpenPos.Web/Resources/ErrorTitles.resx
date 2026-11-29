@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="PAIRING_CODE_INVALID" xml:space="preserve"><value>Código de emparejamiento inválido</value></data>
+  <data name="VALIDATION_FAILED" xml:space="preserve"><value>La solicitud no es válida</value></data>
+  <data name="UNAUTHENTICATED" xml:space="preserve"><value>Autenticación requerida</value></data>
+  <data name="INVALID_CREDENTIALS" xml:space="preserve"><value>Credenciales inválidas</value></data>
+  <data name="PIN_NOT_ALLOWED_ON_DEVICE" xml:space="preserve"><value>El PIN no está permitido en este dispositivo</value></data>
+  <data name="TOKEN_STALE" xml:space="preserve"><value>El token está desactualizado; inicie sesión de nuevo</value></data>
+  <data name="REFRESH_REUSED" xml:space="preserve"><value>El token de renovación ya fue utilizado</value></data>
+  <data name="OVERRIDE_INVALID" xml:space="preserve"><value>La autorización del supervisor no es válida</value></data>
+  <data name="API_KEY_INVALID" xml:space="preserve"><value>La clave de API no es válida</value></data>
+  <data name="API_KEY_REVOKED" xml:space="preserve"><value>La clave de API fue revocada</value></data>
+  <data name="FORBIDDEN" xml:space="preserve"><value>No tiene permiso para realizar esta acción</value></data>
+  <data name="LIMIT_EXCEEDED" xml:space="preserve"><value>Se excedió el límite permitido para su rol</value></data>
+  <data name="DISCOUNT_LIMIT_EXCEEDED" xml:space="preserve"><value>El descuento excede el límite permitido</value></data>
+  <data name="VOID_AMOUNT_ABOVE_LIMIT" xml:space="preserve"><value>El monto a anular excede el límite permitido</value></data>
+  <data name="SESSION_CLOSED" xml:space="preserve"><value>La sesión de caja está cerrada</value></data>
+  <data name="ADJUSTMENT_APPROVAL_REQUIRED" xml:space="preserve"><value>El ajuste requiere aprobación</value></data>
+  <data name="DIFFERENCE_APPROVAL_REQUIRED" xml:space="preserve"><value>La diferencia de caja requiere aprobación</value></data>
+  <data name="CASH_MOVEMENT_APPROVAL_REQUIRED" xml:space="preserve"><value>El movimiento de caja requiere aprobación</value></data>
+  <data name="NOT_FOUND" xml:space="preserve"><value>Recurso no encontrado</value></data>
+  <data name="CODE_NOT_FOUND" xml:space="preserve"><value>Código no encontrado</value></data>
+  <data name="PRINTER_NOT_FOUND" xml:space="preserve"><value>Impresora no encontrada</value></data>
+  <data name="SETUP_ALREADY_COMPLETED" xml:space="preserve"><value>La configuración inicial ya fue completada</value></data>
+  <data name="CURRENCY_LOCKED" xml:space="preserve"><value>La moneda base ya no puede cambiarse</value></data>
+  <data name="LAST_ADMIN" xml:space="preserve"><value>Debe quedar al menos un administrador activo</value></data>
+  <data name="SYSTEM_ROLE_IMMUTABLE" xml:space="preserve"><value>Los roles del sistema no se pueden modificar</value></data>
+  <data name="USERNAME_TAKEN" xml:space="preserve"><value>El nombre de usuario ya está en uso</value></data>
+  <data name="SKU_TAKEN" xml:space="preserve"><value>El SKU ya existe</value></data>
+  <data name="BARCODE_TAKEN" xml:space="preserve"><value>El código de barras ya existe</value></data>
+  <data name="CATEGORY_NOT_EMPTY" xml:space="preserve"><value>La categoría no está vacía</value></data>
+  <data name="CODE_AMBIGUOUS" xml:space="preserve"><value>El código coincide con más de un producto</value></data>
+  <data name="JOB_ALREADY_APPLIED" xml:space="preserve"><value>El trabajo ya fue aplicado</value></data>
+  <data name="JOB_NOT_VALIDATED" xml:space="preserve"><value>El trabajo todavía no está validado</value></data>
+  <data name="INVALID_STATE" xml:space="preserve"><value>El recurso no está en un estado que permita la operación</value></data>
+  <data name="CODE_TAKEN" xml:space="preserve"><value>El código ya está en uso</value></data>
+  <data name="INSUFFICIENT_STOCK" xml:space="preserve"><value>Stock insuficiente</value></data>
+  <data name="INITIAL_STOCK_NOT_ALLOWED" xml:space="preserve"><value>No se permite stock inicial: ya hay movimientos</value></data>
+  <data name="NO_OPEN_CASH_SESSION" xml:space="preserve"><value>No hay una caja abierta</value></data>
+  <data name="SALE_NOT_EDITABLE" xml:space="preserve"><value>La venta ya no se puede editar</value></data>
+  <data name="SALE_NOT_VOIDABLE" xml:space="preserve"><value>La venta no se puede anular</value></data>
+  <data name="CASH_SESSION_CLOSED" xml:space="preserve"><value>La caja está cerrada</value></data>
+  <data name="SESSION_ALREADY_OPEN" xml:space="preserve"><value>Ya existe una caja abierta</value></data>
+  <data name="OPEN_SALES_PENDING" xml:space="preserve"><value>Hay ventas abiertas pendientes</value></data>
+  <data name="PENDING_PAYMENTS" xml:space="preserve"><value>Hay pagos pendientes</value></data>
+  <data name="SESSION_NOT_CLOSING" xml:space="preserve"><value>La caja no está en proceso de cierre</value></data>
+  <data name="NOT_DECLARED" xml:space="preserve"><value>El conteo de caja no ha sido declarado</value></data>
+  <data name="INSUFFICIENT_CASH" xml:space="preserve"><value>Efectivo insuficiente en caja</value></data>
+  <data name="SESSION_NOT_OPEN" xml:space="preserve"><value>La caja no está abierta</value></data>
+  <data name="CUSTOMER_DUPLICATE" xml:space="preserve"><value>El cliente ya existe</value></data>
+  <data name="SYSTEM_CUSTOMER_IMMUTABLE" xml:space="preserve"><value>El cliente del sistema no se puede modificar</value></data>
+  <data name="TAX_PROFILE_IN_USE" xml:space="preserve"><value>El perfil de impuestos está en uso</value></data>
+  <data name="DEFAULT_PROFILE_REQUIRED" xml:space="preserve"><value>Debe existir un perfil de impuestos por defecto</value></data>
+  <data name="BACKUP_IN_PROGRESS" xml:space="preserve"><value>Hay un respaldo en curso</value></data>
+  <data name="BACKUP_NEWER_THAN_CORE" xml:space="preserve"><value>El respaldo es más reciente que esta versión del sistema</value></data>
+  <data name="BACKUP_NOT_CONFIGURED" xml:space="preserve"><value>Los respaldos requieren configurar la clave de cifrado</value></data>
+  <data name="BACKUP_INCOMPATIBLE" xml:space="preserve"><value>El respaldo no es compatible con la estructura actual de la base de datos</value></data>
+  <data name="MAINTENANCE_MODE" xml:space="preserve"><value>El sistema está en mantenimiento</value></data>
+  <data name="IDEMPOTENCY_CONFLICT" xml:space="preserve"><value>La clave de idempotencia ya se usó con otra solicitud</value></data>
+  <data name="RECEIPT_TOKEN_EXPIRED" xml:space="preserve"><value>El enlace del recibo expiró</value></data>
+  <data name="EXPORT_EXPIRED" xml:space="preserve"><value>El archivo de la exportación expiró</value></data>
+  <data name="EXPORT_NOT_READY" xml:space="preserve"><value>La exportación aún no está lista</value></data>
+  <data name="VERSION_MISMATCH" xml:space="preserve"><value>La versión del recurso no coincide</value></data>
+  <data name="FILE_TOO_LARGE" xml:space="preserve"><value>El archivo es demasiado grande</value></data>
+  <data name="INVALID_TAX_ID" xml:space="preserve"><value>Identificación tributaria inválida</value></data>
+  <data name="LOGO_TOO_LARGE" xml:space="preserve"><value>El logo es demasiado grande</value></data>
+  <data name="LOGO_INVALID_TYPE" xml:space="preserve"><value>Tipo de archivo de logo no permitido</value></data>
+  <data name="RATE_PERIOD_OVERLAP" xml:space="preserve"><value>Los periodos de vigencia de la tasa se solapan</value></data>
+  <data name="BARCODE_CHECKSUM_INVALID" xml:space="preserve"><value>El dígito de control del código de barras es inválido</value></data>
+  <data name="ZERO_PRICE_NOT_ALLOWED" xml:space="preserve"><value>No se permite precio cero</value></data>
+  <data name="CATEGORY_DEPTH_EXCEEDED" xml:space="preserve"><value>Se excedió la profundidad máxima de categorías</value></data>
+  <data name="INVALID_ENCODING" xml:space="preserve"><value>Codificación de archivo inválida</value></data>
+  <data name="MISSING_HEADER" xml:space="preserve"><value>Falta el encabezado del archivo</value></data>
+  <data name="REASON_REQUIRED" xml:space="preserve"><value>El motivo es obligatorio</value></data>
+  <data name="NOT_TRACKED" xml:space="preserve"><value>El producto no controla inventario</value></data>
+  <data name="INVALID_QUANTITY" xml:space="preserve"><value>Cantidad inválida</value></data>
+  <data name="VARIANT_INACTIVE" xml:space="preserve"><value>La variante está inactiva</value></data>
+  <data name="LINE_LIMIT_EXCEEDED" xml:space="preserve"><value>Se excedió el límite de líneas</value></data>
+  <data name="DISCOUNT_EXCEEDS_AMOUNT" xml:space="preserve"><value>El descuento excede el valor</value></data>
+  <data name="DISCOUNT_REASON_REQUIRED" xml:space="preserve"><value>El motivo del descuento es obligatorio</value></data>
+  <data name="PRODUCT_NOT_DISCOUNTABLE" xml:space="preserve"><value>El producto no admite descuentos</value></data>
+  <data name="VOID_REASON_REQUIRED" xml:space="preserve"><value>El motivo de anulación es obligatorio</value></data>
+  <data name="PAYMENT_INSUFFICIENT" xml:space="preserve"><value>El pago es insuficiente</value></data>
+  <data name="NON_CASH_OVERPAYMENT" xml:space="preserve"><value>Un pago que no es en efectivo no puede exceder el saldo</value></data>
+  <data name="REFERENCE_REQUIRED" xml:space="preserve"><value>La referencia del pago es obligatoria</value></data>
+  <data name="TOO_MANY_PAYMENTS" xml:space="preserve"><value>Demasiados pagos en la venta</value></data>
+  <data name="EMPTY_SALE" xml:space="preserve"><value>La venta no tiene líneas</value></data>
+  <data name="TENDERED_LESS_THAN_AMOUNT" xml:space="preserve"><value>El monto entregado es menor al monto del pago</value></data>
+  <data name="SENSITIVE_DATA_REJECTED" xml:space="preserve"><value>Se rechazó información sensible</value></data>
+  <data name="BREAKDOWN_MISMATCH" xml:space="preserve"><value>El desglose no coincide con el total</value></data>
+  <data name="OPENING_NOTE_REQUIRED" xml:space="preserve"><value>La nota de apertura es obligatoria</value></data>
+  <data name="DATE_RANGE_TOO_LARGE" xml:space="preserve"><value>El rango de fechas es demasiado grande</value></data>
+  <data name="INVALID_DOCUMENT" xml:space="preserve"><value>Documento inválido</value></data>
+  <data name="TEMPLATE_INVALID" xml:space="preserve"><value>Plantilla inválida</value></data>
+  <data name="TOO_MANY_DIMENSIONS" xml:space="preserve"><value>Demasiadas dimensiones solicitadas</value></data>
+  <data name="INVALID_METRIC" xml:space="preserve"><value>Métrica inválida</value></data>
+  <data name="BACKUP_CHECKSUM_MISMATCH" xml:space="preserve"><value>La suma de verificación del respaldo no coincide</value></data>
+  <data name="DECRYPTION_FAILED" xml:space="preserve"><value>No se pudo descifrar el respaldo</value></data>
+  <data name="PASSWORD_TOO_SHORT" xml:space="preserve"><value>La contraseña es demasiado corta</value></data>
+  <data name="PASSWORD_COMPROMISED" xml:space="preserve"><value>La contraseña aparece en listas de contraseñas comprometidas</value></data>
+  <data name="PASSWORD_CONTAINS_USERNAME" xml:space="preserve"><value>La contraseña contiene el nombre de usuario</value></data>
+  <data name="SETUP_REQUIRED" xml:space="preserve"><value>Se requiere la configuración inicial</value></data>
+  <data name="ACCOUNT_LOCKED" xml:space="preserve"><value>La cuenta está bloqueada</value></data>
+  <data name="PRECONDITION_REQUIRED" xml:space="preserve"><value>Se requiere el encabezado If-Match</value></data>
+  <data name="RATE_LIMITED" xml:space="preserve"><value>Demasiadas solicitudes</value></data>
+  <data name="PIN_LOCKED_ON_TERMINAL" xml:space="preserve"><value>PIN bloqueado temporalmente en esta terminal</value></data>
+  <data name="PROVIDER_UNAVAILABLE" xml:space="preserve"><value>El proveedor no está disponible</value></data>
+  <data name="PLUGIN_HOOK_TIMEOUT" xml:space="preserve"><value>El plugin excedió el tiempo de espera</value></data>
+  <data name="INTERNAL_ERROR" xml:space="preserve"><value>Error interno del servidor</value></data>
+</root>

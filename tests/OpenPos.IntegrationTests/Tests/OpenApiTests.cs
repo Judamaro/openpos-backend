@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.IntegrationTests.Tests;
+
+/// <summary>API-01: the OpenAPI 3.1 document describes every endpoint with summary, permission, error codes and header support.</summary>
+[Collection(ApiCollection.Name)]
+public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
+{
+    private async Task<JsonNode> DocumentAsync()
+    {
+        await SetSetupCompletedAsync();
+        var response = await NewClient().GetAsync("/api/v1/openapi.json");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+    }
+
+    private IEnumerable<RouteEndpoint> ApiEndpoints() =>
+        Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText!.StartsWith("/api/v1/", StringComparison.Ordinal) && !endpoint.RoutePattern.RawText.Contains("/_probe", StringComparison.Ordinal)
+                && endpoint.RoutePattern.RawText != "/api/v1/openapi.json");
+
+    [Fact]
+    public async Task Document_IsOpenApi31_AndDescribesEveryMappedEndpoint()
+    {
+        var document = await DocumentAsync();
+        Assert.StartsWith("3.1", document["openapi"]!.GetValue<string>());
+        var missing = new List<string>();
+        foreach (var endpoint in ApiEndpoints())
+        {
+            var path = System.Text.RegularExpressions.Regex.Replace(endpoint.RoutePattern.RawText!, ":[a-z]+}", "}").TrimEnd('/');
+            foreach (var method in endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Where(method => method != "OPTIONS"))
+            {
+                var operation = document["paths"]?[path]?[method.ToLowerInvariant()];
+                if (operation is null)
+                {
+                    missing.Add($"{method} {path} is not in the document");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(operation["summary"]?.GetValue<string>()))
+                {
+                    missing.Add($"{method} {path} has no summary");
+                }
+
+                if (endpoint.Metadata.GetMetadata<PermissionRequirementMetadata>() is { } permission && operation["x-permission"]?.GetValue<string>() != permission.Permission)
+                {
+                    missing.Add($"{method} {path} lacks x-permission {permission.Permission}");
+                }
+
+                if (operation["x-error-codes"] is not JsonArray { Count: > 0 })
+                {
+                    missing.Add($"{method} {path} lacks x-error-codes");
+                }
+
+                if (operation["x-accepts-idempotency-key"] is null || operation["x-accepts-if-match"] is null)
+                {
+                    missing.Add($"{method} {path} lacks the idempotency/if-match flags");
+                }
+            }
+        }
+
+        Assert.True(missing.Count == 0, string.Join(Environment.NewLine, missing));
+    }
+
+    [Fact]
+    public async Task Document_DescribesTheF7Endpoints_WithTheirPermissionsAndErrorCodes()
+    {
+        var document = await DocumentAsync();
+
+        Assert.Equal("system.backups.manage", document["paths"]!["/api/v1/backups"]!["post"]!["x-permission"]!.GetValue<string>());
+        var restore = document["paths"]!["/api/v1/backups/{backupId}/restore"]!["post"]!;
+        var codes = restore["x-error-codes"]!.AsArray().Select(code => code!.GetValue<string>()).ToList();
+        Assert.All(new[] { "BACKUP_NEWER_THAN_CORE", "BACKUP_CHECKSUM_MISMATCH", "DECRYPTION_FAILED", "BACKUP_IN_PROGRESS", "FORBIDDEN" }, code => Assert.Contains(code, codes));
+        Assert.NotNull(restore["responses"]!["409"]);
+        Assert.Equal("audit.export", document["paths"]!["/api/v1/audit/export"]!["get"]!["x-permission"]!.GetValue<string>());
+        Assert.Equal("system.data.export_all", document["paths"]!["/api/v1/system/export-all"]!["post"]!["x-permission"]!.GetValue<string>());
+        Assert.Contains("system.data.export_all", document["paths"]!["/api/v1/exports/{jobId}/download"]!["get"]!["x-permission-alternatives"]!.AsArray().Select(node => node!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Document_MarksTheEndpointsThatAcceptIdempotencyKeyAndIfMatch()
+    {
+        var document = await DocumentAsync();
+        var checkout = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Value!)).ToList();
+
+        Assert.Contains(checkout, operation => operation["x-accepts-idempotency-key"]!.GetValue<bool>() && operation["parameters"]!.AsArray().Any(parameter => parameter!["name"]!.GetValue<string>() == "Idempotency-Key"));
+        Assert.Contains(checkout, operation => operation["x-accepts-if-match"]!.GetValue<bool>() && operation["parameters"]!.AsArray().Any(parameter => parameter!["name"]!.GetValue<string>() == "If-Match"));
+    }
+
+    private static JsonNode OperationOf(JsonNode document, string method, string rawPath)
+    {
+        var path = System.Text.RegularExpressions.Regex.Replace(rawPath, ":[a-z]+}", "}").TrimEnd('/');
+        return document["paths"]?[path]?[method.ToLowerInvariant()] ?? throw new InvalidOperationException($"{method} {path} is not in the document");
+    }
+
+    private static bool AcceptsHeader(JsonNode operation, string flag, string header) =>
+        operation[flag]!.GetValue<bool>() && operation["parameters"]!.AsArray().Any(parameter => parameter!["name"]!.GetValue<string>() == header);
+
+    [Theory]
+    [InlineData("/api/v1/sales/")]
+    [InlineData("/api/v1/sales/{id:guid}/complete")]
+    [InlineData("/api/v1/sales/{id:guid}/void")]
+    [InlineData("/api/v1/cash-sessions/")]
+    [InlineData("/api/v1/cash-sessions/{id:guid}/movements")]
+    [InlineData("/api/v1/cash-movements/{id:guid}/reverse")]
+    [InlineData("/api/v1/stock-adjustments/")]
+    [InlineData("/api/v1/stock-adjustments/{id:guid}/post")]
+    [InlineData("/api/v1/stock-adjustments/{id:guid}/reverse")]
+    [InlineData("/api/v1/imports/initial-stock")]
+    public async Task Document_MarksEveryBusinessDocumentPostAsAcceptingIdempotencyKey(string route)
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, "POST", route.TrimEnd('/'));
+
+        Assert.True(AcceptsHeader(operation, "x-accepts-idempotency-key", "Idempotency-Key"), route);
+        Assert.Contains("IDEMPOTENCY_CONFLICT", operation["x-error-codes"]!.AsArray().Select(code => code!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Document_MarksEveryPutAndPatchAsRequiringIfMatchExceptTheLogoUpload()
+    {
+        var document = await DocumentAsync();
+        var checkedOperations = 0;
+        var withoutIfMatch = new List<string>();
+
+        foreach (var endpoint in ApiEndpoints())
+        {
+            foreach (var method in endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Where(method => method is "PUT" or "PATCH"))
+            {
+                var operation = OperationOf(document, method, endpoint.RoutePattern.RawText!);
+                checkedOperations++;
+                if (!AcceptsHeader(operation, "x-accepts-if-match", "If-Match"))
+                {
+                    withoutIfMatch.Add($"{method} {endpoint.RoutePattern.RawText}");
+                }
+            }
+        }
+
+        Assert.True(checkedOperations >= 20, $"only {checkedOperations} PUT/PATCH operations found");
+        Assert.Equal(["PUT /api/v1/settings/business/logo"], withoutIfMatch);
+    }
+
+    [Fact]
+    public async Task Document_ListsTheHandlerEvaluatedPermissionsAsConditional()
+    {
+        var document = await DocumentAsync();
+
+        string[] Conditional(string method, string path) => OperationOf(document, method, path)["x-permission-conditional"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray();
+
+        Assert.Equal("sales.create", OperationOf(document, "POST", "/api/v1/sales/{id:guid}/void")["x-permission"]!.GetValue<string>());
+        Assert.Contains("sales.void", Conditional("POST", "/api/v1/sales/{id:guid}/void"));
+        Assert.Contains("sales.void.closed_session", Conditional("POST", "/api/v1/sales/{id:guid}/void"));
+        Assert.Contains("sales.receipt.reprint", Conditional("POST", "/api/v1/sales/{id:guid}/reprint"));
+        Assert.Contains("sales.price.override", Conditional("PATCH", "/api/v1/sales/{id:guid}/lines/{lineId:guid}"));
+        Assert.Contains("sales.discount.apply_above_limit", Conditional("PUT", "/api/v1/sales/{id:guid}/discount"));
+        Assert.Contains("cash.movement.approve", Conditional("POST", "/api/v1/cash-sessions/{id:guid}/movements"));
+        Assert.Contains("cash.difference.approve", Conditional("POST", "/api/v1/cash-sessions/{id:guid}/close"));
+        Assert.Contains("inventory.adjust.approve", Conditional("POST", "/api/v1/stock-adjustments/{id:guid}/post"));
+        Assert.Contains("reports.cash.read", Conditional("GET", "/api/v1/reports/cash-differences"));
+        Assert.Null(OperationOf(document, "GET", "/api/v1/sales/{id:guid}")["x-permission-conditional"]);
+    }
+}

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+    <ProjectReference Include="..\OpenPos.Modules.Cash.Domain\OpenPos.Modules.Cash.Domain.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Cash.Contracts\OpenPos.Modules.Cash.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Organization\OpenPos.Modules.Organization.Contracts\OpenPos.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\OpenPos.Modules.Identity.Contracts\OpenPos.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Sales\OpenPos.Modules.Sales.Contracts\OpenPos.Modules.Sales.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPos.Modules.Cash.Tests" />
+    <InternalsVisibleTo Include="OpenPos.Modules.Cash.Infrastructure" />
+  </ItemGroup>
+</Project>

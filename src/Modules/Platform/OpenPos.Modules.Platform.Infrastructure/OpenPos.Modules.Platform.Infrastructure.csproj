@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\OpenPos.Modules.Platform.Domain\OpenPos.Modules.Platform.Domain.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Platform.Application\OpenPos.Modules.Platform.Application.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Platform.Contracts\OpenPos.Modules.Platform.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\OpenPos.Modules.Identity.Contracts\OpenPos.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\OpenPos.Modules.Organization.Contracts\OpenPos.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Infrastructure\OpenPos.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Web\OpenPos.Web.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPos.IntegrationTests" />
+    <InternalsVisibleTo Include="OpenPos.Modules.Platform.Tests" />
+  </ItemGroup>
+</Project>

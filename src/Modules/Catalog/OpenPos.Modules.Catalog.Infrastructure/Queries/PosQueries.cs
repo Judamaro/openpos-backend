@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Catalog.Infrastructure.Queries;
+
+internal class PosVariantRow
+{
+    public Guid Id { get; set; }
+
+    public Guid ProductId { get; set; }
+
+    public string Sku { get; set; } = string.Empty;
+
+    public string DisplayName { get; set; } = string.Empty;
+
+    public decimal Price { get; set; }
+
+    public Guid? TaxProfileId { get; set; }
+
+    public string SellBy { get; set; } = string.Empty;
+
+    public string Uom { get; set; } = string.Empty;
+
+    public bool TrackStock { get; set; }
+
+    public bool AllowNegativeStock { get; set; }
+
+    public bool NoDiscount { get; set; }
+
+    public Guid? CategoryId { get; set; }
+
+    public Guid? ImageAssetId { get; set; }
+
+    public DateTime ChangedAt { get; set; }
+
+    public bool Removed { get; set; }
+
+    public PosVariantDto ToDto() => new(
+        Id,
+        ProductId,
+        Sku,
+        DisplayName,
+        Price,
+        TaxProfileId,
+        CatalogSql.ParseSellBy(SellBy),
+        Uom,
+        TrackStock,
+        AllowNegativeStock,
+        NoDiscount,
+        CategoryId,
+        ImageAssetId,
+        ImageAssetId is { } asset ? $"/api/v1/assets/{asset}" : null,
+        null);
+}
+
+/// <summary>Dapper reads of the POS (CAT-04): search, single variant and the offline snapshot.</summary>
+internal sealed class PosQueries(IDbSession session) : IPosQueries
+{
+    private static readonly string Columns =
+        $"""
+        v.id, p.id AS product_id, v.sku, p.name || coalesce(' ' || nullif(v.name_suffix, ''), '') AS display_name, v.price,
+        {CatalogSql.EffectiveTaxProfile} AS tax_profile_id, p.sell_by, p.uom, p.track_stock, p.allow_negative_stock, p.no_discount,
+        p.category_id, p.image_asset_id, GREATEST(v.updated_at, p.updated_at) AS changed_at
+        """;
+
+    private const string From =
+        """
+        FROM catalog.product_variants v
+        JOIN catalog.products p ON p.id = v.product_id
+        """;
+
+    public async Task<PosVariantDto?> GetPosVariantAsync(Guid variantId, CancellationToken cancellationToken)
+    {
+        var row = await session.QuerySingleOrDefaultAsync<PosVariantRow>(
+            $"SELECT {Columns} {From} WHERE v.id = @variantId AND v.deleted_at IS NULL AND p.deleted_at IS NULL AND v.status = 'ACTIVE' AND p.status = 'ACTIVE'",
+            new { variantId },
+            cancellationToken);
+        return row?.ToDto();
+    }
+
+    public async Task<IReadOnlyList<PosVariantDto>> SearchAsync(string query, int limit, Guid? categoryId, CancellationToken cancellationToken)
+    {
+        var tsquery = CatalogSql.PrefixTsQuery(query);
+        var textMatch = tsquery is null
+            ? "false"
+            : "to_tsvector('simple', catalog.immutable_unaccent(lower(p.name || ' ' || coalesce(p.brand, '')))) @@ to_tsquery('simple', catalog.immutable_unaccent(@tsq))";
+        var category = categoryId is null ? string.Empty : $"AND p.category_id IN {CatalogSql.CategorySubtree}";
+
+        var rows = await session.QueryAsync<PosVariantRow>(
+            $"""
+            SELECT {Columns}
+              {From}
+              LEFT JOIN catalog.variant_sales_stats s ON s.variant_id = v.id
+             WHERE v.deleted_at IS NULL AND p.deleted_at IS NULL AND v.status = 'ACTIVE' AND p.status = 'ACTIVE'
+               {category}
+               AND ({textMatch}
+                    OR lower(v.sku) LIKE @skuPrefix ESCAPE '\'
+                    OR catalog.immutable_unaccent(lower(p.name)) LIKE @contains ESCAPE '\')
+             ORDER BY (lower(v.sku) = lower(@q) OR catalog.immutable_unaccent(lower(p.name)) = catalog.immutable_unaccent(lower(@q))) DESC,
+                      coalesce(s.units_30d, 0) DESC, p.name, v.id
+             LIMIT @limit
+            """,
+            new
+            {
+                q = query,
+                tsq = tsquery,
+                skuPrefix = CatalogSql.EscapeLike(query.ToLowerInvariant()) + "%",
+                contains = "%" + CatalogSql.EscapeLike(query.ToLowerInvariant()) + "%",
+                category = categoryId,
+                limit,
+            },
+            cancellationToken);
+        return [.. rows.Select(row => row.ToDto())];
+    }
+
+    public async Task<(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, SnapshotPosition? Last, bool HasMore)> SnapshotAsync(
+        SnapshotPosition? since,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var at = (since?.At ?? DateTimeOffset.UnixEpoch).UtcDateTime;
+        var id = since?.Id ?? Guid.Empty;
+        var rows = (await session.QueryAsync<PosVariantRow>(
+            $"""
+            SELECT {Columns}, (v.deleted_at IS NOT NULL OR p.deleted_at IS NOT NULL OR v.status <> 'ACTIVE' OR p.status <> 'ACTIVE') AS removed
+              {From}
+             WHERE (GREATEST(v.updated_at, p.updated_at), v.id) > (@at, @id)
+             ORDER BY GREATEST(v.updated_at, p.updated_at), v.id
+             LIMIT @limit
+            """,
+            new { at, id, limit = limit + 1 },
+            cancellationToken)).ToList();
+
+        var page = rows.Take(limit).ToList();
+        var last = page.Count == 0 ? null : new SnapshotPosition(CatalogSql.Utc(page[^1].ChangedAt), page[^1].Id);
+        return (
+            [.. page.Where(row => !row.Removed).Select(row => row.ToDto())],
+            [.. page.Where(row => row.Removed).Select(row => row.Id)],
+            last,
+            rows.Count > limit);
+    }
+}

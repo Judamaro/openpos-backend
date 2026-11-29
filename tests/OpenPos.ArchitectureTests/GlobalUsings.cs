@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+global using System.Reflection;
+global using System.Text.RegularExpressions;
+global using Microsoft.AspNetCore.Mvc.Testing;
+global using Microsoft.EntityFrameworkCore;
+global using Microsoft.EntityFrameworkCore.Metadata;
+global using NetArchTest.Rules;
+global using Xunit;
+global using OpenPos.Application.Abstractions.Auditing;
+global using OpenPos.Application.Abstractions.Persistence;
+global using OpenPos.Infrastructure.Persistence;
+global using OpenPos.SharedKernel;
+global using OpenPos.Web.Modules;
+global using OpenPos.Web.Security;

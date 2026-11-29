@@ -48,7 +48,7 @@ internal sealed class PermissionAuthorizationMiddleware(RequestDelegate next, IL
             return;
         }
 
-        if (requirement is not null && !permissions.Has(requirement.Permission))
+        if (requirement is not null && !permissions.Has(requirement.Permission) && requirement.Alternatives?.Any(permissions.Has) != true)
         {
             // A sensitive permission may be satisfied by a supervisor override (X-Override-Token, spec CFG-02 RN-5/6).
             var decision = await permissions.RequireOrOverrideAsync(requirement.Permission, context.RequestAborted);

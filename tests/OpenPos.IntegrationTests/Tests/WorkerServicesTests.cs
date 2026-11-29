@@ -87,6 +87,12 @@ public sealed class WorkerCompositionTests
             new OpenPos.Modules.Platform.Infrastructure.PlatformModuleInstaller(),
             new OpenPos.Modules.Organization.Infrastructure.OrganizationModuleInstaller(),
             new OpenPos.Modules.Identity.Infrastructure.IdentityModuleInstaller(),
+            new OpenPos.Modules.Catalog.Infrastructure.CatalogModuleInstaller(),
+            new OpenPos.Modules.Inventory.Infrastructure.InventoryModuleInstaller(),
+            new OpenPos.Modules.Cash.Infrastructure.CashModuleInstaller(),
+            new OpenPos.Modules.Customers.Infrastructure.CustomersModuleInstaller(),
+            new OpenPos.Modules.Sales.Infrastructure.SalesModuleInstaller(),
+            new OpenPos.Modules.Reporting.Infrastructure.ReportingModuleInstaller(),
         ];
         builder.Services.AddOpenPosInfrastructure(builder.Configuration);
         builder.Services.AddModules(builder.Configuration, modules);

@@ -17,6 +17,7 @@ public sealed record AdjustmentLineInput(Guid VariantId, decimal QuantityDelta, 
 /// <param name="Post">Whether to post the adjustment right away.</param>
 /// <param name="IdempotencyKey">Idempotency key of the request.</param>
 [Audited(PermissionCodes.InventoryAdjust)]
+[Audited(PermissionCodes.InventoryAdjustApprove)]
 public sealed record CreateStockAdjustmentCommand(
     Guid? Id,
     Guid? BranchId,
@@ -29,6 +30,7 @@ public sealed record CreateStockAdjustmentCommand(
 /// <summary>Posts a DRAFT adjustment atomically with its stock movements.</summary>
 /// <param name="Id">Identifier of the adjustment.</param>
 [Audited(PermissionCodes.InventoryAdjust)]
+[Audited(PermissionCodes.InventoryAdjustApprove)]
 public sealed record PostStockAdjustmentCommand(Guid Id) : ICommand<StockAdjustmentDto>;
 
 /// <summary>Creates and posts the inverse adjustment that references the original; the original becomes REVERSED.</summary>

@@ -10,7 +10,8 @@ namespace OpenPos.Modules.Reporting.Application.Exports;
 /// <param name="assets">The asset store.</param>
 /// <param name="actor">The caller.</param>
 /// <param name="clock">The clock.</param>
-internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore assets, ICurrentActor actor, IClock clock) :
+/// <param name="permissions">The permissions of the caller.</param>
+internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore assets, ICurrentActor actor, IClock clock, IPermissionEvaluator permissions) :
     IQueryHandler<GetExportJobQuery, ExportJobDto>,
     IQueryHandler<DownloadExportQuery, ExportDownload>
 {
@@ -19,6 +20,11 @@ internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore asset
     {
         var job = await jobs.GetAsync(query.JobId, cancellationToken);
         if (job is null || job.CreatedBy != actor.UserId)
+        {
+            return ReportingErrors.ExportNotFound();
+        }
+
+        if (!permissions.Has(ExportPermissions.For(job.Report)))
         {
             return ReportingErrors.ExportNotFound();
         }
@@ -43,6 +49,11 @@ internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore asset
     {
         var job = await jobs.GetAsync(query.JobId, cancellationToken);
         if (job is null || job.CreatedBy != actor.UserId)
+        {
+            return ReportingErrors.ExportNotFound();
+        }
+
+        if (!permissions.Has(ExportPermissions.For(job.Report)))
         {
             return ReportingErrors.ExportNotFound();
         }

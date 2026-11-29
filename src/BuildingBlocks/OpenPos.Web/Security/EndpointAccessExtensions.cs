@@ -18,6 +18,29 @@ public static class EndpointAccessExtensions
         return builder.WithMetadata(new PermissionRequirementMetadata(permission));
     }
 
+    /// <summary>Requires a permission, or any of the alternative permissions (for example the download of an export that several permissions may produce).</summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint builder.</param>
+    /// <param name="permission">The main permission code (documented as <c>x-permission</c>).</param>
+    /// <param name="alternatives">Other permission codes that also grant access.</param>
+    /// <returns>The same <paramref name="builder"/> for chaining.</returns>
+    public static TBuilder RequireAnyPermission<TBuilder>(this TBuilder builder, string permission, params string[] alternatives)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(permission);
+        return builder.WithMetadata(new PermissionRequirementMetadata(permission, alternatives));
+    }
+
+    /// <summary>Marks the endpoint as deprecated: responses carry <c>Deprecation</c> (and <c>Sunset</c>) headers (API-01 RN-4).</summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint builder.</param>
+    /// <param name="since">When the endpoint was deprecated.</param>
+    /// <param name="sunset">When it will be removed, if known.</param>
+    /// <returns>The same <paramref name="builder"/> for chaining.</returns>
+    public static TBuilder Deprecated<TBuilder>(this TBuilder builder, DateTimeOffset since, DateTimeOffset? sunset = null)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new DeprecatedEndpointMetadata(since, sunset));
+
     /// <summary>Requires any authenticated user.</summary>
     /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
     /// <param name="builder">The endpoint builder.</param>
@@ -45,6 +68,15 @@ public static class EndpointAccessExtensions
     public static TBuilder WithIdempotencyKey<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new IdempotentEndpointMetadata());
+
+    /// <summary>Documents the error codes of Annex C that the endpoint can return besides the generic ones (the OpenAPI <c>x-error-codes</c> extension).</summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint builder.</param>
+    /// <param name="codes">The error codes, see <see cref="ErrorCodes"/>.</param>
+    /// <returns>The same <paramref name="builder"/> for chaining.</returns>
+    public static TBuilder WithErrorCodes<TBuilder>(this TBuilder builder, params string[] codes)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new ErrorCodesMetadata(codes));
 
     /// <summary>Documents that the endpoint requires <c>If-Match</c>.</summary>
     /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>

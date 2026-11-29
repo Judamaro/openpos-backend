@@ -110,6 +110,9 @@ public static class OpenPosClaims
     /// <summary>Permission version claim.</summary>
     public const string PermVersion = "perm_version";
 
+    /// <summary>Identifier of the API key that authenticated the request (set by the API key handler of the Identity module).</summary>
+    public const string ApiKeyId = "api_key_id";
+
     /// <summary>Placeholder until the Identity module resolves permissions from the database: one claim per permission.</summary>
     public const string Permission = "perm";
 }

@@ -314,6 +314,15 @@ public static class ErrorCodes
     /// <summary>Error code <c>PLUGIN_HOOK_TIMEOUT</c> (plugin hook timeout); maps to <see cref="ErrorType.GatewayTimeout"/>.</summary>
     public const string PluginHookTimeout = "PLUGIN_HOOK_TIMEOUT";
 
+    /// <summary>Error code <c>BACKUP_NOT_CONFIGURED</c> (backups need <c>Backups:EncryptionKey</c>); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BackupNotConfigured = "BACKUP_NOT_CONFIGURED";
+
+    /// <summary>Error code <c>BACKUP_INCOMPATIBLE</c> (the backup does not fit the current database structure); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string BackupIncompatible = "BACKUP_INCOMPATIBLE";
+
+    /// <summary>Error code <c>MAINTENANCE_MODE</c> (a restore is running); maps to <see cref="ErrorType.Unavailable"/>.</summary>
+    public const string MaintenanceMode = "MAINTENANCE_MODE";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -372,6 +381,7 @@ public static class ErrorCodes
         [DefaultProfileRequired] = ErrorType.Conflict,
         [BackupInProgress] = ErrorType.Conflict,
         [BackupNewerThanCore] = ErrorType.Conflict,
+        [BackupNotConfigured] = ErrorType.Conflict,
         [IdempotencyConflict] = ErrorType.Conflict,
         [ReceiptTokenExpired] = ErrorType.Gone,
         [ExportExpired] = ErrorType.Gone,
@@ -412,6 +422,7 @@ public static class ErrorCodes
         [InvalidMetric] = ErrorType.Validation,
         [BackupChecksumMismatch] = ErrorType.Validation,
         [DecryptionFailed] = ErrorType.Validation,
+        [BackupIncompatible] = ErrorType.Validation,
         [PasswordTooShort] = ErrorType.Validation,
         [PasswordCompromised] = ErrorType.Validation,
         [PasswordContainsUsername] = ErrorType.Validation,
@@ -421,6 +432,7 @@ public static class ErrorCodes
         [RateLimited] = ErrorType.TooManyRequests,
         [PinLockedOnTerminal] = ErrorType.TooManyRequests,
         [ProviderUnavailable] = ErrorType.Unavailable,
+        [MaintenanceMode] = ErrorType.Unavailable,
         [PluginHookTimeout] = ErrorType.GatewayTimeout,
         [InternalError] = ErrorType.Failure,
     };

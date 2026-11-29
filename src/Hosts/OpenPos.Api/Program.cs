@@ -13,7 +13,6 @@ builder.Services.AddModules(builder.Configuration, modules);
 builder.Services.AddOpenPosOpenApi();
 builder.Services.AddOpenPosAuthentication();
 builder.Services.AddOpenPosCors(builder.Configuration);
-builder.Services.AddOpenPosRateLimiting(builder.Configuration);
 builder.Services.AddOpenPosHealth();
 
 var app = builder.Build();
@@ -23,15 +22,16 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
     await app.Services.GetRequiredService<MigrationRunner>().MigrateAsync(app.Lifetime.ApplicationStopping);
 }
 
-// Middleware order (plan 4.7): RequestId, exception handling, CORS, SetupGate, routing, authentication,
-// token staleness, permission authorization, rate limiter, endpoints.
+// Middleware order (plan 4.7): RequestId, exception handling, CORS, maintenance mode, SetupGate, routing, authentication,
+// token staleness, permission authorization, rate limiter (per API key and per IP), endpoints.
 app.UseOpenPosPreRouting();
 app.UseCors();
+app.UseOpenPosMaintenanceMode();
 app.UseOpenPosSetupGate();
 app.UseRouting();
 app.UseAuthentication();
 app.UseOpenPosAuthorization();
-app.UseRateLimiter();
+app.UseOpenPosRateLimiting();
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false, ResponseWriter = HealthResponseWriter.WriteAsync }).AllowAnonymousPublic(rateLimited: false);
 app.MapHealthChecks("/health/ready", new HealthCheckOptions

@@ -17,6 +17,20 @@ public sealed class EfModuleMigrator<TContext>(string module, int order, string 
     public int Order { get; } = order;
 
     /// <inheritdoc />
+    public string Schema { get; } = schema;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> KnownMigrations
+    {
+        get
+        {
+            // Listing the compiled migrations never opens a connection, so any connection string will do.
+            using var context = Create("Host=localhost;Database=openpos-design-time");
+            return [.. context.Database.GetMigrations()];
+        }
+    }
+
+    /// <inheritdoc />
     public async Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
     {
         await using var context = Create(connectionString);
@@ -34,7 +48,7 @@ public sealed class EfModuleMigrator<TContext>(string module, int order, string 
     private TContext Create(string connectionString)
     {
         var builder = new DbContextOptionsBuilder<TContext>();
-        ModuleDbContextOptions.Configure(builder, schema, connectionString);
+        ModuleDbContextOptions.Configure(builder, Schema, connectionString);
         return (TContext)Activator.CreateInstance(typeof(TContext), builder.Options, null)!;
     }
 }

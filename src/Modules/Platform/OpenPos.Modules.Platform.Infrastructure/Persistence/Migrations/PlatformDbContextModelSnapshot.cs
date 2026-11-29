@@ -63,6 +63,63 @@ namespace OpenPos.Modules.Platform.Infrastructure.Persistence.Migrations
                     b.ToTable("assets", "platform");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Platform.Domain.AuditArchive", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("asset_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Partition")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("partition");
+
+                    b.Property<DateTimeOffset>("RangeFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("range_from");
+
+                    b.Property<DateTimeOffset>("RangeTo")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("range_to");
+
+                    b.Property<long>("RowCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_count");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<string>("Signature")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("signature");
+
+                    b.HasKey("Id")
+                        .HasName("pk_audit_archives");
+
+                    b.HasIndex("Partition")
+                        .IsUnique()
+                        .HasDatabaseName("ix_audit_archives_partition");
+
+                    b.HasIndex("RangeFrom")
+                        .HasDatabaseName("ix_audit_archives_range_from");
+
+                    b.ToTable("audit_archives", "platform");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Platform.Domain.AuditLogEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -159,6 +216,137 @@ namespace OpenPos.Modules.Platform.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_audit_log_entity_type_entity_id");
 
                     b.ToTable("audit_log", "platform");
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Platform.Domain.Backup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Checksum")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("checksum");
+
+                    b.Property<string>("CoreVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("core_version");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Destinations")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("destinations");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("file_name");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("SchemaVersion")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("schema_version");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_backups");
+
+                    b.HasIndex("StartedAt", "Id")
+                        .HasDatabaseName("ix_backups_started_at_id");
+
+                    b.HasIndex("Status", "FinishedAt")
+                        .HasDatabaseName("ix_backups_status_finished_at");
+
+                    b.ToTable("backups", "platform", t =>
+                        {
+                            t.HasCheckConstraint("ck_backups_status", "status IN ('RUNNING','COMPLETED','FAILED','PRUNED')");
+                        });
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Platform.Domain.BackupSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DestinationPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("destination_path");
+
+                    b.Property<int>("RetentionDaily")
+                        .HasColumnType("integer")
+                        .HasColumnName("retention_daily");
+
+                    b.Property<int>("RetentionMonthly")
+                        .HasColumnType("integer")
+                        .HasColumnName("retention_monthly");
+
+                    b.Property<int>("RetentionWeekly")
+                        .HasColumnType("integer")
+                        .HasColumnName("retention_weekly");
+
+                    b.Property<int>("ScheduleHour")
+                        .HasColumnType("integer")
+                        .HasColumnName("schedule_hour");
+
+                    b.Property<bool>("TestRestoreEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("test_restore_enabled");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_backup_settings");
+
+                    b.ToTable("backup_settings", "platform", t =>
+                        {
+                            t.HasCheckConstraint("ck_backup_settings_hour", "schedule_hour BETWEEN 0 AND 23");
+
+                            t.HasCheckConstraint("ck_backup_settings_singleton", "id = 1");
+                        });
                 });
 
             modelBuilder.Entity("OpenPos.Modules.Platform.Domain.IdempotencyKeyRecord", b =>

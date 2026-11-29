@@ -8,6 +8,15 @@ public sealed class OpenPosApiFactory(string connectionString) : WebApplicationF
     /// <summary>Root of the filesystem asset store (logos) of the test host.</summary>
     public string AssetsPath { get; } = Path.Combine(Path.GetTempPath(), "openpos-tests-assets-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>Folder the backups of the test host are written to.</summary>
+    public string BackupsPath { get; } = Path.Combine(Path.GetTempPath(), "openpos-tests-backups-" + Guid.NewGuid().ToString("N"));
+
+    /// <summary>The AES-256 key (base64, 32 bytes) of the backups of the test host.</summary>
+    public static readonly string BackupEncryptionKey = Convert.ToBase64String(Encoding.ASCII.GetBytes(new string('k', 32)));
+
+    /// <summary>The HMAC key that signs the audit archives of the test host.</summary>
+    public const string AuditSigningKey = "integration-tests-audit-archive-signing-key";
+
     public const string JwtSigningKey = "integration-tests-signing-key-0123456789abcdef";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -17,6 +26,9 @@ public sealed class OpenPosApiFactory(string connectionString) : WebApplicationF
         builder.UseSetting("Jwt:SigningKey", JwtSigningKey);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("Assets:Path", AssetsPath);
+        builder.UseSetting("Backups:Path", BackupsPath);
+        builder.UseSetting("Backups:EncryptionKey", BackupEncryptionKey);
+        builder.UseSetting("Audit:ArchiveSigningKey", AuditSigningKey);
         builder.UseSetting("RateLimiting:PublicPerMinute", "1000000");
         builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");
         builder.UseSetting("Serilog:MinimumLevel:Override:OpenPos", "Warning");

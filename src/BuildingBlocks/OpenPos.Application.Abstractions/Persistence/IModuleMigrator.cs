@@ -10,6 +10,12 @@ public interface IModuleMigrator
     /// <summary>Lower runs first. Platform is 0; business modules use 100 and above.</summary>
     int Order { get; }
 
+    /// <summary>Gets the PostgreSQL schema whose <c>__ef_migrations_history</c> the migrator maintains; null for seed-only migrators.</summary>
+    string? Schema => null;
+
+    /// <summary>Gets the identifiers of every migration compiled into the code, oldest first (empty for seed-only migrators). Backups compare them with the applied ones.</summary>
+    IReadOnlyList<string> KnownMigrations => [];
+
     /// <summary>Applies the pending migrations of the module.</summary>
     /// <param name="connectionString">Database connection string.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>

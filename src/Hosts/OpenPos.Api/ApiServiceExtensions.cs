@@ -42,42 +42,9 @@ internal static class ApiServiceExtensions
                 policy.WithOrigins(origins)
                     .AllowAnyHeader()
                     .AllowAnyMethod()
-                    .WithExposedHeaders("ETag", "X-Request-Id", "Retry-After", "Content-Language");
+                    .WithExposedHeaders("ETag", "X-Request-Id", "Retry-After", "Content-Language", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "Deprecation", "Sunset");
             }
         }));
-        return services;
-    }
-
-    /// <summary>Per-IP limiter for public endpoints (API-01 RN-3: 120/min). Rejections are Problem Details with <c>Retry-After</c>.</summary>
-    /// <param name="services">The service collection to register into.</param>
-    /// <param name="configuration">The application configuration.</param>
-    /// <returns>The same <paramref name="services"/> for chaining.</returns>
-    public static IServiceCollection AddOpenPosRateLimiting(this IServiceCollection services, IConfiguration configuration)
-    {
-        var perMinute = configuration.GetValue("RateLimiting:PublicPerMinute", 120);
-        services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(RateLimitPolicies.Public, context =>
-                RateLimitPartition.GetFixedWindowLimiter(
-                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                    _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = perMinute,
-                        Window = TimeSpan.FromMinutes(1),
-                        QueueLimit = 0,
-                        AutoReplenishment = true,
-                    }));
-            options.OnRejected = async (context, cancellationToken) =>
-            {
-                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-                {
-                    context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                }
-
-                await ProblemResult.WriteAsync(context.HttpContext, Error.From(ErrorCodes.RateLimited));
-            };
-        });
         return services;
     }
 

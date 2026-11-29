@@ -73,6 +73,9 @@
   <data name="DEFAULT_PROFILE_REQUIRED" xml:space="preserve"><value>Debe existir un perfil de impuestos por defecto</value></data>
   <data name="BACKUP_IN_PROGRESS" xml:space="preserve"><value>Hay un respaldo en curso</value></data>
   <data name="BACKUP_NEWER_THAN_CORE" xml:space="preserve"><value>El respaldo es más reciente que esta versión del sistema</value></data>
+  <data name="BACKUP_NOT_CONFIGURED" xml:space="preserve"><value>Los respaldos requieren configurar la clave de cifrado</value></data>
+  <data name="BACKUP_INCOMPATIBLE" xml:space="preserve"><value>El respaldo no es compatible con la estructura actual de la base de datos</value></data>
+  <data name="MAINTENANCE_MODE" xml:space="preserve"><value>El sistema está en mantenimiento</value></data>
   <data name="IDEMPOTENCY_CONFLICT" xml:space="preserve"><value>La clave de idempotencia ya se usó con otra solicitud</value></data>
   <data name="RECEIPT_TOKEN_EXPIRED" xml:space="preserve"><value>El enlace del recibo expiró</value></data>
   <data name="EXPORT_EXPIRED" xml:space="preserve"><value>El archivo de la exportación expiró</value></data>

@@ -37,6 +37,9 @@ services:
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-openpos};Username=${POSTGRES_USER:-openpos};Password=${POSTGRES_PASSWORD}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY (at least 32 characters) in deploy/.env}
       Assets__Path: /data/assets
+      Backups__Path: /data/backups
+      Backups__EncryptionKey: ${BACKUPS__ENCRYPTIONKEY:-}
+      Audit__ArchiveSigningKey: ${AUDIT__ARCHIVESIGNINGKEY:-}
       Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:-http://localhost:3000}
       Serilog__MinimumLevel__Default: ${LOG_LEVEL:-Information}
     ports:
@@ -64,6 +67,9 @@ services:
     environment:
       DOTNET_ENVIRONMENT: Production
       Assets__Path: /data/assets
+      Backups__Path: /data/backups
+      Backups__EncryptionKey: ${BACKUPS__ENCRYPTIONKEY:-}
+      Audit__ArchiveSigningKey: ${AUDIT__ARCHIVESIGNINGKEY:-}
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-openpos};Username=${POSTGRES_USER:-openpos};Password=${POSTGRES_PASSWORD}
       Serilog__MinimumLevel__Default: ${LOG_LEVEL:-Information}
     volumes:

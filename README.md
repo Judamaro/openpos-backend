@@ -66,9 +66,31 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenMinutes` | Token settings (defaults `openpos`, `openpos`, 15) |
 | `Assets__Path` | Folder of the asset store (business logo); the compose files mount the `assets` volume at `/data/assets` |
 | `Cors__AllowedOrigins__0` ... | Allowed browser origins |
-| `RateLimiting__PublicPerMinute` | Per-IP limit for public endpoints (default 120) |
+| `RateLimiting__PublicPerMinute`, `RateLimiting__ApiKeyPerMinute` | Per-IP limit of public endpoints (120) and per-API-key limit (600); responses carry `RateLimit-*` headers |
+| `Backups__EncryptionKey` | AES-256 key of the backups, base64 of 32 bytes (`openssl rand -base64 32`). Never stored in the database; without it backups refuse to run |
+| `Backups__Path` | Backup folder (compose: the `backups` volume at `/data/backups`) |
+| `Audit__RetentionYears`, `Audit__ArchiveSigningKey` | Audit retention (5 years) and the HMAC key that signs archived months |
 | `Database__MigrateOnStartup` | `true` by default; set `false` to migrate only with `pos migrate` |
 | `Serilog__MinimumLevel__Default` | Log level |
+
+### Backups, restore and full export
+
+Generate the key once and keep a copy outside the server: `openssl rand -base64 32` goes into `BACKUPS__ENCRYPTIONKEY` of `deploy/.env`.
+The worker takes a daily backup (03:00 business time by default; `PUT /api/v1/settings/backups`), keeps 7 daily / 4 weekly / 12 monthly
+and raises `backup_overdue` on the dashboard after 48 hours without one. Manual backups: `POST /api/v1/backups` or the CLI. The CLI
+works without the API (it ships in the API image under `/app/cli`):
+
+```bash
+docker compose -f deploy/docker-compose.yml exec api dotnet /app/cli/pos.dll backup
+docker compose -f deploy/docker-compose.yml exec api dotnet /app/cli/pos.dll restore --file /data/backups/openpos-....opbak --key "$BACKUPS__ENCRYPTIONKEY"
+docker compose -f deploy/docker-compose.yml exec api dotnet /app/cli/pos.dll export-all --output /data/backups/export.zip --password "a long passphrase"
+dotnet run --project src/Hosts/OpenPos.Cli -- backup      # from a source checkout: backup | restore --file --key [--yes] | export-all --output [--password] | migrate
+```
+
+`POST /api/v1/backups/{id}/restore` needs the administrator's password and the phrase `RESTAURAR`; during a restore the API answers
+503 `MAINTENANCE_MODE` (health checks excepted). Restore connects with `ConnectionStrings__Migrations` when set (the hardened role cannot
+truncate the audit log). `POST /api/v1/system/export-all` queues a ZIP of CSV files without secrets (optional AES-256-GCM password) that is
+downloaded from `GET /api/v1/exports/{job_id}/download`. Formats and decisions: `docs/adr/0009-f7-decisions.md`.
 
 ### Hardened database role
 

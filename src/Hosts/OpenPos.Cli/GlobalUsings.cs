@@ -2,6 +2,7 @@
 global using System.CommandLine;
 global using Microsoft.Extensions.Configuration;
 global using Microsoft.Extensions.DependencyInjection;
+global using OpenPos.Cli;
 global using OpenPos.Infrastructure;
 global using OpenPos.Infrastructure.Logging;
 global using OpenPos.Infrastructure.Migrations;

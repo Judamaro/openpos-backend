@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Platform.Infrastructure.Persistence;
 
-/// <summary>DbContext of the <c>platform</c> schema: outbox, inbox, idempotency keys, audit log and system state.</summary>
+/// <summary>DbContext of the <c>platform</c> schema: outbox, inbox, idempotency keys, audit log, assets, system state, backups and audit archives.</summary>
 /// <param name="options">The options of the context.</param>
 /// <param name="services">The shared services of module contexts (interceptors, tenant data), absent at design time.</param>
 internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options, ModuleDbContextServices? services = null)
@@ -28,6 +28,15 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
 
     /// <summary>Gets the registry of stored binary assets.</summary>
     public DbSet<Asset> Assets => Set<Asset>();
+
+    /// <summary>Gets the backups of the installation.</summary>
+    public DbSet<Backup> Backups => Set<Backup>();
+
+    /// <summary>Gets the backup configuration (a single row).</summary>
+    public DbSet<BackupSettings> BackupSettings => Set<BackupSettings>();
+
+    /// <summary>Gets the audit archives made after the retention window.</summary>
+    public DbSet<AuditArchive> AuditArchives => Set<AuditArchive>();
 
     /// <inheritdoc />
     protected override string Schema => SchemaName;

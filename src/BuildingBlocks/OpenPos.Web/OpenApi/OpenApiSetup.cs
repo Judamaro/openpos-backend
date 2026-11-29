@@ -33,25 +33,76 @@ public static class OpenApiSetup
             {
                 var metadata = context.Description.ActionDescriptor.EndpointMetadata;
                 operation.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+                var codes = new SortedSet<string>(StringComparer.Ordinal) { ErrorCodes.InternalError, ErrorCodes.MaintenanceMode };
 
                 var permission = metadata.OfType<PermissionRequirementMetadata>().FirstOrDefault();
                 if (permission is not null)
                 {
                     operation.Extensions["x-permission"] = new JsonNodeExtension(JsonValue.Create(permission.Permission));
+                    if (permission.Alternatives is { Count: > 0 } alternatives)
+                    {
+                        operation.Extensions["x-permission-alternatives"] = new JsonNodeExtension(new JsonArray([.. alternatives.Select(alternative => (JsonNode?)JsonValue.Create(alternative))]));
+                    }
+
+                    codes.Add(ErrorCodes.Unauthenticated);
+                    codes.Add(ErrorCodes.Forbidden);
+                    codes.Add(ErrorCodes.OverrideInvalid);
+                    codes.Add(ErrorCodes.TokenStale);
                 }
+                else if (metadata.OfType<AuthenticatedUserMetadata>().Any())
+                {
+                    codes.Add(ErrorCodes.Unauthenticated);
+                }
+
+                var idempotent = metadata.OfType<IdempotentEndpointMetadata>().Any();
+                var ifMatch = metadata.OfType<RequiresIfMatchMetadata>().Any();
+                operation.Extensions["x-accepts-idempotency-key"] = new JsonNodeExtension(JsonValue.Create(idempotent));
+                operation.Extensions["x-accepts-if-match"] = new JsonNodeExtension(JsonValue.Create(ifMatch));
 
                 operation.Parameters ??= [];
-                if (metadata.OfType<IdempotentEndpointMetadata>().Any())
+                if (idempotent)
                 {
                     operation.Parameters.Add(HeaderParameter("Idempotency-Key", "UUID. Same key and body replays the original response; a different body returns 409 IDEMPOTENCY_CONFLICT."));
+                    codes.Add(ErrorCodes.IdempotencyConflict);
                 }
 
-                if (metadata.OfType<RequiresIfMatchMetadata>().Any())
+                if (ifMatch)
                 {
                     operation.Parameters.Add(HeaderParameter("If-Match", "Current version of the resource (ETag). Missing returns 428 PRECONDITION_REQUIRED; stale returns 412 VERSION_MISMATCH.", required: true));
+                    codes.Add(ErrorCodes.PreconditionRequired);
+                    codes.Add(ErrorCodes.VersionMismatch);
+                }
+
+                if (operation.Parameters.Count > 0 || context.Description.ParameterDescriptions.Any(parameter => parameter.Source.Id is "Body" or "Query" or "Path"))
+                {
+                    codes.Add(ErrorCodes.ValidationFailed);
+                }
+
+                if (metadata.OfType<EnableRateLimitingAttribute>().Any() || permission is not null)
+                {
+                    codes.Add(ErrorCodes.RateLimited);
+                }
+
+                foreach (var code in metadata.OfType<ErrorCodesMetadata>().SelectMany(declared => declared.Codes))
+                {
+                    codes.Add(code);
+                }
+
+                operation.Extensions["x-error-codes"] = new JsonNodeExtension(new JsonArray([.. codes.Select(code => (JsonNode?)JsonValue.Create(code))]));
+                if (metadata.OfType<DeprecatedEndpointMetadata>().Any())
+                {
+                    operation.Deprecated = true;
                 }
 
                 operation.Responses ??= [];
+                foreach (var group in codes.GroupBy(code => ErrorTypeMapping.ToStatusCode(ErrorCodes.TypeOf(code))).OrderBy(group => group.Key))
+                {
+                    operation.Responses.TryAdd(group.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), new OpenApiResponse
+                    {
+                        Description = "Problem Details (application/problem+json). Codes: " + string.Join(", ", group),
+                    });
+                }
+
                 operation.Responses.TryAdd("default", new OpenApiResponse
                 {
                     Description = "Problem Details (RFC 9457) with a stable `code` and optional `errors[]`.",

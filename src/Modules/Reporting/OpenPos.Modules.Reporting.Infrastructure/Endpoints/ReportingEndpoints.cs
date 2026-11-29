@@ -59,14 +59,14 @@ internal static class ReportingEndpoints
 
         exports.MapGet("/{jobId:guid}", async (Guid jobId, IDispatcher dispatcher, CancellationToken cancellationToken) =>
                 (await dispatcher.Query(new GetExportJobQuery(jobId), cancellationToken)).ToHttpResult())
-            .WithSummary("State of an asynchronous export (only its requester sees it)")
-            .RequirePermission(PermissionCodes.ReportsExport);
+            .WithSummary("State of an asynchronous export (only its requester sees it). Needs the permission of the exported data: reports.export, audit.export or system.data.export_all")
+            .RequireAnyPermission(PermissionCodes.ReportsExport, PermissionCodes.AuditExport, PermissionCodes.SystemDataExportAll);
 
         exports.MapGet("/{jobId:guid}/download", async (Guid jobId, IDispatcher dispatcher, CancellationToken cancellationToken) =>
                 (await dispatcher.Query(new DownloadExportQuery(jobId), cancellationToken))
                     .ToHttpResult(download => Results.File(download.Content.Content, download.Content.Info.ContentType, download.FileName)))
-            .WithSummary("The file of a finished export; 409 EXPORT_NOT_READY while building, 410 EXPORT_EXPIRED after 24 hours")
-            .RequirePermission(PermissionCodes.ReportsExport);
+            .WithSummary("The file of a finished export; 409 EXPORT_NOT_READY while building, 410 EXPORT_EXPIRED after 24 hours. Needs reports.export, audit.export or system.data.export_all, according to the export")
+            .RequireAnyPermission(PermissionCodes.ReportsExport, PermissionCodes.AuditExport, PermissionCodes.SystemDataExportAll);
     }
 
     private static IResult Respond(ReportResponse response) =>

@@ -17,6 +17,8 @@ namespace OpenPos.Modules.Reporting.Application.Dashboard;
 /// <param name="ActiveStockAlerts">Active low-stock alerts.</param>
 /// <param name="CashDifferencesWeek">Cash differences of this week.</param>
 /// <param name="Margin">Gross margin, null without <c>reports.margin.read</c>.</param>
+/// <param name="BackupOverdue">True when no backup succeeded in the last 48 hours (SEG-02 RN-6).</param>
+/// <param name="LastBackupAt">When the last successful backup finished, or null when there is none.</param>
 /// <param name="GeneratedAt">When the figures were computed (they may be up to 60 seconds old).</param>
 public sealed record DashboardDto(
     string Currency,
@@ -33,4 +35,6 @@ public sealed record DashboardDto(
     int ActiveStockAlerts,
     DashboardCashDifferencesDto CashDifferencesWeek,
     DashboardMarginDto? Margin,
+    bool BackupOverdue,
+    DateTimeOffset? LastBackupAt,
     DateTimeOffset GeneratedAt);

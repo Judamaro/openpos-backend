@@ -19,6 +19,8 @@ namespace OpenPos.Modules.Reporting.Application.Dashboard;
 /// <param name="actor">The caller.</param>
 /// <param name="cache">The 60-second cache.</param>
 /// <param name="clock">The clock.</param>
+/// <param name="backups">The backup status of the installation.</param>
+/// <param name="audit">The audit trail.</param>
 internal sealed class DashboardHandler(
     IReportQueries queries,
     ISalesFactsSource source,
@@ -32,7 +34,9 @@ internal sealed class DashboardHandler(
     IPermissionEvaluator permissions,
     ICurrentActor actor,
     DashboardCache cache,
-    IClock clock) : IQueryHandler<DashboardQuery, DashboardDto>
+    IClock clock,
+    IBackupHealthReader backups,
+    IAuditLog audit) : IQueryHandler<DashboardQuery, DashboardDto>
 {
     private static readonly string[] Metrics = ["sales_count", "units", "net", "total", "cost"];
 
@@ -75,7 +79,17 @@ internal sealed class DashboardHandler(
         var scopeIds = branchIds ?? [.. (await branches.ListAsync(cancellationToken)).Select(branch => branch.Id)];
         var withMargin = permissions.Has(PermissionCodes.ReportsMarginRead);
         var key = string.Join('|', period, string.Join(',', scopeIds.Order()), query.BranchId?.ToString() ?? "-", PermissionSetKey(actor.Permissions), withMargin);
-        return await cache.GetOrCreateAsync(key, () => BuildAsync(period, query.BranchId, branchIds, withMargin, business, cancellationToken));
+        return await cache.GetOrCreateAsync(key, async () =>
+        {
+            var built = await BuildAsync(period, query.BranchId, branchIds, withMargin, business, cancellationToken);
+            if (withMargin)
+            {
+                // The margin is a sensitive figure (Annex A): whoever gets it fresh is on the audit trail.
+                await audit.RecordAsync(new AuditEntry("reports.margin.read", "dashboard", period, After: new { period, branch_id = query.BranchId }), cancellationToken);
+            }
+
+            return built;
+        });
     }
 
     private static string PermissionSetKey(IReadOnlySet<string> permissionSet) =>
@@ -173,6 +187,7 @@ internal sealed class DashboardHandler(
         var weekStart = BusinessCalendar.WeekStart(today);
         var differences = await cash.GetDifferencesAsync(calendar.StartOf(weekStart), now.AddMinutes(1), branchIds, cancellationToken);
         var alerts = await stock.CountActiveAsync(branchIds, cancellationToken);
+        var backupHealth = await backups.GetAsync(cancellationToken);
 
         return new DashboardDto(
             business.BaseCurrency,
@@ -189,6 +204,8 @@ internal sealed class DashboardHandler(
             alerts,
             new DashboardCashDifferencesDto(weekStart, differences.Sessions, differences.SurplusTotal, differences.ShortageTotal, differences.Net, differences.OutOfToleranceSessions),
             withMargin ? new DashboardMarginDto(all.Cost, all.Net - all.Cost, Percent(all.Net - all.Cost, all.Net)) : null,
+            backupHealth.Overdue,
+            backupHealth.LastSuccessfulAt,
             now);
     }
 

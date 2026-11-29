@@ -15,6 +15,10 @@ RUN dotnet restore src/Hosts/OpenPos.Api/OpenPos.Api.csproj -a $TARGETARCH
 RUN dotnet publish src/Hosts/OpenPos.Api/OpenPos.Api.csproj \
       -c Release -a $TARGETARCH --no-restore -o /app/publish /p:UseAppHost=false
 
+# The operator command line (`pos backup`, `pos restore`, `pos export-all`) ships next to the API.
+RUN dotnet publish src/Hosts/OpenPos.Cli/OpenPos.Cli.csproj \
+      -c Release -a $TARGETARCH -o /app/cli /p:UseAppHost=false
+
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
@@ -26,11 +30,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-co
 RUN mkdir -p /data/assets /data/backups && chown -R $APP_UID:$APP_UID /data
 
 COPY --from=build /app/publish .
+COPY --from=build /app/cli /app/cli
 
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     ASPNETCORE_ENVIRONMENT=Production \
-    Storage__AssetsPath=/data/assets \
-    Storage__BackupsPath=/data/backups
+    Assets__Path=/data/assets \
+    Backups__Path=/data/backups
 
 # Non-root user (uid 1654, built into the Microsoft images).
 USER $APP_UID

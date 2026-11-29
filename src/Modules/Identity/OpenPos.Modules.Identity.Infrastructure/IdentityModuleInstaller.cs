@@ -45,6 +45,7 @@ public sealed class IdentityModuleInstaller : IModuleInstaller
         services.AddScoped<IIdentityProvisioning, IdentityProvisioningService>();
         services.AddScoped<ISessionRevocation, SessionRevocation>();
         services.AddScoped<IUserDirectory, UserDirectory>();
+        services.AddScoped<IPasswordConfirmation, PasswordConfirmation>();
         services.AddScoped<IBranchScopeResolver, BranchScopeResolver>();
 
         services.AddSingleton<IExceptionMapper, UniqueViolationExceptionMapper>();

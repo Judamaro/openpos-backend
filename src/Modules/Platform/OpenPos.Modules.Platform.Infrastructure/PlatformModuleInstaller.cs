@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Platform.Infrastructure;
 
-/// <summary>Installer of the Platform module (schema <c>platform</c>). Migrations of this module run first (order 0).</summary>
+/// <summary>Installer of the Platform module (schema <c>platform</c>): outbox, idempotency, audit trail and its API, assets, backups and restores, the full export. Migrations of this module run first (order 0).</summary>
 public sealed class PlatformModuleInstaller : IModuleInstaller
 {
     /// <inheritdoc />
@@ -19,6 +19,31 @@ public sealed class PlatformModuleInstaller : IModuleInstaller
         services.AddSingleton<ISetupStatusProvider, SystemStateSetupStatusProvider>();
         services.AddScheduledJob<AuditChainVerificationJob>();
         services.AddScheduledJob<AuditPartitionMaintenanceJob>();
+
+        // SEG-01: audit queries, retention and archives.
+        services.AddOptions<AuditOptions>().Bind(configuration.GetSection(AuditOptions.Section)).ValidateDataAnnotations();
+        services.AddScoped<IAuditReader, AuditReader>();
+        services.AddScoped<IReportDefinition, AuditReportDefinition>();
+        services.AddScoped<AuditArchiver>();
+        services.AddScheduledJob<AuditArchiveJob>();
+
+        // SEG-02: backups and restores, maintenance mode, dashboard status.
+        services.AddOptions<BackupOptions>().Bind(configuration.GetSection(BackupOptions.Section));
+        services.AddHostedService<BackupKeyStartupCheck>();
+        services.AddSingleton<MaintenanceMode>();
+        services.AddSingleton<IMaintenanceModeProvider>(provider => provider.GetRequiredService<MaintenanceMode>());
+        services.AddSingleton<IMaintenanceSwitch>(provider => provider.GetRequiredService<MaintenanceMode>());
+        services.AddSingleton<MigrationInventory>();
+        services.AddScoped<DatabaseDumper>();
+        services.AddScoped<DatabaseRestorer>();
+        services.AddScoped<IBackupService, BackupService>();
+        services.AddScoped<PlatformOperations>();
+        services.AddScoped<IBackupRepository, BackupRepository>();
+        services.AddScoped<IBackupHealthReader, BackupHealthReader>();
+        services.AddScheduledJob<ScheduledBackupJob>();
+
+        // OSS-05: the full export, built by the export worker of the Reporting module.
+        services.AddScoped<IExportBundleDefinition, ExportAllBundleDefinition>();
     }
 
     /// <inheritdoc />
@@ -28,6 +53,8 @@ public sealed class PlatformModuleInstaller : IModuleInstaller
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
-        // Audit endpoints (SEG-01 API) arrive in phase F7.
+        endpoints.MapAuditEndpoints();
+        endpoints.MapBackupEndpoints();
+        endpoints.MapSystemEndpoints();
     }
 }

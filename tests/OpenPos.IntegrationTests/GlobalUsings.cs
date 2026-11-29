@@ -70,3 +70,8 @@ global using OpenPos.Web.Http;
 global using OpenPos.Web.Json;
 global using OpenPos.Web.Modules;
 global using OpenPos.Web.Security;
+global using OpenPos.Modules.Platform.Application.Backups;
+global using OpenPos.Modules.Platform.Application.Export;
+global using OpenPos.Modules.Platform.Infrastructure.Audit;
+global using OpenPos.Modules.Platform.Infrastructure.Backups;
+global using OpenPos.Modules.Platform.Infrastructure.Security;

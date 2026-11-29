@@ -17,6 +17,12 @@ internal sealed class IdentityModuleMigrator : IModuleMigrator
     int IModuleMigrator.Order => Order;
 
     /// <inheritdoc />
+    public string? Schema => _ef.Schema;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> KnownMigrations => _ef.KnownMigrations;
+
+    /// <inheritdoc />
     public async Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
     {
         await _ef.MigrateAsync(connectionString, cancellationToken);

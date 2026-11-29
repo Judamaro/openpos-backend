@@ -104,21 +104,37 @@ internal sealed class ExportJobProcessor(IServiceScopeFactory scopes, ILogger<Ex
             var assets = scope.ServiceProvider.GetRequiredService<IAssetStore>();
             var events = scope.ServiceProvider.GetRequiredService<IEventBus>();
             var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-            var definition = scope.ServiceProvider.GetServices<IReportDefinition>().FirstOrDefault(candidate => candidate.Name == claim.Report)
-                ?? throw new InvalidOperationException($"No report definition named '{claim.Report}'.");
+            var bundleDefinition = scope.ServiceProvider.GetServices<IExportBundleDefinition>().FirstOrDefault(candidate => candidate.Name == claim.Report);
+            var definition = bundleDefinition is null
+                ? scope.ServiceProvider.GetServices<IReportDefinition>().FirstOrDefault(candidate => candidate.Name == claim.Report)
+                    ?? throw new InvalidOperationException($"No report definition named '{claim.Report}'.")
+                : null;
 
             await using var transaction = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
-            Result<TabularReport> report = await definition.BuildAsync(claim.Params, cancellationToken);
-            if (report.IsFailure)
+            ExportedFile file;
+            int rows;
+            if (bundleDefinition is not null)
             {
-                throw new InvalidOperationException($"{report.Error.Code}: {report.Error.Detail}");
+                var bundle = await bundleDefinition.BuildAsync(claim.Params, cancellationToken);
+                file = bundle.File;
+                rows = bundle.RecordCount;
+            }
+            else
+            {
+                Result<TabularReport> report = await definition!.BuildAsync(claim.Params, cancellationToken);
+                if (report.IsFailure)
+                {
+                    throw new InvalidOperationException($"{report.Error.Code}: {report.Error.Detail}");
+                }
+
+                var options = new ReportExportOptions(
+                    claim.Format == "PDF" ? ExportFormat.Pdf : ExportFormat.Csv,
+                    claim.Delimiter.Length > 0 ? claim.Delimiter[0] : ',',
+                    claim.PageSize == "LETTER" ? PdfPageSize.Letter : PdfPageSize.A4);
+                file = options.Render(exporter, report.Value);
+                rows = report.Value.Rows.Count;
             }
 
-            var options = new ReportExportOptions(
-                claim.Format == "PDF" ? ExportFormat.Pdf : ExportFormat.Csv,
-                claim.Delimiter.Length > 0 ? claim.Delimiter[0] : ',',
-                claim.PageSize == "LETTER" ? PdfPageSize.Letter : PdfPageSize.A4);
-            var file = options.Render(exporter, report.Value);
             var asset = await assets.SaveAsync(file.Content, file.ContentType, cancellationToken);
             var now = clock.UtcNow;
             var expiresAt = now.Add(ExportJob.Retention);
@@ -126,12 +142,13 @@ internal sealed class ExportJobProcessor(IServiceScopeFactory scopes, ILogger<Ex
                 """
                 UPDATE reporting.export_jobs
                    SET status = 'COMPLETED', asset_id = @assetId, file_name = @fileName, content_type = @contentType, row_count = @rows,
-                       completed_at = @now, expires_at = @expiresAt, error = NULL
+                       completed_at = @now, expires_at = @expiresAt, error = NULL,
+                       params = CASE WHEN @isBundle THEN '{}'::jsonb ELSE params END
                  WHERE id = @id
                 """,
-                new { id = claim.Id, assetId = asset.Id, fileName = file.FileName, contentType = file.ContentType, rows = report.Value.Rows.Count, now = now.UtcDateTime, expiresAt = expiresAt.UtcDateTime },
+                new { id = claim.Id, assetId = asset.Id, fileName = file.FileName, contentType = file.ContentType, rows, isBundle = bundleDefinition is not null, now = now.UtcDateTime, expiresAt = expiresAt.UtcDateTime },
                 cancellationToken);
-            await events.PublishAsync(new ExportCompleted(claim.Id, claim.Report, claim.Format, report.Value.Rows.Count, claim.CreatedBy, expiresAt), null, cancellationToken);
+            await events.PublishAsync(new ExportCompleted(claim.Id, claim.Report, claim.Format, rows, claim.CreatedBy, expiresAt), null, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -142,7 +159,7 @@ internal sealed class ExportJobProcessor(IServiceScopeFactory scopes, ILogger<Ex
             var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
             await using var transaction = await unitOfWork.BeginAsync(cancellationToken: CancellationToken.None);
             await session.ExecuteAsync(
-                "UPDATE reporting.export_jobs SET status = 'FAILED', error = @error, completed_at = now() WHERE id = @id",
+                "UPDATE reporting.export_jobs SET status = 'FAILED', error = @error, completed_at = now(), params = CASE WHEN format = 'ZIP' THEN '{}'::jsonb ELSE params END WHERE id = @id",
                 new { id = claim.Id, error = exception.Message.Length > 1900 ? exception.Message[..1900] : exception.Message },
                 CancellationToken.None);
             await transaction.CommitAsync(CancellationToken.None);

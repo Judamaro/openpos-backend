@@ -74,6 +74,7 @@
     <Project Path="tests/OpenPos.Modules.Customers.Tests/OpenPos.Modules.Customers.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Sales.Tests/OpenPos.Modules.Sales.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Reporting.Tests/OpenPos.Modules.Reporting.Tests.csproj" />
+    <Project Path="tests/OpenPos.Modules.Platform.Tests/OpenPos.Modules.Platform.Tests.csproj" />
     <Project Path="tests/OpenPos.IntegrationTests/OpenPos.IntegrationTests.csproj" />
     <Project Path="tests/OpenPos.ArchitectureTests/OpenPos.ArchitectureTests.csproj" />
   </Folder>

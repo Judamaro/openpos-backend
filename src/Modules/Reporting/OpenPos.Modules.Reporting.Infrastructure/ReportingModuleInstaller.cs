@@ -27,6 +27,7 @@ public sealed class ReportingModuleInstaller : IModuleInstaller
         services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Sales, provider.GetRequiredService<ReportService>()));
         services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Payments, provider.GetRequiredService<ReportService>()));
         services.AddScoped<IReportExportService, ReportExportService>();
+        services.AddScoped<IExportJobQueue, ExportJobQueue>();
         services.AddScoped<ExportJobProcessor>();
         services.AddScheduledJob<ExportJobsPollingJob>();
         services.AddScheduledJob<ExportExpiryJob>();

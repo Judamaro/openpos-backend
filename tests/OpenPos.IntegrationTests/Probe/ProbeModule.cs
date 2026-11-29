@@ -37,6 +37,9 @@ public sealed class ProbeModule : IModuleInstaller
         group.MapGet("/me", (ICurrentActor actor) => Results.Ok(new { user_id = actor.UserId, branch_id = actor.BranchId })).RequireAuthenticatedUser();
         group.MapGet("/secret", () => Results.Ok(new { ok = true })).RequirePermission(PermissionCodes.CatalogRead);
         group.MapPost("/sensitive", () => Results.Ok(new { ok = true })).RequirePermission(PermissionCodes.SalesVoid);
+        group.MapGet("/deprecated", () => Results.Ok(new { ok = true }))
+            .AllowAnonymousPublic()
+            .Deprecated(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero));
         group.MapGet("/nopolicy", () => Results.Ok(new { ok = true }));
 
         group.MapPatch("/items/{id:guid}", (Guid id, ExpectedVersion version) =>

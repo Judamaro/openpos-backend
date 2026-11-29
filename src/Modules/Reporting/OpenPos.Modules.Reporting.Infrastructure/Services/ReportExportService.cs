@@ -26,7 +26,7 @@ internal sealed class ReportExportService(
     /// <inheritdoc />
     public async Task<Result<ReportExportOutcome>> ExportAsync(ReportExportRequest request, TabularReport report, CancellationToken cancellationToken = default)
     {
-        var allowed = await permissions.RequireOrOverrideAsync(PermissionCodes.ReportsExport, cancellationToken);
+        var allowed = await permissions.RequireOrOverrideAsync(request.Permission ?? PermissionCodes.ReportsExport, cancellationToken);
         if (allowed.IsFailure)
         {
             return allowed.Error;

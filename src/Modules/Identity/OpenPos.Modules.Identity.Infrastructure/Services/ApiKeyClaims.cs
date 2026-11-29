@@ -6,7 +6,7 @@ namespace OpenPos.Modules.Identity.Infrastructure.Services;
 internal static class ApiKeyClaims
 {
     /// <summary>Claim that carries the identifier of the API key.</summary>
-    public const string ApiKeyId = "api_key_id";
+    public const string ApiKeyId = OpenPosClaims.ApiKeyId;
 
     /// <summary>Claim that carries the space-separated scopes of the API key.</summary>
     public const string Scopes = "api_key_scopes";

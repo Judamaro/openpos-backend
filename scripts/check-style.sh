@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails if the code style rules of docs/architecture/code-style.md are broken:
+# Fails if the code style rules (CONTRIBUTING.md, "Code style") are broken:
 #  - a .cs file other than GlobalUsings.cs contains a `using` directive (EF-generated Migrations/ and obj/ are excluded);
 #  - a project under src/ or tests/ has no GlobalUsings.cs.
 set -euo pipefail
@@ -19,7 +19,7 @@ while IFS= read -r -d '' project; do
   fi
 done < <(find src tests -name '*.csproj' -not -path '*/obj/*' -not -path '*/bin/*' -print0)
 if [ "$failed" -ne 0 ]; then
-  echo "See docs/architecture/code-style.md (section 1)." >&2
+  echo "See the \"Code style\" section of CONTRIBUTING.md." >&2
   exit 1
 fi
 echo "Code style OK"

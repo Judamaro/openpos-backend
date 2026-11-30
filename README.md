@@ -1,46 +1,1351 @@
 # OpenPOS Backend
 
-Open-source point-of-sale backend: sales, payments, cash sessions, inventory, catalog, customers and reports for small and
-medium retail, self-hosted, one business per installation with several branches. Built with .NET 10 and PostgreSQL 17 as a
-modular monolith (Clean Architecture per module), exposing a documented REST API (`/api/v1`, OpenAPI 3.1).
+Open-source point-of-sale backend, self-hosted, for **one business with several branches**: sales, payments, cash sessions,
+inventory, catalog, customers and reports for small and medium retail. Built with .NET 10 and PostgreSQL 17 as a modular monolith
+(Clean Architecture per module), exposing a documented REST API (`/api/v1`, OpenAPI 3.1).
 
 * Licensed under the **AGPL-3.0-or-later** (see [LICENSE](LICENSE)).
 * No card data is ever stored or processed: see the PCI section of [SECURITY.md](SECURITY.md).
-* Functional specification: [`docs/spec/tdd.md`](docs/spec/tdd.md). Architecture and plan:
-  [`docs/architecture/implementation-plan.md`](docs/architecture/implementation-plan.md).
+* The design documents (specification, architecture plan, decision records) are kept outside this repository.
 
-> **Status:** MVP in progress. Phase F0 (foundations: building blocks, the `platform` module, hosts, test harness) and phase F1
-> (the `organization` and `identity` modules: setup wizard, business settings, branches/registers/terminals, users, roles,
-> authentication, overrides, API keys) are in place. The remaining business modules arrive in the following phases.
-
-## Quickstart with Docker Compose
+## Quickstart
 
 ```bash
-git clone https://github.com/openpos-dev/openpos-backend.git && cd openpos-backend
+git clone https://github.com/Judamaro/openpos-backend.git && cd openpos-backend
 cp .env.example .env
 # edit .env: set POSTGRES_PASSWORD, OPENPOS_APP_PASSWORD and JWT_SIGNING_KEY (see the comments in the file)
 docker compose up -d
 ```
 
-This starts `db` (PostgreSQL 17), the one-shot `migrate` job, `api` and `worker`. `migrate` connects as the database owner under a
-PostgreSQL advisory lock, applies the migrations and gives the restricted `openpos_app` role its password; `api` and `worker` start
-after it finished and run as `openpos_app` (see "Least-privilege database role" below).
+The API answers at `http://localhost:8080/api/v1` and the interactive documentation (Scalar) at `http://localhost:8080/docs`.
+See [Running with Docker](#running-with-docker) for the services, the volumes and the first-run wizard.
+
+## Architecture
+
+Modular monolith. Every module is made of four projects (Domain, Application, Contracts, Infrastructure) and owns one PostgreSQL
+schema. Dependencies point inwards and modules talk to each other only through the Contracts of the other module:
+
+```
+openpos-backend
+├── .config/dotnet-tools.json         dotnet-ef (pinned) for the migrations
+├── .editorconfig
+├── .env.example                      Variables of docker-compose.yml with comments
+├── CODE_OF_CONDUCT.md · CONTRIBUTING.md · GOVERNANCE.md · LICENSE · SECURITY.md
+├── Directory.Build.props             net10.0, nullable, warnings as errors, XML documentation
+├── Directory.Packages.props          Central package management
+├── OpenPos.slnx                      Solution
+├── global.json                       SDK 10.0.1xx and the Microsoft Testing Platform test runner
+├── docker-compose.yml                db + migrate + api + worker
+├── deploy/docker/                    Dockerfile.api (API + the `pos` CLI) and Dockerfile.worker
+├── scripts/                          check-style.sh, check-spdx.sh, add-spdx.sh, build-compromised-passwords.py
+├── src/
+│   ├── BuildingBlocks/
+│   │   ├── OpenPos.SharedKernel/             Entity/AggregateRoot, Result and Error, ErrorCodes catalog, PermissionCodes,
+│   │   │                                     value objects (Money, Quantity, Sku, Barcode...), rounding, IClock, PAN detector
+│   │   ├── OpenPos.Application.Abstractions/ Ports: IDispatcher, command/query/event handlers, IUnitOfWork/IDbSession,
+│   │   │                                     IEventBus, IAuditLog, IIdempotencyStore, IScheduledJob, ICurrentActor, cursor paging
+│   │   ├── OpenPos.Infrastructure/           Dispatcher and decorators, DbSession, ModuleDbContext, outbox/inbox processor,
+│   │   │                                     idempotency store, audit hash chain, migration runner, JWT, password hashing,
+│   │   │                                     tabular (CSV/PDF) exporter, background services
+│   │   └── OpenPos.Web/                      HTTP plumbing: middleware (request id, exceptions, setup gate, maintenance,
+│   │                                         authorization, rate limit), Problem Details, ETag/If-Match, OpenAPI, JSON conventions
+│   ├── Modules/<Module>/
+│   │   ├── OpenPos.Modules.<Module>.Domain/          Aggregates, value objects, state machines, domain errors (no I/O)
+│   │   ├── OpenPos.Modules.<Module>.Application/     Commands, queries, handlers, validators, ports (persistence, other modules)
+│   │   ├── OpenPos.Modules.<Module>.Contracts/       What other modules may use: interfaces, DTOs, integration event payloads
+│   │   └── OpenPos.Modules.<Module>.Infrastructure/  EF Core DbContext and migrations, Dapper queries, endpoints,
+│   │                                                 consumers, jobs, the IModuleInstaller of the module
+│   └── Hosts/
+│       ├── OpenPos.Api/                      ASP.NET Core host: composes the modules, middleware, OpenAPI, health checks
+│       ├── OpenPos.Worker/                   Outbox dispatch loop and scheduled jobs
+│       └── OpenPos.Cli/                      `pos` command: migrate, backup, restore, export-all
+└── tests/
+    ├── OpenPos.SharedKernel.Tests/           Unit tests of the building blocks
+    ├── OpenPos.Modules.<Module>.Tests/       Unit tests of the domain and application of each module
+    ├── OpenPos.ArchitectureTests/            Dependency, endpoint and convention rules
+    └── OpenPos.IntegrationTests/             Real API host + PostgreSQL 17 (Testcontainers)
+```
+
+| Module | PostgreSQL schema | Responsibility |
+| --- | --- | --- |
+| Platform | `platform` | Outbox, inbox, idempotency keys, hash-chained audit log, assets, backups and restore, audit archives, system state, full export |
+| Organization | `organization` | First-run setup, business settings, currencies, branches, registers (ticket numbering), terminals and pairing |
+| Identity | `identity` | Users, roles and permissions, password and PIN login, refresh rotation, supervisor overrides, API keys, security policy |
+| Catalog | `catalog` | Categories, products and variants, barcodes, tax rates and profiles, CSV import/export, POS lookup and search |
+| Inventory | `inventory` | Stock levels and the append-only stock ledger, adjustments, low-stock alerts, discrepancies |
+| Cash | `cash` | Payment methods, cash sessions (open, declare, close, Z report), cash movements and the session ledger |
+| Customers | `customers` | Customer directory, purchase history and statistics, anonymization |
+| Sales | `sales` | Cart, pricing engine, discounts, checkout and payments, voids, receipts, printers and print templates |
+| Reporting | `reporting` | Sales and payment facts, reports, dashboard, asynchronous export jobs |
+
+Layer and module rules, enforced by `tests/OpenPos.ArchitectureTests` for every `OpenPos.Modules.*` assembly:
+
+```mermaid
+flowchart LR
+    SK["SharedKernel"]
+    ABS["Application.Abstractions"]
+    INF["BuildingBlocks Infrastructure"]
+    WEB["BuildingBlocks Web"]
+    subgraph Module["Each module"]
+        Domain["Domain"]
+        Contracts["Contracts"]
+        Application["Application"]
+        Infrastructure["Infrastructure"]
+    end
+    Other["Contracts of the other modules"]
+    Hosts["Hosts: Api, Worker, Cli"]
+
+    Domain --> SK
+    Contracts --> SK
+    ABS --> SK
+    Application --> Domain
+    Application --> Contracts
+    Application --> ABS
+    Application --> Other
+    Infrastructure --> Application
+    Infrastructure --> Domain
+    Infrastructure --> Contracts
+    Infrastructure --> ABS
+    Infrastructure --> INF
+    Infrastructure --> WEB
+    Infrastructure --> Other
+    INF --> ABS
+    WEB --> ABS
+    Hosts --> Infrastructure
+    Hosts --> INF
+    Hosts --> WEB
+```
+
+The rules in words: Domain depends on SharedKernel only (no EF Core, ASP.NET, Dapper or Npgsql), Contracts depend on SharedKernel
+only, Application never touches persistence or the web, no module references the Domain, Application or Infrastructure of
+another module, and the hosts reference the Infrastructure project of each module (never its Domain or Application). The
+SharedKernel has no third-party dependency, and `BuildingBlocks Infrastructure` and `BuildingBlocks Web` do not reference each other
+nor any module. The same tests check that every endpoint declares its access policy, that card-data names appear nowhere in the
+types or the database model, and that every module installer is listed in the three hosts.
+
+### Request pipeline
+
+Middleware order of the API host (`Program.cs`):
+
+1. `RequestIdMiddleware`: takes `X-Request-Id` from the request (when acceptable) or generates one, and echoes it in the response.
+2. `ExceptionHandlingMiddleware`: renders every exception as Problem Details.
+3. CORS (`Cors:AllowedOrigins`).
+4. `MaintenanceModeMiddleware`: `503 MAINTENANCE_MODE` for everything but `/health*` while a restore runs.
+5. `SetupGateMiddleware`: `423 SETUP_REQUIRED` until the first-run wizard is completed.
+6. Routing and authentication (JWT, or API key when the header starts with `Bearer pos_sk_`).
+7. `TokenStaleMiddleware` and `ActorContextMiddleware`: reject tokens issued before a permission change (`401 TOKEN_STALE`) and load the
+   actor with its permissions, branch scope and limits.
+8. `PermissionAuthorizationMiddleware`: every endpoint declares `RequirePermission`, `RequireAuthenticatedUser` or `AllowAnonymousPublic`
+   (an endpoint without a policy is denied). A sensitive permission can be satisfied with `X-Override-Token`.
+9. `RateLimitMiddleware` (per IP on public endpoints, per key on API keys) and `DeprecationMiddleware`.
+10. Endpoint: builds a command or query and sends it to the dispatcher.
+
+Dispatcher pipeline (`IDispatcher`, a small custom mediator). Decorators wrap the handler, the first one is the outermost:
+
+1. `LoggingDecorator`: duration and error code of every request.
+2. `PermissionDenialDecorator`: records every `403` result in the audit log on its own short transaction, after the rollback.
+3. `ValidationDecorator`: FluentValidation validators and client-generated id checks (`400 VALIDATION_FAILED` with `errors[]`).
+4. `SensitiveDataDecorator`: rejects free-text fields that contain a card number (`422 SENSITIVE_DATA_REJECTED`).
+5. `IdempotencyDecorator`: commands with an `Idempotency-Key` (see [Idempotency](#idempotency)).
+6. `TransactionDecorator`: opens a `ReadCommitted` transaction around every command, commits on success and rolls back on a failed
+   `Result` or an exception. Queries run without it.
+
+### Atomicity across modules
+
+A request, job or event delivery has one scoped `DbSession` that holds a single `NpgsqlConnection` and one transaction. Every
+module `DbContext`, every Dapper query and the outbox, audit and idempotency writes enlist in that same transaction. Modules call
+each other only through the interfaces of the other module's Contracts (for example `ICashLedger`, `IInventoryLedger`,
+`ITicketNumberAllocator`, `ICatalogReader`), which run on the same session, so checking out a sale updates stock, cash ledger,
+ticket counter, sale and outbox atomically: either everything commits or nothing does. A nested `BeginAsync` joins the open
+transaction and only the outermost scope commits.
+
+### Outbox and inbox
+
+Modules publish integration events with `IEventBus`, which inserts a row in `platform.outbox` inside the business transaction, so
+an event exists only if the change committed. The Worker polls the outbox (`OutboxDispatcherService`): each event is delivered in its own
+transaction, claimed with `SELECT ... FOR UPDATE SKIP LOCKED` so replicas never share an event. For every handler registered for
+the event type, a row in `platform.inbox (event_id, handler)` gives per-handler idempotency (`ON CONFLICT DO NOTHING`), and the
+handler's effects commit together with the inbox row. A failure rolls the handler back and schedules a retry with exponential
+backoff (5 s doubling up to 5 min, at most 10 attempts, see `Outbox:*`). Consumers today: customer statistics, per-variant
+sales statistics and the reporting facts. See the [dispatch diagram](#integration-event-dispatch).
+
+### Design patterns
+
+CQRS with a custom dispatcher, Decorator pipeline (logging, denial audit, validation, card-number scan, idempotency, transaction),
+Unit of Work and shared `DbSession` (one connection and transaction per scope), Repository for aggregates (EF Core), Dapper for
+set-based queries, Result pattern (`Result<T>` and `Error` with a stable code catalog), Strategy (`ITaxIdValidator` per country,
+`ITaxTemplateProvider`, `ITicketRenderer` for text and ESC/POS, `IReportDefinition` and `IExportBundleDefinition`), State machines
+(`Sale`: DRAFT to COMPLETED to VOIDED or DRAFT to DISCARDED; `CashSession`: OPEN, CLOSING, CLOSED; import jobs and export jobs),
+Transactional Outbox and Inbox, Options pattern (validated on start for JWT), Adapter and ports (Application ports implemented in
+Infrastructure, Contracts between modules), Null Object for contracts of modules that may be absent (`NullSalesSessionProbe`,
+`NullStockAvailabilityQuery`, `NoOpFiscalVoidHook`), Optimistic concurrency (`version` column), Hash chain (audit log), DI
+extension methods and `IModuleInstaller` per module.
+
+## Data model
+
+Conventions: table and column names are `snake_case`, every module owns its schema, ids are UUID (UUIDv7 when generated by the
+server; some commands accept a client-generated UUIDv7 `id` so offline clients can create records), timestamps are `timestamptz` in UTC,
+money is `numeric(19,4)` and quantities `numeric(19,3)`, and aggregates carry an integer `version` used as optimistic concurrency token
+and exposed as `ETag`. The tables below list the main columns only. Each schema also holds the EF Core `__ef_migrations_history`.
+
+**Append-only ledgers**: `inventory.stock_movements`, `cash.cash_session_entries`, `cash.cash_movements` and `platform.audit_log` are
+insert-only for the application role, and `sales.payments` only allows updating `status` and `updated_at`. A correction is a new reversing row.
+
+### `platform`
+
+| Table | Main columns |
+| --- | --- |
+| `outbox` | id, type, occurred_at, branch_id, actor_id, payload (`jsonb`), schema_version, dispatched_at, attempts, last_error, next_attempt_at |
+| `inbox` | event_id, handler, processed_at (unique per event and handler) |
+| `idempotency_keys` | key, request_hash, status_code, response_body, created_at |
+| `audit_log` | id, created_at, seq, actor_id, authorized_by, terminal_id, branch_id, ip, action, entity_type, entity_id, before, after, request_id, prev_hash, hash. Partitioned by month; each row hashes the previous one (SHA-256 chain) |
+| `audit_archives` | id, partition, range_from, range_to, row_count, asset_id, sha256, signature |
+| `assets` | id, content_type, size, sha256, path (files live in the asset store folder) |
+| `backups` | id, kind (`MANUAL`, `SCHEDULED`, `PRE_RESTORE`), status, started_at, finished_at, size_bytes, checksum, file_name, core_version, schema_version, error |
+| `backup_settings` | schedule_hour, retention_daily, retention_weekly, retention_monthly, destination_path, test_restore_enabled |
+| `system_state` | key, value (`setup_completed`, maintenance mode) |
+
+### `organization`
+
+| Table | Main columns |
+| --- | --- |
+| `business_settings` | legal_name, trade_name, tax_id, country_code, base_currency, timezone, locale, prices_include_tax, rounding_mode, cash_rounding_increment, logo_asset_id, currency_locked_at, version |
+| `currencies`, `currency_denominations` | ISO 4217 reference data: code, name, minor_units, symbol; bills and coins per currency |
+| `branches` | id, code, name, address, timezone, status, is_main, version |
+| `registers` | id, branch_id, code, name, ticket_prefix, next_ticket_number, status, version |
+| `terminals` | id, register_id, name, device_token_hash, platform, last_seen_at, status, paired_at, revoked_at |
+| `terminal_pairing_codes` | code_hash, register_id, expires_at, used_at |
+
+### `identity`
+
+| Table | Main columns |
+| --- | --- |
+| `users` | id, username, full_name, email, password_hash (Argon2id), pin_hash, status, locked_until, perm_version, is_service_account, must_change_password, version |
+| `roles`, `role_permissions`, `user_roles` | Roles (system roles `admin`, `supervisor`, `cajero` and custom ones) with limits (max discount percent, max void amount); role to permission; user to role per branch or all branches |
+| `permissions` | code, module, description, is_sensitive (reference data) |
+| `auth_sessions` | id, user_id, family_id, terminal_id, branch_id, register_id, refresh_hash, expires_at, used_at, revoked_at |
+| `override_tokens` | token_hash, permission, granted_by, granted_to, expires_at, used_at |
+| `api_keys` | id, name, user_id (service account), key_prefix, secret_hash, scopes, expires_at, revoked_at |
+| `login_attempts`, `pin_attempts` | Attempts used by the lockout policies |
+| `security_settings` | min_length, lockout_threshold, lockout_window_minutes, lockout_duration_minutes, require2fa_for_admins |
+
+### `catalog`
+
+| Table | Main columns |
+| --- | --- |
+| `categories` | id, parent_id, name, code_prefix, tax_profile_id, status, version |
+| `products` | id, category_id, name, brand, tax_profile_id, track_stock, sell_by, uom, allow_zero_price, allow_negative_stock, no_discount, status, version |
+| `product_variants` | id, product_id, sku, price, cost, is_default, low_stock_threshold, status, version |
+| `variant_barcodes` | id, variant_id, code, symbology |
+| `price_history` | variant_id, old_price, new_price, old_cost, new_cost, changed_by, changed_at |
+| `tax_rates`, `tax_profiles`, `tax_profile_rates` | Rates (percent or fixed per unit, compound, validity period), profiles and the ordered rates of a profile |
+| `import_jobs` | id, mode, status, row counters, file_asset_id, error_report_asset_id, claimed_at |
+| `variant_sales_stats`, `variant_daily_sales`, `sku_sequences` | Units sold in the last 30 days (POS search ranking) and SKU counters per prefix |
+
+### `inventory`
+
+| Table | Main columns |
+| --- | --- |
+| `stock_levels` | branch_id, variant_id, on_hand, reserved, avg_cost, low_stock_threshold, version |
+| `stock_movements` | id, branch_id, variant_id, type, quantity, unit_cost, balance_after, source_type, source_id, reason_code, offline_origin |
+| `stock_adjustments`, `stock_adjustment_lines` | Adjustment document (number per branch, status, reason, reverses_id) and its lines |
+| `stock_alerts`, `stock_discrepancies` | Low-stock alerts; shortages created by offline sales on tracked variants |
+| `adjustment_reasons`, `inventory_settings` | Reason catalog; approval threshold |
+
+### `cash`
+
+| Table | Main columns |
+| --- | --- |
+| `payment_methods` | id, code, name, kind (`CASH`, `CARD`, `TRANSFER`, ...), requires_reference, opens_drawer, plugin_provider, branch_ids, status, version |
+| `cash_sessions` | id, register_id, number, status, opened_by, opening_float, suggested_float, counted_cash, float_left, expected_cash, cash_difference, closing_tolerance, closed_by, approved_by, version |
+| `cash_session_entries` | id, session_id, type (sale payment, refund, vault drop, movement), payment_method_id, amount, source_type, source_id |
+| `cash_movements` | id, session_id, number, type, amount, reason_code, authorized_by, is_automatic, reverses_id |
+| `cash_session_method_totals` | session_id, payment_method_id, expected_amount, counted_amount, difference |
+| `register_cash_settings`, `cash_movement_reasons`, `cash_session_counters` | Per-register policy (shared session, tolerance, thresholds), reasons, counters |
+
+### `customers`
+
+| Table | Main columns |
+| --- | --- |
+| `customers` | id, type, full_name, document_type, document_number, phone_e164, email, marketing_opt_in, consent_at, is_system (Consumidor final), status, anonymized_at, search_text, version |
+| `customer_stats`, `customer_product_stats` | Purchases, total spent, average ticket, last purchase; units per product (fed by events) |
+
+### `sales`
+
+| Table | Main columns |
+| --- | --- |
+| `sales` | id, branch_id, register_id, cash_session_id, cashier_id, customer_id, status, ticket_number, currency, subtotal, discount_total, tax_total, total, rounding_adjustment, paid_total, change_total, completed_at, voided_at, void_reason, authorized_by, version |
+| `sale_lines` | id, sale_id, line_no, variant_id, sku and name snapshots, quantity, unit_price, unit_cost_snapshot, discount, net_amount, tax_amount, total, tax_profile_snapshot |
+| `sale_line_taxes` | sale_line_id, tax_rate_id, sequence, name, rate, base, amount |
+| `payments` | id, sale_id, cash_session_id, method_id, kind_snapshot, position, amount, tendered_amount, change_amount, reference, status |
+| `printers`, `print_templates` | Printers per branch (connection, paper width, codepage) and receipt templates |
+| `discount_reasons`, `void_reasons` | Reason catalogs (reference data) |
+
+### `reporting`
+
+| Table | Main columns |
+| --- | --- |
+| `sales_daily_facts`, `sales_void_facts` | Business-day facts per branch, register, cashier, variant and category: units, gross, discounts, net, tax, total, cost, counters |
+| `payments_daily_facts`, `payments_void_facts` | What was collected per day and method, and the voided amounts |
+| `export_jobs` | id, report, format, status, row_count, asset_id, expires_at (24 hours), claimed_at |
+
+## API
+
+All routes live under `/api/v1`. The OpenAPI 3.1 document is served at `/api/v1/openapi.json` and the Scalar UI at `/docs`.
+A permission shown as `(auth)` only requires a signed-in caller, `(public)` needs no authentication, and `(handler)` marks a permission
+checked inside the handler (a supervisor `X-Override-Token` can stand in for the sensitive ones). Endpoints marked `If-Match`
+need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
+
+### Setup and organization
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET | `/setup/status` | public | Whether the first-run wizard was completed |
+| GET | `/setup/currencies` | public | ISO 4217 currencies the wizard offers |
+| POST | `/setup` | public | Creates business, administrator, main branch, register and default terminal in one transaction |
+| GET | `/settings/business` | `settings.business.read` | Business settings (ETag = version) |
+| PATCH | `/settings/business` | `settings.business.update` | Partial update, `If-Match` |
+| PUT | `/settings/business/logo` | `settings.business.update` | Logo upload (PNG, JPG or SVG up to 1 MB) |
+| GET | `/currencies`, `/currencies/{code}/denominations` | (auth) | Currencies and their bills and coins |
+| GET | `/branches`, `/branches/{id}` | `settings.branches.manage` | Branches |
+| GET | `/registers`, `/registers/{id}` | `settings.branches.manage` | Registers |
+| POST | `/registers/{id}/pairing-codes` | `settings.branches.manage` | 8-character pairing code valid 10 minutes |
+| GET | `/terminals`, `/terminals/{id}` | `settings.branches.manage` | Terminals |
+| POST | `/terminals/pair` | public | Exchanges a pairing code for a terminal; the device token is shown once |
+| POST | `/terminals/{id}/revoke` | `settings.branches.manage` | Revokes the device token and the sessions of the terminal |
+| POST | `/terminals/current/heartbeat` | public (`X-Device-Token`) | Terminal liveness |
+
+### Identity and security
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| POST | `/auth/login` | public | Username and password; `X-Device-Token` optional (makes it a terminal session) |
+| POST | `/auth/pin-login` | public (`X-Device-Token`) | PIN sign-in on a paired terminal |
+| POST | `/auth/refresh` | public | Rotates the refresh token (reuse revokes the session family) |
+| POST | `/auth/logout` | (auth) | Revokes the current session |
+| POST | `/auth/override` | (auth) | A supervisor authorizes one sensitive permission with their PIN; single-use token valid 60 seconds |
+| GET | `/terminals/current/cashiers` | public (`X-Device-Token`) | Cashiers of the terminal's branch (name and avatar) |
+| GET, POST | `/users` | `users.read`, `users.create` | List and create users (service accounts included) |
+| GET, PATCH | `/users/{id}` | `users.read`, `users.update` | One user; update with `If-Match` |
+| POST | `/users/{id}/disable`, `/enable`, `/reset-password`, `/reset-pin`, `/unlock` | `users.update` | Account administration |
+| PUT | `/users/{id}/roles` | `users.update` | Replaces the roles (per branch), `If-Match` |
+| GET, POST | `/roles` | `roles.read`, `roles.manage` | Roles |
+| GET, PATCH, DELETE | `/roles/{id}` | `roles.read`, `roles.manage` | One role; update with `If-Match`; system roles are immutable |
+| GET | `/permissions` | `roles.read` | Permission catalog |
+| GET | `/me/permissions` | (auth) | Effective permissions and limits, optionally per `branch_id` |
+| POST | `/me/password` | (auth) | Changes the own password |
+| GET, PUT | `/settings/security` | `settings.security.manage` | Password length and lockout policy, `If-Match` on PUT |
+| GET, POST | `/api-keys` | `integrations.api_keys.manage` | List and create keys (the secret is shown once) |
+| GET, PATCH | `/api-keys/{id}` | `integrations.api_keys.manage` | One key; update with `If-Match` |
+| POST | `/api-keys/{id}/revoke` | `integrations.api_keys.manage` | Revokes a key |
+
+### Catalog
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET, POST | `/categories` | `catalog.read`, `catalog.categories.manage` | Category tree |
+| PATCH, DELETE | `/categories/{id}` | `catalog.categories.manage` | Update (`If-Match`) and delete |
+| GET, POST | `/products` | `catalog.read`, `catalog.products.create` | Products with their variants and barcodes |
+| GET | `/products/{id}` | `catalog.read` | One product |
+| PATCH | `/products/{id}` | `catalog.products.update` | Update, `If-Match` |
+| POST, DELETE | `/products/{id}/archive`, `/restore`, `/products/{id}` | `catalog.products.update` | Archive, restore, delete |
+| PUT | `/variants/{id}/price` | `catalog.prices.update` | Changes price and cost, `If-Match` |
+| GET | `/variants/{id}/price-history` | `catalog.read` | Price history |
+| GET, POST | `/tax-rates`, `/tax-profiles` | `settings.taxes.manage` | Tax rates and profiles |
+| GET, PATCH, DELETE | `/tax-rates/{id}`, `/tax-profiles/{id}` | `settings.taxes.manage` | One rate or profile; PATCH needs `If-Match` |
+| POST | `/tax-profiles/import-template` | `settings.taxes.manage` | Creates the profiles of a country template |
+| GET | `/products/{id}/effective-tax` | `catalog.read` | The profile and rates that apply to a product today |
+| POST | `/imports/products` | `catalog.import` | Uploads a products CSV (multipart); `202` with a job |
+| GET | `/imports/templates/products.csv` | `catalog.import` | CSV template |
+| GET | `/imports/{id}`, `/imports/{id}/errors.csv` | `catalog.import` | Job state and error report |
+| POST | `/imports/{id}/apply` | `catalog.import` | Applies a validated job in the background |
+| GET | `/exports/products.csv` | `catalog.export` | Catalog export |
+| GET | `/pos/lookup` | `pos.catalog.read` | Resolves a scanned code (barcode, SKU or scale barcode) |
+| GET | `/pos/search` | `pos.catalog.read` | Text search for the POS |
+| GET | `/pos/catalog-snapshot` | `pos.catalog.read` | Changes since an opaque cursor, for offline caches |
+
+### Inventory
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET | `/stock` | `inventory.read` | Stock levels |
+| GET | `/stock/reorder-suggestions` | `inventory.read` | Variants below their threshold |
+| GET | `/stock/{variantId}/movements` | `inventory.read` | Ledger of a variant |
+| PATCH | `/stock/{variantId}/threshold` | `inventory.settings.update` | Low-stock threshold, `If-Match` |
+| GET, POST | `/stock-adjustments` | `inventory.read`, `inventory.adjust` | Adjustments; above the approval threshold `inventory.adjust.approve` (handler), `Idempotency-Key` |
+| GET | `/stock-adjustments/{id}` | `inventory.read` | One adjustment |
+| POST | `/stock-adjustments/{id}/post`, `/reverse` | `inventory.adjust` | Posts a draft (approval by `inventory.adjust.approve`) or reverses it, `Idempotency-Key` |
+| GET | `/adjustment-reasons` | `inventory.read` | Reason catalog |
+| POST | `/imports/initial-stock` | `inventory.adjust` | Initial stock from CSV, `Idempotency-Key` |
+| GET, POST | `/stock-discrepancies`, `/stock-discrepancies/{id}/resolve` | `inventory.read`, `inventory.adjust` | Shortages from offline sales |
+| GET, POST | `/stock-alerts`, `/stock-alerts/{id}/dismiss` | `inventory.read` | Low-stock alerts |
+| GET, PUT | `/settings/inventory` | `inventory.read`, `inventory.settings.update` | Approval threshold, `If-Match` on PUT |
+
+### Cash
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET | `/payment-methods` | (auth) | Payment methods |
+| GET, POST | `/payment-methods`, `/payment-methods/{id}` | `settings.payments.manage` | One method; create |
+| PATCH, DELETE | `/payment-methods/{id}` | `settings.payments.manage` | Update (`If-Match`) and delete |
+| GET, PUT | `/registers/{id}/cash-settings` | `settings.branches.manage` | Per-register cash policy, `If-Match` on PUT |
+| POST | `/cash-sessions` | `cash.session.open` | Opens the session of a register, `Idempotency-Key` |
+| GET | `/cash-sessions/{id}`, `/registers/{id}/current-session` | `cash.session.read_own` | A session and the current one of a register |
+| POST | `/cash-sessions/{id}/start-closing`, `/declare`, `/close`, `/cancel-closing` | `cash.session.close` | Closing flow; `close` out of tolerance needs `cash.difference.approve` (handler) |
+| GET | `/cash-sessions/{id}/z-report` | `cash.session.read_own` | Z report of a closed session (JSON, or PDF with `Accept: application/pdf`) |
+| GET, POST | `/cash-sessions/{id}/movements` | `cash.session.read_own`, `cash.movement.create` | Cash in and out; above the threshold `cash.movement.approve`, `Idempotency-Key` |
+| POST | `/cash-movements/{id}/reverse` | `cash.movement.create` | Reverses a movement, `Idempotency-Key` |
+| GET | `/reports/cash-differences`, `/reports/cash-differences/by-cashier` | (handler) | `reports.cash.read` or `cash.session.read_own`; export needs `reports.export` |
+
+### Customers
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET | `/customers/search` | `customers.read` | Accent-insensitive search by name, document, phone or e-mail |
+| POST | `/customers` | `customers.create` | Creates a customer (`CUSTOMER_DUPLICATE` carries `existing_id`) |
+| GET | `/customers/{id}`, `/{id}/stats`, `/{id}/export` | `customers.read` | Customer, statistics and the data held (habeas data) |
+| GET | `/customers/{id}/sales` | `customers.read` | Purchase history; lines need `customers.history.read` |
+| PATCH | `/customers/{id}` | `customers.update` | Update, `If-Match` |
+| POST | `/customers/{id}/anonymize` | `customers.delete` | Erases personal data, keeps the id and the sales |
+
+### Sales
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| POST | `/sales` | `sales.create` | Creates a DRAFT in the open cash session of the terminal's register, `Idempotency-Key` |
+| GET | `/sales` | `sales.create` | Search by ticket, dates, total, customer, payment reference and status |
+| GET | `/sales/{id}` | `sales.create` | Sale with lines, taxes and totals (ETag = version) |
+| POST | `/sales/{id}/customer`, `/discard` | `sales.create` | Assigns the customer or discards a DRAFT, `If-Match` |
+| POST, PATCH, DELETE | `/sales/{id}/lines`, `/lines/{lineId}` | `sales.create` | Add, change quantity or price, remove; `sales.price.override` and `sales.line.remove_after_print` (handler), `If-Match` |
+| PUT, DELETE | `/sales/{id}/lines/{lineId}/discount`, `/sales/{id}/discount` | `sales.discount.apply` | Line and document discount; above the role limit `sales.discount.apply_above_limit` (handler), `If-Match` |
+| GET | `/discount-reasons` | `sales.discount.apply` | Discount reasons |
+| POST | `/pricing/preview` | `pos.catalog.read` | Runs the totals engine without persisting anything |
+| POST | `/sales/{id}/complete` | `sales.create` | Checkout: payments, stock, ticket, cash ledger; `If-Match`, `Idempotency-Key` |
+| POST | `/sales/{id}/void` | `sales.create` + `sales.void` (handler) | Voids a COMPLETED sale; `sales.void.closed_session` for a closed session, `Idempotency-Key` |
+| GET | `/sales/{id}/receipt` | `sales.create` | Receipt as JSON, or `format=text` or `escpos` for a printer |
+| POST | `/sales/{id}/reprint` | `sales.create` + `sales.receipt.reprint` (handler) | Receipt copy; the last sale of the open session is free |
+| POST | `/sales/{id}/print-status` | `sales.create` | The client reports `PRINTED` or `FAILED` |
+| GET | `/void-reasons` | (auth) | Void reasons |
+| GET, POST, PATCH, DELETE | `/printers`, `/print-templates` (and `/{id}`) | (auth) to read, `settings.printing.manage` to change | Printers and print templates; PATCH needs `If-Match` |
+| POST | `/print-templates/{id}/preview` | `settings.printing.manage` | Renders a template with a sample sale |
+
+### Reporting, audit and system
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET | `/reports/sales` | `reports.sales.read` | Sales by day, week, month, branch, register, cashier, category or variant (at most 2 dimensions); `format=csv` or `pdf` needs `reports.export` |
+| GET | `/reports/payments` | `reports.sales.read` | What was collected, net of voided sales |
+| GET | `/dashboard` | `reports.dashboard.read` | KPIs of today, 7 days, 30 days or the month; margin needs `reports.margin.read` |
+| GET | `/exports/{jobId}`, `/exports/{jobId}/download` | `reports.export`, `audit.export` or `system.data.export_all` | State and file of an asynchronous export (24 hours) |
+| GET | `/audit`, `/audit/verify`, `/audit/archives` | `audit.read` | Audit trail, hash-chain verification, archived months |
+| GET | `/audit/export`, `/audit/archives/{archiveId}/download` | `audit.export` | CSV or PDF export (more than 10,000 rows: `202` with a job) and archive download |
+| GET | `/assets/{id}` | (auth) | Image bytes of the logo or a product picture |
+| GET, POST | `/backups` | `system.backups.manage` | List and take a backup |
+| GET | `/backups/{backupId}/download` | `system.backups.manage` | Encrypted backup file |
+| POST | `/backups/{backupId}/restore` | `system.backups.manage` | Restore (see [Backups](#backups-restore-and-full-export)) |
+| GET, PUT | `/settings/backups` | `system.backups.manage` | Schedule and retention, `If-Match` on PUT |
+| POST | `/system/export-all` | `system.data.export_all` | Queues the full data export; `202` with a job |
+
+### Conventions
+
+**Format.** JSON bodies and parameters are `snake_case` and enums are `UPPER_SNAKE`. Money and quantities are **strings** with fixed
+decimals (money 4, quantity 3) so no client rounds them, and a document that holds money carries its `currency` (ISO 4217):
+
+```json
+{ "id": "0198...", "status": "COMPLETED", "currency": "COP", "total": "11900.0000", "lines": [ { "quantity": "2.000", "unit_price": "5000.0000" } ] }
+```
+
+**Errors.** Every failure is [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details (`application/problem+json`) with a stable
+`code`, optional `errors[]` per field and the `request_id`. The `title` is localized to Spanish (default) or English according
+to `Accept-Language` (the example is the English one); the `code` never changes:
+
+```json
+{
+  "type": "https://openpos.dev/errors/insufficient-stock",
+  "title": "Insufficient stock",
+  "status": 409,
+  "detail": "BEB-0001: requested 3, available 2",
+  "instance": "/api/v1/sales/0198.../complete",
+  "code": "INSUFFICIENT_STOCK",
+  "request_id": "0198a3f6c1d27b9e8f4a5c6d7e8f9a0b"
+}
+```
+
+Validation failures use `VALIDATION_FAILED` (`400`) with `errors: [ { "field": "payments[0].amount", "code": "invalid_amount", "message": "..." } ]`.
+The HTTP status follows the error type: `400` bad request, `401` unauthenticated, `403` forbidden or over a limit, `404` not found,
+`409` conflict with the current state, `410` gone, `412` version mismatch, `413` payload too large, `422` business validation,
+`423` locked (`SETUP_REQUIRED`, `ACCOUNT_LOCKED`), `428` precondition required, `429` rate limited, `503` maintenance or unavailable,
+`500` unexpected. The code catalog is `ErrorCodes` in the SharedKernel and every code has a Spanish and an English title.
+
+**Optimistic concurrency.** Resources that change return an `ETag` with their `version`. Writes that depend on the current state
+require `If-Match: "<version>"`: a missing header is `428 PRECONDITION_REQUIRED`, a stale one `412 VERSION_MISMATCH`.
+
+### Idempotency
+
+Commands that can be retried (checkout, void, open cash session, create sale, stock adjustments, cash movements) accept an
+`Idempotency-Key` header with a UUID. The key and a hash of the canonical request body are stored, together with the response, in the same
+transaction as the command, serialized per key with an advisory lock. The same key with the same body **replays the stored response**
+without running the command again; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. Failed requests are not
+stored, so they can be retried with the same key. Without the header the command is not deduplicated.
+
+**Other conventions**
+
+* **Pagination**: lists use cursors, `?limit=` (default 50, at most 200) and `?cursor=`, and answer `{ "data": [...], "next_cursor": "..." }`
+  (`null` on the last page).
+* **`X-Request-Id`**: accepted when it is 1 to 64 letters, digits, `-`, `_` or `.`; otherwise generated. Always returned and written in the logs and the audit trail.
+* **Rate limits**: public endpoints 120 requests per minute per IP and API keys 600 per minute per key (`RateLimiting:*`). Every limited response
+  carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`; a rejected request is `429 RATE_LIMITED` with `Retry-After`.
+  Failed sign-ins also lock accounts, PINs per terminal and IPs (`ACCOUNT_LOCKED`, `PIN_LOCKED_ON_TERMINAL`).
+* **Supervisor override**: a cashier asks `POST /auth/override` for a single-use token (60 seconds) for one sensitive permission and sends it as
+  `X-Override-Token` on the protected call (for example a discount above the role limit or a void). The use is audited with the supervisor as `authorized_by`.
+* **First-run gate**: until `POST /setup` succeeds every endpoint except `/api/v1/setup*`, `/api/v1/auth*`, `/health*`, `/docs*` and the OpenAPI
+  document answers `423 SETUP_REQUIRED`.
+* **Authentication**: (1) `Authorization: Bearer <JWT>` access token (HS256, 15 minutes by default) obtained with `/auth/login` or `/auth/pin-login`,
+  renewed with the rotating refresh token (12 hours for terminal sessions, 7 days otherwise); the token holds the user, branch, terminal and
+  register while the permissions are resolved from the database on every request; (2) `X-Device-Token`, the secret of a paired terminal,
+  required by `/auth/pin-login` and the terminal endpoints that are not behind a user session; (3) API keys `Authorization: Bearer pos_sk_<id>_<secret>`
+  that belong to a service account and get its permissions (optionally narrowed by the key's scopes).
+
+## Sequence diagrams
+
+The diagrams follow the real call order of the handlers. Every response is Problem Details whose `code` and HTTP status are shown on
+the arrows back to the client, and every failure after the transaction started rolls it back. Unless a diagram says otherwise it
+omits the middleware steps that apply to every call (authentication, `401 UNAUTHENTICATED`, `403 FORBIDDEN` for a missing permission, `423 SETUP_REQUIRED`, `429 RATE_LIMITED`)
+and the audit and event writes that do not change the flow. The dispatcher runs the pipeline described in [Request pipeline](#request-pipeline) around every handler.
+
+### First-run setup
+
+`POST /api/v1/setup`. Public and rate limited per IP; `GET /api/v1/setup/status` tells whether it is still needed.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client
+    participant API
+    participant Dispatcher
+    participant Organization
+    participant Identity
+    participant DB as PostgreSQL
+
+    Client->>API: POST /api/v1/setup {business, admin, branch, register}
+    alt Malformed JSON or invalid fields
+        API-->>Client: 400 VALIDATION_FAILED (errors[])
+    end
+    API->>Dispatcher: CompleteSetupCommand
+    Dispatcher->>DB: BEGIN
+    Dispatcher->>Organization: Handle
+    Organization->>DB: Advisory lock (two wizards cannot run at once)
+    Organization->>DB: Read system_state setup_completed and business_settings
+    alt Already configured
+        Organization-->>Client: 409 SETUP_ALREADY_COMPLETED
+    end
+    Organization->>DB: Currency exists in organization.currencies
+    alt Unknown currency or invalid business settings
+        Organization-->>Client: 400 VALIDATION_FAILED
+    else Tax id fails the validator of the country (NIT check digit)
+        Organization-->>Client: 422 INVALID_TAX_ID
+    end
+    Organization->>DB: INSERT business_settings, main branch, register Caja 1, terminal (device token hash)
+    Organization->>Identity: IIdentityProvisioning.CreateInitialAdmin (Contracts)
+    Identity->>DB: Any active administrator?
+    alt Administrator exists
+        Identity-->>Client: 409 SETUP_ALREADY_COMPLETED
+    else Password too short, compromised or containing the username or business name
+        Identity-->>Client: 422 PASSWORD_TOO_SHORT or PASSWORD_COMPROMISED or PASSWORD_CONTAINS_USERNAME
+    else Invalid username or PIN
+        Identity-->>Client: 400 VALIDATION_FAILED
+    end
+    Identity->>DB: INSERT user with the admin role (Argon2id hash), audit, outbox user.created
+    Organization->>DB: system_state setup_completed = true, audit settings.setup.completed
+    Dispatcher->>DB: COMMIT
+    API-->>Client: 200 OK {branch_id, register_id, admin_user_id, default terminal with its device token (shown once)}
+```
+
+### Password login and refresh rotation
+
+`POST /api/v1/auth/login`, then `POST /api/v1/auth/refresh`. The diagram simplifies the lockout bookkeeping: failures are
+recorded in `identity.login_attempts` and the user lockout window and threshold come from `settings/security`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client
+    participant API
+    participant Identity
+    participant DB as PostgreSQL
+
+    Client->>API: POST /api/v1/auth/login {username, password} (+ X-Device-Token)
+    API->>Identity: LoginCommand (no wrapping transaction)
+    Identity->>DB: Failed attempts of the IP in the last 15 minutes
+    alt 20 failures or more
+        Identity-->>Client: 429 RATE_LIMITED (Retry-After)
+    end
+    Identity->>DB: SELECT user by username
+    alt User is locked
+        Identity-->>Client: 423 ACCOUNT_LOCKED (Retry-After)
+    end
+    Identity->>Identity: Verify Argon2id hash (dummy hash for unknown users, same cost)
+    alt Wrong password, disabled user or service account
+        Identity->>DB: Record the failed attempt, lock the user at the threshold
+        Identity-->>Client: 401 INVALID_CREDENTIALS (or 423 ACCOUNT_LOCKED when this attempt locks it)
+    end
+    Identity->>DB: Record success, INSERT auth_sessions (new family, refresh hash)
+    Identity-->>Client: 200 {access_token, refresh_token, expires_in, user, permissions, limits}
+
+    Client->>API: POST /api/v1/auth/refresh {refresh_token}
+    API->>Identity: RefreshCommand
+    Identity->>DB: SELECT auth_sessions by refresh hash
+    alt Unknown, expired or revoked token
+        Identity-->>Client: 401 UNAUTHENTICATED
+    else Token already used (replay)
+        Identity->>DB: Revoke the whole family, audit auth.token.reuse_detected, outbox event
+        Identity-->>Client: 401 REFRESH_REUSED
+    end
+    Identity->>DB: User disabled or terminal revoked?
+    alt Yes
+        Identity->>DB: Revoke the family
+        Identity-->>Client: 401 UNAUTHENTICATED
+    end
+    Identity->>DB: Mark the token used (only if still unused)
+    alt Another request used it first
+        Identity->>DB: Revoke the whole family
+        Identity-->>Client: 401 REFRESH_REUSED
+    end
+    Identity->>DB: INSERT the next auth_sessions row (same family, new refresh hash)
+    Identity-->>Client: 200 {new access_token, new refresh_token}
+```
+
+### Terminal pairing and PIN login
+
+`POST /api/v1/registers/{id}/pairing-codes`, `POST /api/v1/terminals/pair` and `POST /api/v1/auth/pin-login`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Admin as Administrator
+    participant Terminal as POS terminal
+    participant API
+    participant Organization
+    participant Identity
+    participant DB as PostgreSQL
+
+    Admin->>API: POST /api/v1/registers/{id}/pairing-codes (settings.branches.manage)
+    API->>Organization: CreatePairingCodeCommand
+    Organization->>DB: SELECT register
+    alt Register not found
+        Organization-->>Admin: 404 NOT_FOUND
+    end
+    Organization->>DB: INSERT terminal_pairing_codes (hash of the 8-character code, expires in 10 minutes)
+    Organization-->>Admin: 200 {code, expires_at}
+    Admin-->>Terminal: Types the code on the device
+
+    Terminal->>API: POST /api/v1/terminals/pair {code, name, platform}
+    API->>Organization: PairTerminalCommand
+    Organization->>DB: Consume the code (unused and not expired, single use)
+    alt Invalid, expired or already used code
+        Organization-->>Terminal: 400 PAIRING_CODE_INVALID
+    end
+    Organization->>DB: INSERT terminal (SHA-256 of the device token), audit, outbox terminal.paired
+    Organization-->>Terminal: 200 {terminal_id, device_token (shown once), register_id, branch_id}
+
+    Terminal->>API: GET /api/v1/terminals/current/cashiers (X-Device-Token)
+    API-->>Terminal: 200 {data: cashiers of the branch}
+
+    Terminal->>API: POST /api/v1/auth/pin-login {username or user_id, pin} + X-Device-Token
+    API->>Identity: PinLoginCommand
+    Identity->>DB: Resolve the terminal by device token hash
+    alt Missing, unknown or revoked device token
+        Identity-->>Terminal: 401 PIN_NOT_ALLOWED_ON_DEVICE
+    end
+    Identity->>DB: PIN failures of this terminal in the last 5 minutes
+    alt 5 failures or more
+        Identity-->>Terminal: 429 PIN_LOCKED_ON_TERMINAL (Retry-After, locked_until)
+    end
+    Identity->>DB: SELECT user
+    alt User locked
+        Identity-->>Terminal: 423 ACCOUNT_LOCKED
+    end
+    Identity->>Identity: Verify PIN (needs a PIN, an enabled non-service user and a role in the terminal's branch)
+    alt Wrong PIN or not eligible
+        Identity->>DB: INSERT pin_attempts (failed)
+        Identity-->>Terminal: 401 INVALID_CREDENTIALS (429 PIN_LOCKED_ON_TERMINAL on the fifth failure)
+    end
+    Identity->>DB: INSERT auth_sessions bound to terminal, branch and register (12 hours)
+    Identity-->>Terminal: 200 {access_token, refresh_token, permissions, branch_id, terminal_id, register_id}
+```
+
+### Supervisor override
+
+`POST /api/v1/auth/override`, then the protected call with `X-Override-Token`. The example consumes the token in the handler of
+`POST /api/v1/sales/{id}/void`; endpoints whose required permission is the sensitive one consume it in the authorization middleware with the same atomic `UPDATE`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant POS as Cashier POS
+    participant API
+    participant Identity
+    participant Sales
+    participant DB as PostgreSQL
+
+    POS->>API: POST /api/v1/auth/override {supervisor_username, pin, permission, context}
+    API->>Identity: OverrideCommand (caller must be signed in)
+    alt Permission is not a sensitive one
+        Identity-->>POS: 400 VALIDATION_FAILED
+    end
+    Identity->>DB: PIN failures of the terminal (or user) in the last 5 minutes
+    alt 5 failures or more
+        Identity-->>POS: 429 PIN_LOCKED_ON_TERMINAL
+    end
+    Identity->>DB: SELECT supervisor, resolve their permissions in the branch of the caller
+    alt Wrong PIN, supervisor without PIN or without the permission
+        Identity->>DB: INSERT pin_attempts (failed), audit security.override.rejected
+        Identity-->>POS: 401 OVERRIDE_INVALID (429 PIN_LOCKED_ON_TERMINAL on the fifth failure)
+    end
+    Identity->>DB: INSERT override_tokens (SHA-256 of the token, expires in 60 seconds), audit security.override.granted
+    Identity-->>POS: 200 {override_token, expires_at, authorized_by, permission}
+
+    POS->>API: POST /api/v1/sales/{id}/void (X-Override-Token)
+    API->>Sales: VoidSaleCommand
+    Sales->>Sales: Does the cashier hold sales.void?
+    alt The role holds it
+        Sales->>Sales: Authorized by the cashier (no token consumed)
+    else Role lacks it and a token was sent
+        Sales->>DB: UPDATE override_tokens SET used_at = now WHERE hash, permission, granted_to = caller, unused, not expired
+        alt No row updated (expired, used, other permission or other user)
+            Sales-->>POS: 401 OVERRIDE_INVALID
+        end
+        Sales->>Sales: Authorized by the supervisor (limits of the supervisor's role apply)
+    else Role lacks it and no token
+        Sales-->>POS: 403 FORBIDDEN (denial audited)
+    end
+    Sales->>DB: Void continues, audit with authorized_by = supervisor
+    Sales-->>POS: 200 sale VOIDED
+```
+
+### Open a cash session
+
+`POST /api/v1/cash-sessions`
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant POS as Cashier POS
+    participant API
+    participant Dispatcher
+    participant Cash
+    participant Org as Organization
+    participant DB as PostgreSQL
+
+    POS->>API: POST /api/v1/cash-sessions {register_id, opening_float or opening_breakdown, note} + Idempotency-Key
+    alt Missing cash.session.open
+        API-->>POS: 403 FORBIDDEN
+    end
+    API->>Dispatcher: OpenCashSessionCommand
+    Dispatcher->>DB: BEGIN and check the Idempotency-Key
+    alt Same key, same body
+        Dispatcher-->>POS: Stored response of the first call
+    else Same key, other body
+        Dispatcher-->>POS: 409 IDEMPOTENCY_CONFLICT
+    end
+    Dispatcher->>Cash: Handle
+    Cash->>Org: Directory lookup of the register
+    alt Register not found
+        Cash-->>POS: 404 NOT_FOUND
+    else Register inactive or no float sent
+        Cash-->>POS: 400 VALIDATION_FAILED
+    else Terminal belongs to another register
+        Cash-->>POS: 403 FORBIDDEN
+    else Breakdown does not add up to the float
+        Cash-->>POS: 422 BREAKDOWN_MISMATCH
+    end
+    Cash->>DB: Advisory lock per register (concurrent openings queue up)
+    Cash->>DB: Current OPEN or CLOSING session of the register
+    alt A session exists
+        Cash-->>POS: 409 SESSION_ALREADY_OPEN (existing session id)
+    end
+    Cash->>DB: Suggested float (previous float left), next number (cash_session_counters)
+    alt Float differs from the suggestion by more than the register threshold and no note
+        Cash-->>POS: 422 OPENING_NOTE_REQUIRED
+    end
+    Cash->>DB: INSERT cash_sessions (OPEN), audit, outbox cash_session.opened
+    Dispatcher->>DB: Save idempotency record and COMMIT
+    API-->>POS: 201 Created {session} + ETag
+```
+
+### Add a line to the cart
+
+`POST /api/v1/sales/{id}/lines` (the DRAFT sale was created before with `POST /api/v1/sales`). The pricing engine is a pure function of the
+lines, discounts, tax snapshots and business rounding settings; the diagram only shows where it runs.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant POS as Cashier POS
+    participant API
+    participant Sales
+    participant Catalog
+    participant DB as PostgreSQL
+
+    POS->>API: POST /api/v1/sales/{id}/lines {variant_id or code, quantity, unit_price?} + If-Match "n"
+    alt Missing sales.create
+        API-->>POS: 403 FORBIDDEN
+    else No If-Match header
+        API-->>POS: 428 PRECONDITION_REQUIRED
+    else If-Match is not an integer, or both or neither of variant_id and code
+        API-->>POS: 400 VALIDATION_FAILED
+    end
+    API->>Sales: AddSaleLineCommand (inside a transaction)
+    Sales->>DB: SELECT sales WHERE id FOR UPDATE, then load sale and lines
+    alt Sale not found
+        Sales-->>POS: 404 NOT_FOUND
+    else version is not n
+        Sales-->>POS: 412 VERSION_MISMATCH
+    else Sale is not a DRAFT
+        Sales-->>POS: 409 SALE_NOT_EDITABLE
+    end
+    Sales->>Catalog: GetVariant (variant_id) or FindByCode (barcode, then SKU, then scale barcode)
+    alt Variant unknown
+        Catalog-->>POS: 404 NOT_FOUND
+    else Code unknown
+        Catalog-->>POS: 404 CODE_NOT_FOUND
+    else Code matches several variants
+        Catalog-->>POS: 409 CODE_AMBIGUOUS
+    else Variant archived
+        Catalog-->>POS: 422 VARIANT_INACTIVE
+    end
+    opt unit_price differs from the catalog price
+        Sales->>Sales: RequireOrOverride sales.price.override
+        alt Not held and no valid X-Override-Token
+            Sales-->>POS: 403 FORBIDDEN (or 401 OVERRIDE_INVALID with a bad token)
+        end
+    end
+    alt Price is zero and the product does not allow it
+        Sales-->>POS: 422 ZERO_PRICE_NOT_ALLOWED
+    else Quantity invalid for the product (integer for units, 3 decimals for weight)
+        Sales-->>POS: 422 INVALID_QUANTITY
+    end
+    Sales->>Catalog: Resolve tax profile at now (product, then category, then parent categories, then default profile)
+    Catalog->>DB: Active rates of the profile valid on the business-local date
+    Catalog-->>Sales: Profile snapshot (stored in the line)
+    Sales->>Sales: AddLine (merges with a line of the same variant and price, at most 500 lines) then PricingEngine recalculates totals
+    alt Line limit reached
+        Sales-->>POS: 422 LINE_LIMIT_EXCEEDED
+    end
+    Sales->>DB: UPDATE with the expected version, INSERT line and taxes (audit when the price was overridden)
+    alt Concurrent writer got there first
+        Sales-->>POS: 412 VERSION_MISMATCH
+    end
+    Sales-->>POS: 200 {sale with lines, taxes and totals} + ETag "n+1"
+```
+
+### Complete a sale
+
+`POST /api/v1/sales/{id}/complete`. This is the central flow: it runs in one transaction, so a failure at any step leaves no stock movement, ticket number, cash entry or event behind.
+The diagram folds the payment checks into one block and leaves out the audit rows.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant POS as Cashier POS
+    participant API
+    participant Dispatcher
+    participant Sales
+    participant Catalog
+    participant Cash
+    participant Inventory
+    participant Org as Organization
+    participant DB as PostgreSQL
+
+    POS->>API: POST /api/v1/sales/{id}/complete {payments[], note} + If-Match "n" + Idempotency-Key
+    alt Missing sales.create
+        API-->>POS: 403 FORBIDDEN
+    else No If-Match header
+        API-->>POS: 428 PRECONDITION_REQUIRED
+    end
+    API->>Dispatcher: CompleteSaleCommand
+    Dispatcher->>Dispatcher: Logging, denial audit, validation, card-number scan
+    alt Invalid body
+        Dispatcher-->>POS: 400 VALIDATION_FAILED
+    else A free-text field holds a card number
+        Dispatcher-->>POS: 422 SENSITIVE_DATA_REJECTED
+    end
+    Dispatcher->>DB: BEGIN and advisory lock on the Idempotency-Key
+    Dispatcher->>DB: SELECT platform.idempotency_keys
+    alt Same key and same body (retry)
+        DB-->>Dispatcher: Stored response
+        Dispatcher-->>POS: 200 same sale (no second stock movement, ticket or payment)
+    else Same key, other body
+        Dispatcher-->>POS: 409 IDEMPOTENCY_CONFLICT
+    end
+    Dispatcher->>Sales: CompleteSaleHandler
+    Sales->>DB: SELECT sales WHERE id FOR UPDATE, load sale with lines
+    alt Sale not found
+        Sales-->>POS: 404 NOT_FOUND
+    else Stale If-Match
+        Sales-->>POS: 412 VERSION_MISMATCH
+    else Not a DRAFT
+        Sales-->>POS: 409 SALE_NOT_EDITABLE
+    else No lines
+        Sales-->>POS: 422 EMPTY_SALE
+    end
+    Sales->>Cash: ICashSessionGateway.EnsureCanSell(session, cashier)
+    Cash->>DB: SELECT cash_sessions WHERE id FOR SHARE
+    alt Session missing
+        Cash-->>POS: 409 NO_OPEN_CASH_SESSION
+    else Session CLOSING or CLOSED
+        Cash-->>POS: 409 CASH_SESSION_CLOSED
+    else Another cashier's session without cash.session.use_shared
+        Cash-->>POS: 403 FORBIDDEN
+    end
+    Sales->>Cash: IPaymentMethodCatalog (methods of the request)
+    alt Method unknown, inactive, not offered in the branch, plugin-only or duplicated payment id
+        Sales-->>POS: 400 VALIDATION_FAILED
+    end
+    Sales->>Catalog: Re-resolve tax profiles of every variant (now)
+    Sales->>Sales: Reprice the sale (PricingEngine) with current taxes
+    Sales->>Sales: PaymentPlanner: change, cash rounding, reference rules
+    alt Payments do not cover the total
+        Sales-->>POS: 422 PAYMENT_INSUFFICIENT
+    else Non-cash payments exceed what is pending
+        Sales-->>POS: 422 NON_CASH_OVERPAYMENT
+    else More than 5 payments, missing reference, or tendered below the amount
+        Sales-->>POS: 422 TOO_MANY_PAYMENTS or REFERENCE_REQUIRED or TENDERED_LESS_THAN_AMOUNT
+    end
+    Sales->>Inventory: IInventoryLedger.RecordSale(branch, sale, lines)
+    Inventory->>DB: Replay check: SALE movements of this sale already exist?
+    Inventory->>DB: INSERT missing stock_levels, then SELECT ... WHERE variant_id = ANY ORDER BY variant_id FOR UPDATE
+    Note over Inventory,DB: Rows are locked in ascending variant id order, so concurrent sales cannot deadlock
+    alt Not enough stock and variant does not allow negative stock
+        Inventory-->>POS: 409 INSUFFICIENT_STOCK (per variant: requested and available)
+    end
+    Inventory->>DB: INSERT stock_movements (type SALE, unit cost), alerts, outbox stock.movement_recorded
+    Inventory-->>Sales: Unit cost per line (stored as cost snapshot)
+    Sales->>Org: ITicketNumberAllocator.Allocate(register)
+    Org->>DB: SELECT registers FOR UPDATE then UPDATE next_ticket_number + 1
+    Org-->>Sales: Ticket number, for example A-00000001
+    Sales->>Cash: ICashLedger.RecordSalePayments(session, sale, payments)
+    Cash->>DB: SELECT status FOR SHARE, INSERT cash_session_entries (one per payment, change included)
+    Sales->>Org: ICurrencyLock.LockOnFirstSale
+    Org->>DB: UPDATE business_settings SET currency_locked_at WHERE it is null
+    Sales->>DB: UPDATE sale (COMPLETED, ticket, totals) with the expected version, INSERT payments
+    alt Concurrent writer changed the sale
+        Sales-->>POS: 412 VERSION_MISMATCH
+    end
+    Sales->>DB: INSERT outbox sale.completed and one payment.captured per payment
+    Dispatcher->>DB: Save idempotency record (key, body hash, response)
+    Dispatcher->>DB: COMMIT
+    API-->>POS: 200 {sale COMPLETED with ticket_number, payments, change} + ETag
+    Note over DB: The Worker later delivers the events to the consumers (see the dispatch diagram)
+```
+
+### Void a sale
+
+`POST /api/v1/sales/{id}/void`
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant POS as Cashier POS
+    participant API
+    participant Sales
+    participant Identity
+    participant Inventory
+    participant Cash
+    participant DB as PostgreSQL
+
+    POS->>API: POST /api/v1/sales/{id}/void {reason_code, note} + Idempotency-Key (+ X-Override-Token)
+    alt Missing sales.create
+        API-->>POS: 403 FORBIDDEN
+    end
+    API->>Sales: VoidSaleCommand (idempotent, transactional)
+    alt reason_code empty
+        Sales-->>POS: 422 VOID_REASON_REQUIRED
+    end
+    Sales->>DB: Void reason exists and is active?
+    alt Unknown or inactive reason
+        Sales-->>POS: 400 VALIDATION_FAILED
+    end
+    Sales->>DB: SELECT sales WHERE id FOR UPDATE
+    alt Sale not found
+        Sales-->>POS: 404 NOT_FOUND
+    else Status is not COMPLETED
+        Sales-->>POS: 409 SALE_NOT_VOIDABLE
+    end
+    Sales->>Identity: RequireOrOverride sales.void (role, else X-Override-Token)
+    alt Neither the role nor a valid token authorizes it
+        Sales-->>POS: 403 FORBIDDEN or 401 OVERRIDE_INVALID
+    end
+    alt Sale total is above max_void_amount of whoever authorizes
+        Sales-->>POS: 403 VOID_AMOUNT_ABOVE_LIMIT
+    end
+    Sales->>Cash: Session of the sale
+    alt Session is not OPEN and the caller lacks sales.void.closed_session
+        Sales-->>POS: 403 SESSION_CLOSED
+    end
+    Sales->>Sales: Fiscal hook BeforeVoid (no-op by default)
+    Sales->>Inventory: IInventoryLedger.ReverseSale(sale)
+    Inventory->>DB: Lock stock_levels in ascending variant order
+    Inventory->>DB: INSERT SALE_VOID movements with the original unit cost (idempotent), resolve open discrepancies
+    alt Cash payments were captured
+        Sales->>Cash: ICashLedger.RecordSaleRefund(current open session, refunds)
+        Note over Sales,Cash: The refund goes to the sale's own session when it is still OPEN, otherwise to the open session of the terminal's register
+        alt No open session to take the refund
+            Cash-->>POS: 409 NO_OPEN_CASH_SESSION
+        end
+        Cash->>DB: INSERT cash_session_entries (SALE_REFUND)
+    end
+    Sales->>DB: UPDATE sale VOIDED, captured payments REFUNDED, audit sale.voided (authorized_by)
+    Sales->>DB: INSERT outbox sale.voided and payment.refunded per payment (non-cash flagged for refund outside the till)
+    Sales-->>POS: 200 {sale VOIDED}
+```
+
+### Close a cash session
+
+`POST /api/v1/cash-sessions/{id}/start-closing`, `/declare`, `/close` and `GET /api/v1/cash-sessions/{id}/z-report`.
+`POST .../cancel-closing` returns a CLOSING session to OPEN. The difference rules read the tolerance snapshotted in the session.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant POS as Cashier POS
+    participant API
+    participant Cash
+    participant Sales
+    participant Identity
+    participant DB as PostgreSQL
+
+    POS->>API: POST /api/v1/cash-sessions/{id}/start-closing (cash.session.close)
+    API->>Cash: StartClosingCommand
+    Cash->>DB: SELECT cash_sessions FOR UPDATE (waits for sales in flight, which hold FOR SHARE)
+    alt Session not found
+        Cash-->>POS: 404 NOT_FOUND
+    else Not the session's cashier nor a supervisor
+        Cash-->>POS: 403 FORBIDDEN
+    else Session is not OPEN
+        Cash-->>POS: 409 SESSION_NOT_OPEN
+    end
+    Cash->>DB: UPDATE status CLOSING, audit
+    Cash-->>POS: 200 {session CLOSING}
+    Note over Sales,DB: From now on a checkout on this session answers 409 CASH_SESSION_CLOSED
+
+    POS->>API: POST /api/v1/cash-sessions/{id}/declare {counted_cash or breakdown, method_counts, float_left}
+    API->>Cash: DeclareCashCommand
+    Cash->>DB: Lock the session
+    alt Session is not CLOSING
+        Cash-->>POS: 409 SESSION_NOT_CLOSING
+    else Breakdown does not add up to counted_cash
+        Cash-->>POS: 422 BREAKDOWN_MISMATCH
+    else Unknown payment method or a cash method in method_counts, or counted_cash missing
+        Cash-->>POS: 400 VALIDATION_FAILED
+    end
+    Cash->>DB: Expected cash from cash_session_entries and cash_movements
+    Cash->>Cash: Difference = counted cash minus expected cash, compared with the tolerance
+    Cash->>DB: UPDATE counted_cash, float_left, declared counts
+    Cash-->>POS: 200 {expected_cash, counted_cash, difference, tolerance, out_of_tolerance}
+
+    POS->>API: POST /api/v1/cash-sessions/{id}/close {note}
+    API->>Cash: CloseCashSessionCommand
+    Cash->>DB: Lock the session
+    alt Session is not CLOSING
+        Cash-->>POS: 409 SESSION_NOT_CLOSING
+    end
+    Cash->>Sales: ISalesSessionProbe.GetBlockingSales(session)
+    alt DRAFT or PARKED sales remain
+        Cash-->>POS: 409 OPEN_SALES_PENDING
+    else PENDING payments remain
+        Cash-->>POS: 409 PENDING_PAYMENTS
+    end
+    alt Nothing was declared
+        Cash-->>POS: 409 NOT_DECLARED
+    end
+    opt Difference beyond the tolerance
+        Cash->>Identity: RequireOrOverride cash.difference.approve
+        alt No approval and no valid X-Override-Token
+            Cash-->>POS: 403 DIFFERENCE_APPROVAL_REQUIRED
+        end
+        alt No explanation in the note
+            Cash-->>POS: 422 REASON_REQUIRED
+        end
+    end
+    Cash->>DB: UPDATE status CLOSED (expected, counted, difference, approved_by)
+    Cash->>DB: INSERT cash_session_method_totals and an automatic vault-drop movement (counted cash minus float left)
+    Cash->>DB: Audit cash.session.closed, outbox cash_session.closed (and cash_session.difference_detected when the difference is not zero)
+    Cash-->>POS: 200 {session CLOSED}
+
+    POS->>API: GET /api/v1/cash-sessions/{id}/z-report (Accept: application/pdf for the PDF)
+    API->>Cash: GetZReportQuery
+    alt Session is not CLOSED
+        Cash-->>POS: 409 INVALID_STATE
+    end
+    Cash-->>POS: 200 Z report (JSON or PDF)
+```
+
+### Integration event dispatch
+
+Outbox to inbox. The producer is any command (for example the checkout above); delivery is asynchronous and runs in the Worker.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Handler as Command handler (API)
+    participant DB as PostgreSQL
+    participant Worker as Worker (OutboxProcessor)
+    participant Customers as Customers consumer
+    participant Reporting as Reporting consumer
+    participant Catalog as Catalog consumer
+
+    Handler->>DB: INSERT platform.outbox (type sale.completed, payload, schema_version) inside the business transaction
+    Handler->>DB: COMMIT (the event exists only if the change committed)
+    loop Every PollInterval (1 s) when idle
+        Worker->>DB: BEGIN, SELECT next undispatched event FOR UPDATE SKIP LOCKED
+        Note over Worker,DB: Pending, attempts below the maximum, next_attempt_at reached, ordered by occurred_at
+        alt No event
+            DB-->>Worker: Nothing to do
+        else Event found
+            loop Every handler registered for the event type
+                Worker->>DB: INSERT platform.inbox (event_id, handler) ON CONFLICT DO NOTHING
+                alt Already processed by this handler
+                    DB-->>Worker: 0 rows, skip it
+                else First time
+                    Worker->>Customers: SaleCompleted (customer statistics, skips Consumidor final)
+                    Customers->>DB: UPSERT customer_stats and customer_product_stats
+                    Worker->>Reporting: SaleCompleted (facts)
+                    Reporting->>DB: UPSERT sales_daily_facts and payments_daily_facts by business day
+                    Worker->>Catalog: SaleCompleted (units sold)
+                    Catalog->>DB: UPSERT variant_daily_sales
+                end
+            end
+            alt A handler threw
+                Worker->>DB: ROLLBACK (handler effects and inbox rows disappear)
+                Worker->>DB: UPDATE outbox attempts + 1, last_error, next_attempt_at = now + backoff (5 s doubling, up to 5 min)
+            else All handlers succeeded
+                Worker->>DB: UPDATE outbox SET dispatched_at = now, COMMIT
+            end
+        end
+    end
+```
+
+### Product CSV import
+
+`POST /api/v1/imports/products`, `GET /api/v1/imports/{id}` and `POST /api/v1/imports/{id}/apply`. Validation and application run in the Worker
+(`catalog.import-jobs`, every 2 seconds); a job is claimed with `FOR UPDATE SKIP LOCKED` and claims older than 30 minutes are released.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client
+    participant API
+    participant Catalog
+    participant Assets as Asset store
+    participant DB as PostgreSQL
+    participant Worker
+
+    Client->>API: POST /api/v1/imports/products (multipart: file, mode, delimiter, skip_invalid, create_missing_categories)
+    alt Missing catalog.import
+        API-->>Client: 403 FORBIDDEN
+    else Larger than 20 MB
+        API-->>Client: 413 FILE_TOO_LARGE
+    else Not multipart, no file field, bad mode or delimiter
+        API-->>Client: 400 VALIDATION_FAILED
+    end
+    API->>Catalog: UploadProductImportCommand
+    Catalog->>Catalog: Parse the CSV
+    alt Not UTF-8
+        Catalog-->>Client: 422 INVALID_ENCODING
+    else Empty file or no sku header
+        Catalog-->>Client: 422 MISSING_HEADER
+    else More than 50,000 rows
+        Catalog-->>Client: 413 FILE_TOO_LARGE
+    end
+    Catalog->>Assets: Save the file (platform.assets and the asset folder)
+    Catalog->>DB: INSERT catalog.import_jobs (UPLOADED), audit
+    Catalog-->>Client: 202 Accepted {job id, status UPLOADED} + Location
+
+    loop Every 2 seconds
+        Worker->>DB: Claim the oldest UPLOADED or APPLYING job (FOR UPDATE SKIP LOCKED)
+    end
+    Worker->>Catalog: ValidateImportJobCommand (acting as the uploader)
+    Catalog->>Assets: Open the CSV
+    Catalog->>Catalog: Plan every row without writing (create, update, unchanged, error)
+    Catalog->>Assets: Save errors.csv when there are issues
+    Catalog->>DB: UPDATE job VALIDATED with the counters (FAILED when the file cannot be read)
+
+    Client->>API: GET /api/v1/imports/{id}
+    API-->>Client: 200 {status VALIDATED, counters, error_report_asset_id}
+    Client->>API: POST /api/v1/imports/{id}/apply
+    API->>Catalog: ApplyImportJobCommand
+    alt Job is not VALIDATED
+        Catalog-->>Client: 409 JOB_NOT_VALIDATED
+    else Already applying or completed
+        Catalog-->>Client: 409 JOB_ALREADY_APPLIED
+    end
+    Catalog->>DB: UPDATE job APPLYING
+    Catalog-->>Client: 202 Accepted
+
+    Worker->>DB: Claim the APPLYING job
+    Worker->>Catalog: ApplyImportJobWorkCommand
+    Catalog->>Catalog: Plan again against the current catalog
+    alt Invalid rows and skip_invalid is false
+        Catalog->>DB: UPDATE job FAILED (nothing applied)
+    else
+        Catalog->>DB: Create and update products and variants in batches of 1,000, outbox product.created, product.updated, price.changed
+        Catalog->>DB: UPDATE job COMPLETED, audit, outbox import.completed
+    end
+    Client->>API: GET /api/v1/imports/{id}
+    API-->>Client: 200 {status COMPLETED or FAILED, created, updated, unchanged, errors}
+```
+
+### Backup and restore
+
+`POST /api/v1/backups` and `POST /api/v1/backups/{id}/restore` (the same logic backs `pos backup` and `pos restore`). A backup is also taken daily by the
+worker (`platform.scheduled-backup`).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Admin as Administrator
+    participant API
+    participant Platform
+    participant DB as PostgreSQL
+    participant Files as Backup folder and asset store
+
+    Admin->>API: POST /api/v1/backups (system.backups.manage)
+    API->>Platform: CreateBackupCommand
+    alt Backups:EncryptionKey missing or not 32 bytes
+        Platform-->>Admin: 409 BACKUP_NOT_CONFIGURED
+    end
+    Platform->>DB: Try the backup advisory lock
+    alt Another backup or restore is running
+        Platform-->>Admin: 409 BACKUP_IN_PROGRESS
+    end
+    Platform->>DB: INSERT backups (RUNNING), dump every table consistently
+    Platform->>Files: ZIP of the tables, the asset files and manifest.json, encrypted with AES-256-GCM into .opbak
+    Platform->>Files: Decrypt again and compare the manifest (verification)
+    Platform->>DB: UPDATE backups COMPLETED (size, SHA-256), audit, prune by retention (7 daily, 4 weekly, 12 monthly)
+    Platform-->>Admin: 200 {backup}
+
+    Admin->>API: POST /api/v1/backups/{id}/restore {password, confirmation: RESTAURAR}
+    API->>Platform: RestoreBackupCommand
+    alt Confirmation phrase is not RESTAURAR
+        Platform-->>Admin: 400 VALIDATION_FAILED
+    end
+    Platform->>DB: Verify the administrator's password
+    alt Wrong password
+        Platform->>DB: Audit system.backup.restore_denied
+        Platform-->>Admin: 401 INVALID_CREDENTIALS
+    end
+    alt Key not configured
+        Platform-->>Admin: 409 BACKUP_NOT_CONFIGURED
+    else Backup unknown, not completed or its file is gone
+        Platform-->>Admin: 404 NOT_FOUND
+    else Another backup or restore running
+        Platform-->>Admin: 409 BACKUP_IN_PROGRESS
+    end
+    Platform->>Files: SHA-256 of the file
+    alt Differs from the stored checksum
+        Platform-->>Admin: 422 BACKUP_CHECKSUM_MISMATCH
+    end
+    Platform->>Files: Open, decrypt and read the manifest
+    alt Wrong key or tampered file
+        Platform-->>Admin: 422 DECRYPTION_FAILED
+    else Unreadable manifest or tables that do not match this version
+        Platform-->>Admin: 422 BACKUP_INCOMPATIBLE
+    else Backup has migrations this code does not know
+        Platform-->>Admin: 409 BACKUP_NEWER_THAN_CORE
+    end
+    Platform->>Files: Take a PRE_RESTORE backup of the current state
+    Platform->>DB: platform.system_state maintenance mode = true
+    Note over API,DB: Every other request now answers 503 MAINTENANCE_MODE (Retry-After 30), except /health
+    Platform->>Files: Restore the asset files (SHA-256 checked)
+    Platform->>DB: Truncate and reload every table (owner connection, ConnectionStrings:Migrations)
+    Platform->>DB: Apply migrations (backups from older versions migrate forward)
+    alt Anything fails
+        Platform->>DB: Maintenance mode = false
+        Platform-->>Admin: 500 INTERNAL_ERROR (database not changed)
+    end
+    Platform->>DB: Maintenance mode = false, audit system.restore.completed, outbox system.restored
+    Platform-->>Admin: 200 {tables, rows, asset_files, pre_restore_backup_id}
+    Note over Admin,API: With Backups:RestartAfterRestore the API stops itself 2 seconds later so the orchestrator restarts it
+```
+
+## Health checks
+
+| Endpoint | Checks | Used by |
+| --- | --- | --- |
+| `GET /health/live` | The process answers (no dependencies) | Liveness probes |
+| `GET /health/ready` | PostgreSQL answers `SELECT 1` and no module has pending migrations | The `api` healthcheck of `docker-compose.yml` and monitoring |
+
+Both answer `{ "status": "Healthy", "checks": { ... } }`: `200` when healthy (or degraded) and `503` when unhealthy (`database unreachable`,
+`pending migrations`). They are public, are not rate limited, bypass the setup gate and stay reachable during a restore.
+The compose healthcheck of `api` requests `/health/ready` with a raw HTTP request over bash `/dev/tcp` (the aspnet image has no `curl`)
+every 10 seconds, so the `worker` only starts when the API is ready.
+
+## Configuration
+
+Everything is configured with `appsettings.json` and environment variables (double underscore for nesting, for example `Jwt__SigningKey`):
+
+| Variable | Purpose |
+| --- | --- |
+| `ConnectionStrings__Default` | PostgreSQL connection string used by the application (required) |
+| `ConnectionStrings__Migrations` | Optional connection string of the database owner (DDL rights): used by `pos migrate` and by the restore of a backup, never for normal requests |
+| `Database__AppRolePassword` | When set, the migrator gives the `openpos_app` role this password (it becomes a login role). The compose `migrate` job sets it from `OPENPOS_APP_PASSWORD` |
+| `Database__MigrateOnStartup` | `true` by default for the API and the worker; the compose file sets `false` for both because the `migrate` job does it |
+| `Jwt__SigningKey` | HS256 signing key, 32+ characters (required) |
+| `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenMinutes` | Token settings (defaults `openpos`, `openpos`, 15) |
+| `Assets__Path` | Folder of the asset store (logo, pictures, import files, exports); default `assets`, compose: the `assets` volume at `/data/assets` |
+| `Cors__AllowedOrigins__0` ... | Allowed browser origins (no origin is allowed when the list is empty) |
+| `RateLimiting__PublicPerMinute`, `RateLimiting__ApiKeyPerMinute` | Per-IP limit of public endpoints (120) and per-API-key limit (600) |
+| `Backups__EncryptionKey` | AES-256 key of the backups, base64 of 32 bytes (`openssl rand -base64 32`). Never stored in the database; without it backups refuse to run |
+| `Backups__Path` | Backup folder, default `backups` (compose: the `backups` volume at `/data/backups`) |
+| `Backups__RestartAfterRestore` | Stops the API 2 seconds after a restore through the API so the orchestrator restarts it (default `false`) |
+| `Audit__RetentionYears`, `Audit__ArchiveSigningKey` | Audit retention (5 years) and the HMAC-SHA256 key that signs archived months |
+| `Outbox__BatchSize`, `Outbox__MaxAttempts`, `Outbox__PollInterval`, `Outbox__BaseRetryDelay`, `Outbox__MaxRetryDelay` | Worker outbox dispatch: 50 events per pass, 10 attempts, 1 s poll, backoff from 5 s up to 5 min |
+| `Security__PasswordHashing__MemoryKiB`, `__Iterations`, `__Parallelism` | Argon2id cost (19456 KiB, 2, 1) |
+| `Reporting__SyncExportMaxRows`, `Reporting__VerificationDays` | Rows above which an export becomes an asynchronous job (10,000) and the days checked by the facts verification job (3) |
+| `Catalog__ScaleBarcodes__*` | Scale (weighted) barcode layout: `Enabled`, `ItemLength`, `ValueLength`, `ValidateCheckDigit` and the list of `Prefixes` |
+| `Serilog__MinimumLevel__Default` | Log level |
+
+`docker-compose.yml` reads these variables from `.env` (see `.env.example`, which documents each one):
+
+| Variable | Used for |
+| --- | --- |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database name, owner role and its password (required); used by `db`, `migrate` and the restore |
+| `OPENPOS_APP_PASSWORD` | Password of the restricted `openpos_app` login role the `api` and `worker` run as (required, different from the owner's) |
+| `JWT_SIGNING_KEY` | `Jwt__SigningKey` (required; rotating it invalidates every access token) |
+| `BACKUPS__ENCRYPTIONKEY`, `AUDIT__ARCHIVESIGNINGKEY` | `Backups__EncryptionKey` and `Audit__ArchiveSigningKey` |
+| `API_PORT`, `CORS_ORIGIN_0`, `LOG_LEVEL` | Published port (8080), allowed origin, log level |
+| `OPENPOS_VERSION`, `OPENPOS_API_IMAGE`, `OPENPOS_WORKER_IMAGE` | Image tag and names |
+
+## Running with Docker
+
+```bash
+cp .env.example .env     # set POSTGRES_PASSWORD, OPENPOS_APP_PASSWORD and JWT_SIGNING_KEY at least
+docker compose up -d --build
+```
+
+| Service | What it does |
+| --- | --- |
+| `db` | PostgreSQL 17 (`postgres:17-alpine`) with a `pg_isready` healthcheck |
+| `migrate` | One-shot job (`pos migrate`): connects as the database owner under a PostgreSQL advisory lock, applies the migrations of every module and gives the restricted `openpos_app` role its password |
+| `api` | ASP.NET Core API on port 8080 as `openpos_app`; starts after `migrate` completed; healthcheck on `/health/ready`. Also ships the `pos` CLI under `/app/cli` |
+| `worker` | Outbox dispatcher and scheduled jobs (backups, audit chain verification, audit archive and partitions, CSV imports, export jobs, draft purge, statistics verification); starts when `api` is healthy |
 
 | What | Where |
 | --- | --- |
 | API | `http://localhost:8080/api/v1` |
 | Interactive docs (Scalar) | `http://localhost:8080/docs` |
 | OpenAPI 3.1 document | `http://localhost:8080/api/v1/openapi.json` |
-| Liveness / readiness | `/health/live`, `/health/ready` (database reachable and migrations applied) |
+| Liveness / readiness | `/health/live`, `/health/ready` |
 
-Until the first-run wizard completes, every endpoint except `/api/v1/setup*`, `/api/v1/auth*`, `/health*`, `/docs*` and the
-OpenAPI document answers `423 SETUP_REQUIRED`.
+Data lives in the named volumes `db-data` (PostgreSQL), `assets` (logos, uploads, exports) and `backups`, the last two shared by `api` and `worker`.
 
 ### First run
 
-`POST /api/v1/setup` (public, only while the installation is not configured) creates the business settings, the administrator,
-the main branch, the register "Caja 1" and a default terminal in one transaction, and returns the device token of that terminal
-once. `GET /api/v1/setup/status` tells whether it was done; `GET /api/v1/setup/currencies` lists the ISO 4217 currencies.
+Until the first-run wizard completes, every endpoint except `/api/v1/setup*`, `/api/v1/auth*`, `/health*`, `/docs*` and the OpenAPI
+document answers `423 SETUP_REQUIRED`. `POST /api/v1/setup` (public, only while the installation is not configured) creates the business settings,
+the administrator, the main branch, the register "Caja 1" and a default terminal in one transaction, and returns the device token of that terminal once.
+`GET /api/v1/setup/status` tells whether it was done; `GET /api/v1/setup/currencies` lists the ISO 4217 currencies.
 
 ```bash
 curl -sX POST localhost:8080/api/v1/setup -H 'content-type: application/json' -d '{
@@ -53,33 +1358,28 @@ curl -sX POST localhost:8080/api/v1/auth/login -H 'content-type: application/jso
 Passwords need 10 to 128 characters, must not be in the embedded list of compromised passwords and must not contain the username or
 the business name. Terminals are paired with `POST /api/v1/registers/{id}/pairing-codes` followed by `POST /api/v1/terminals/pair`.
 
-Data lives in the named volumes `db-data` (PostgreSQL), `assets` (logos, uploads) and `backups`.
+## Running locally
 
-### Configuration
+Needs the .NET SDK pinned in `global.json` and a PostgreSQL 17 (`appsettings.Development.json` points to `localhost:5432`, database, user and password `openpos`
+/ `openpos-dev-only`):
 
-Everything is configured with `appsettings.json` and environment variables (double underscore for nesting):
+```bash
+docker run -d --name openpos-db -e POSTGRES_USER=openpos -e POSTGRES_PASSWORD=openpos-dev-only -e POSTGRES_DB=openpos \
+  -p 5432:5432 postgres:17-alpine
+dotnet tool restore
+dotnet build OpenPos.slnx -warnaserror
+dotnet run --project src/Hosts/OpenPos.Api         # migrates at startup; http://localhost:8080/docs
+dotnet run --project src/Hosts/OpenPos.Worker      # outbox dispatch and scheduled jobs (needed for imports, exports, statistics)
+dotnet run --project src/Hosts/OpenPos.Cli -- migrate     # CLI binary name: pos
+```
 
-| Variable | Purpose |
-| --- | --- |
-| `ConnectionStrings__Default` | PostgreSQL connection string used by the application |
-| `ConnectionStrings__Migrations` | Optional connection string of the database owner (DDL rights): used by `pos migrate` and by the restore of a backup, never for normal requests |
-| `Database__AppRolePassword` | When set, the migrator gives the `openpos_app` role this password (it becomes a login role). The compose `migrate` job sets it from `OPENPOS_APP_PASSWORD` |
-| `Jwt__SigningKey` | HS256 signing key, 32+ characters (required) |
-| `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenMinutes` | Token settings (defaults `openpos`, `openpos`, 15) |
-| `Assets__Path` | Folder of the asset store (business logo); the compose files mount the `assets` volume at `/data/assets` |
-| `Cors__AllowedOrigins__0` ... | Allowed browser origins |
-| `RateLimiting__PublicPerMinute`, `RateLimiting__ApiKeyPerMinute` | Per-IP limit of public endpoints (120) and per-API-key limit (600); responses carry `RateLimit-*` headers |
-| `Backups__EncryptionKey` | AES-256 key of the backups, base64 of 32 bytes (`openssl rand -base64 32`). Never stored in the database; without it backups refuse to run |
-| `Backups__Path` | Backup folder (compose: the `backups` volume at `/data/backups`) |
-| `Audit__RetentionYears`, `Audit__ArchiveSigningKey` | Audit retention (5 years) and the HMAC key that signs archived months |
-| `Database__MigrateOnStartup` | `true` by default; the compose file sets `false` for `api` and `worker` because the `migrate` job does it |
-| `Serilog__MinimumLevel__Default` | Log level |
+In the Development environment the API signs tokens with the development key of `appsettings.Development.json` and allows the origins `http://localhost:3000` and `http://localhost:5173`.
 
-### Backups, restore and full export
+## Backups, restore and full export
 
 Generate the key once and keep a copy outside the server: `openssl rand -base64 32` goes into `BACKUPS__ENCRYPTIONKEY` of `.env`.
 The worker takes a daily backup (03:00 business time by default; `PUT /api/v1/settings/backups`), keeps 7 daily / 4 weekly / 12 monthly
-and raises `backup_overdue` on the dashboard after 48 hours without one. Manual backups: `POST /api/v1/backups` or the CLI. The CLI
+and flags `backup_overdue` on the dashboard after 48 hours without a successful one. Manual backups: `POST /api/v1/backups` or the CLI. The CLI
 works without the API (it ships in the API image under `/app/cli`):
 
 ```bash
@@ -92,14 +1392,14 @@ dotnet run --project src/Hosts/OpenPos.Cli -- backup      # from a source checko
 `POST /api/v1/backups/{id}/restore` needs the administrator's password and the phrase `RESTAURAR`; during a restore the API answers
 503 `MAINTENANCE_MODE` (health checks excepted). Restore connects with `ConnectionStrings__Migrations` when set (the hardened role cannot
 truncate the audit log). `POST /api/v1/system/export-all` queues a ZIP of CSV files without secrets (optional AES-256-GCM password) that is
-downloaded from `GET /api/v1/exports/{job_id}/download`. Formats and decisions: `docs/adr/0009-f7-decisions.md`.
+downloaded from `GET /api/v1/exports/{job_id}/download`.
 
-### Least-privilege database role
+## Least-privilege database role
 
-The initial migration creates a restricted role, `openpos_app`. It can `INSERT` and `SELECT` on `platform.audit_log` (no `UPDATE`,
-`DELETE` or `TRUNCATE`, SEG-01 RN-3) and has no `UPDATE`/`DELETE` on the append-only ledgers (`stock_movements`, `cash_movements`,
-`cash_session_entries`, `payments`), so a compromised application cannot rewrite history. **The compose file runs the API and the
-worker as this role by default**:
+The initial migrations create a restricted role, `openpos_app`. It can `INSERT` and `SELECT` on `platform.audit_log` (no `UPDATE`,
+`DELETE` or `TRUNCATE`) and has no `UPDATE` or `DELETE` on the append-only ledgers (`inventory.stock_movements`, `cash.cash_movements`,
+`cash.cash_session_entries`); on `sales.payments` it can only update `status` and `updated_at`. A compromised application therefore cannot rewrite
+history. **The compose file runs the API and the worker as this role by default**:
 
 * `migrate` (one-shot, owner connection, `pos migrate`) applies the migrations and runs `ALTER ROLE openpos_app LOGIN PASSWORD ...`
   with `OPENPOS_APP_PASSWORD`, on every `docker compose up` (so rotating the password is editing `.env` and running `up -d` again).
@@ -110,39 +1410,72 @@ worker as this role by default**:
 Outside compose, create the login yourself: run `pos migrate` with `Database__AppRolePassword` set and the owner as
 `ConnectionStrings__Default`, then run the application with `Username=openpos_app` (and `ConnectionStrings__Migrations` pointing at the owner).
 
-## Development
+## Tests
+
+```bash
+dotnet test --solution OpenPos.slnx                      # everything (the runner is Microsoft Testing Platform, see global.json)
+dotnet test --project tests/OpenPos.SharedKernel.Tests   # one project
+```
+
+The integration tests start PostgreSQL 17 with Testcontainers, so they need Docker or podman. With **podman** (no Docker daemon),
+point Testcontainers at the user socket and disable Ryuk (the resource reaper):
+
+```bash
+systemctl --user enable --now podman.socket
+export DOCKER_HOST=unix:///run/user/$(id -u)/podman/podman.sock
+export TESTCONTAINERS_RYUK_DISABLED=true
+dotnet test --solution OpenPos.slnx
+```
+
+| Project | Container | Covers |
+| --- | --- | --- |
+| `OpenPos.SharedKernel.Tests` | no | Value objects, rounding, barcode check digits, Luhn and PAN redaction, phone normalization, error catalog |
+| `OpenPos.Modules.<Module>.Tests` (Identity, Organization, Catalog, Inventory, Cash, Customers, Sales, Reporting, Platform) | no | Domain and application rules of each module: policies, aggregates and state machines, the stock ledger, the expected-cash formula, the CSV import planner, backup retention and the encrypted file format, business-day cuts |
+| `OpenPos.ArchitectureTests` | no | The dependency rules above, endpoint access metadata, card-data names, sealed handlers, audited sensitive permissions, event payloads |
+| `OpenPos.IntegrationTests` | yes | The real API host over PostgreSQL: dispatcher pipeline, idempotency, outbox/inbox, audit chain, Problem Details, authorization, least-privilege role, setup, auth, catalog, inventory, cash, sales, reporting, backups and restore, OpenAPI coverage, rate limiting |
+
+**Pricing golden cases.** `tests/OpenPos.Modules.Sales.Tests/Pricing/pricing-cases.json` holds 295 cases of the totals engine (hand-written
+from the specification plus generated ones computed by an independent exact-fraction reference), run next to random property tests; the ESC/POS receipts have
+byte-exact snapshots. Regenerate them after changing the generator with `OPENPOS_REGENERATE_GOLDEN=1 dotnet test --project tests/OpenPos.Modules.Sales.Tests`.
+The integration host runs as the restricted `openpos_app` role, like the compose file. [tests/README.md](tests/README.md) documents the fixtures and helpers.
+
+## Migrations
+
+Every module has its own `DbContext` and migrations history in its schema. Migrations run at startup when `Database:MigrateOnStartup` is `true`
+(the default for a local run) or, in compose, in the one-shot `migrate` job (`pos migrate`). In both cases `MigrationRunner` takes a PostgreSQL
+advisory lock, so concurrent replicas never migrate at once, applies the modules in order (Platform, Organization, Identity, Catalog, Inventory, Cash,
+Customers, Sales, Reporting) and sets the `openpos_app` password when `Database:AppRolePassword` is given. `/health/ready` is unhealthy while a migration is pending.
+
+Create a migration from the repository root (needs `dotnet tool restore`, which installs the pinned `dotnet-ef`). The module's Infrastructure project is also the startup project, and each one has a design-time factory:
+
+```bash
+dotnet ef migrations add <Name> \
+  --project src/Modules/Sales/OpenPos.Modules.Sales.Infrastructure \
+  --startup-project src/Modules/Sales/OpenPos.Modules.Sales.Infrastructure \
+  --context SalesDbContext \
+  --output-dir Persistence/Migrations
+```
+
+Replace `Sales` with the module (`Platform`, `Organization`, `Identity`, `Catalog`, `Inventory`, `Cash`, `Customers`, `Sales` or `Reporting`) and `SalesDbContext` with its context.
+
+## Code style
+
+* **GlobalUsings**: every project has one `GlobalUsings.cs` with all its `global using` directives; no other `.cs` file contains a `using`
+  (EF-generated `Migrations/` excluded). `scripts/check-style.sh` and an architecture test enforce it.
+* **XML docs**: every project under `src/` generates its documentation file and warnings are errors (`dotnet build OpenPos.slnx -warnaserror`), so each public, protected or
+  internal type and member needs `<summary>` (plus `<param>`, `<returns>`, `<inheritdoc />` where they apply).
+* **Tests**: xUnit `Assert.*` (no assertion library), names like `Method_Condition_ExpectedResult`, `public sealed` classes.
+* **License header**: every `.cs` file starts with `// SPDX-License-Identifier: AGPL-3.0-or-later`. `scripts/check-spdx.sh` verifies it and `scripts/add-spdx.sh` adds it.
+* Handlers, validators and module installers are `sealed`, records for commands, queries and DTOs, file-scoped namespaces.
 
 ```bash
 dotnet tool restore
 dotnet build OpenPos.slnx -warnaserror
-dotnet test --solution OpenPos.slnx          # integration tests need Docker or podman, see tests/README.md
-scripts/check-spdx.sh                        # every .cs file must start with the SPDX header
+scripts/check-style.sh
+scripts/check-spdx.sh
 ```
-
-Run the API locally (needs a PostgreSQL 17; `appsettings.Development.json` points to `localhost:5432`):
-
-```bash
-dotnet run --project src/Hosts/OpenPos.Api
-dotnet run --project src/Hosts/OpenPos.Worker
-dotnet run --project src/Hosts/OpenPos.Cli -- migrate     # CLI binary name: pos
-```
-
-### Repository layout
-
-```
-src/BuildingBlocks/   SharedKernel, Application.Abstractions, Infrastructure, Web (shared by every module)
-src/Modules/<Module>/ Domain, Application, Contracts, Infrastructure (Platform, Organization, Identity; more per phase)
-src/Hosts/            OpenPos.Api, OpenPos.Worker, OpenPos.Cli
-tests/                SharedKernel.Tests, IntegrationTests (Testcontainers), ArchitectureTests
-deploy/docker/        Dockerfiles of the API and the worker
-docker-compose.yml   db + migrate + api + worker (the repository root has the compose file and .env.example)
-docs/                 spec, architecture, adr, rfcs
-```
-
-The architecture rules (module boundaries, no card data in any type, every endpoint declares its permission) are enforced
-by `tests/OpenPos.ArchitectureTests`. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to add a module.
 
 ## Community
 
 [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) ·
-[Governance](GOVERNANCE.md)
+[Governance](GOVERNANCE.md) · [License](LICENSE)

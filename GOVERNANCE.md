@@ -21,9 +21,9 @@ emeritus status; they can return on request.
 
 * **Day-to-day changes** are decided in pull requests by lazy consensus: one maintainer approval, no unresolved objections, green CI.
 * **Significant changes** (architecture, public API contract, data model, dependencies, licensing, governance) go through an
-  **RFC** in `docs/rfcs/`. Discussion stays open for at least 7 days. Acceptance needs approval from a majority of maintainers
+  **RFC** (a GitHub issue labelled `rfc`). Discussion stays open for at least 7 days. Acceptance needs approval from a majority of maintainers
   and no unresolved blocking objection; the project lead decides when consensus fails. Accepted outcomes that shape the code base
-  are summarised as ADRs in `docs/adr/`.
+  are summarised in the implementing pull request and, when they change the architecture, in the README.
 * **Breaking API changes** follow the versioning policy: `/api/v1` stays backward compatible; incompatible changes ship under
   `/api/v2`. Event schemas are versioned (`schema_version`; incompatible changes create a new event type).
 

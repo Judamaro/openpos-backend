@@ -87,5 +87,5 @@ exportAll.SetAction(async (parseResult, cancellationToken) =>
 });
 root.Subcommands.Add(exportAll);
 
-// `import-full` (RN-6 of OSS-05, loading an export into a fresh installation) is a documented follow-up: see docs/adr/0009-f7-decisions.md.
+// `import-full` (RN-6 of OSS-05, loading an export into a fresh installation) is not implemented yet (planned follow-up).
 return await root.Parse(args).InvokeAsync();

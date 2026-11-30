@@ -4,9 +4,9 @@ Thank you for helping. OpenPOS is licensed under the **AGPL-3.0-or-later**; by c
 distributed under that license. Please read the [Code of Conduct](CODE_OF_CONDUCT.md) first and report security problems
 privately as described in [SECURITY.md](SECURITY.md).
 
-Functional behaviour is defined in [`docs/spec/tdd.md`](docs/spec/tdd.md) and the technical design in
-[`docs/architecture/implementation-plan.md`](docs/architecture/implementation-plan.md). Read both before writing code: the
-plan is binding (layout, libraries, dependency rules, naming).
+The architecture (module layout, dependency rules, request and dispatcher pipelines, data model, API conventions and sequence
+diagrams) is described in the [README](README.md#architecture). Read it before writing code: the layout, the dependency rules
+and the naming are binding, and the architecture tests enforce them.
 
 ## Development setup
 
@@ -14,7 +14,7 @@ Requirements: the .NET SDK pinned in `global.json` (10.0.1xx), Docker or podman 
 Testcontainers) and `git`.
 
 ```bash
-git clone https://github.com/openpos-dev/openpos-backend.git && cd openpos-backend
+git clone https://github.com/Judamaro/openpos-backend.git && cd openpos-backend
 dotnet tool restore                      # installs dotnet-ef from .config/dotnet-tools.json
 dotnet build OpenPos.slnx -warnaserror   # zero warnings is the bar
 dotnet test --solution OpenPos.slnx      # runs unit, architecture and integration tests
@@ -47,11 +47,12 @@ A module is four projects under `src/Modules/<Module>/` (`Domain`, `Application`
 
 * **Trunk-based development.** `main` is always releasable. Branch from `main`, keep branches short-lived, and open a pull
   request early. Small PRs are reviewed faster than large ones. Rebase on `main` before merging.
-* Every PR needs green CI: `dotnet build -warnaserror`, `dotnet test`, `scripts/check-spdx.sh`.
+* Every PR needs green checks: `dotnet build -warnaserror`, `dotnet test`, `scripts/check-spdx.sh`, `scripts/check-style.sh`.
 * Behaviour changes need tests (unit tests for domain logic, integration tests for endpoints and transactions).
-* Changes to the architecture, the public API contract or a dependency need an **RFC**: copy
-  [`docs/rfcs/0000-template.md`](docs/rfcs/0000-template.md) to `docs/rfcs/NNNN-short-title.md`, open it as a PR and wait for
-  maintainer approval before implementing. Accepted decisions with lasting consequences are recorded as ADRs in `docs/adr/`.
+* Changes to the architecture, the public API contract or a dependency need an **RFC**: open a GitHub issue labelled `rfc`
+  describing the problem, the proposal, the alternatives and the impact, and wait for maintainer approval before implementing.
+  Accepted decisions with lasting consequences are summarised in the pull request that implements them and, when they change
+  the architecture, in the README.
 
 ## Commit messages: Conventional Commits
 

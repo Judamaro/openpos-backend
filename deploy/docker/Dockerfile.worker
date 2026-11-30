@@ -3,7 +3,7 @@
 #   docker build -f deploy/docker/Dockerfile.worker -t openpos-worker .
 #
 # The worker shares the module projects with the API, and those reference ASP.NET Core types, so it runs on the
-# aspnet runtime image rather than the bare runtime image (see docs/adr/0001-f0-deviations.md).
+# aspnet runtime image rather than the bare runtime image.
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG TARGETARCH
@@ -24,8 +24,8 @@ RUN mkdir -p /data/assets /data/backups && chown -R $APP_UID:$APP_UID /data
 COPY --from=build /app/publish .
 
 ENV DOTNET_ENVIRONMENT=Production \
-    Storage__AssetsPath=/data/assets \
-    Storage__BackupsPath=/data/backups
+    Assets__Path=/data/assets \
+    Backups__Path=/data/backups
 
 USER $APP_UID
 ENTRYPOINT ["dotnet", "OpenPos.Worker.dll"]

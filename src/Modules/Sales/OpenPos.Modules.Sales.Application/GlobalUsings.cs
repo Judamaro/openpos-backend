@@ -29,5 +29,6 @@ global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.Domain;
 global using OpenPos.SharedKernel.Json;
 global using OpenPos.SharedKernel.Results;
+global using OpenPos.SharedKernel.Security;
 global using OpenPos.SharedKernel.Time;
 global using OpenPos.SharedKernel.ValueObjects;

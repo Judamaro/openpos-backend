@@ -47,6 +47,22 @@ public sealed class SalesCartTests(OpenPosFixture fixture) : SalesTestBase(fixtu
     }
 
     [Fact]
+    public async Task AddLine_WithLuhnValidEan13Code_IsNotMistakenForACardNumber()
+    {
+        // 7701234560072 is a valid EAN-13 (check digit 2) whose 13 digits also pass the Luhn check, so the PAN scanner would flag it
+        // as a card number unless AddSaleLineCommand.Code is exempt from the scan.
+        const string ean = "7701234560072";
+        var till = await OpenTillAsync();
+        var product = await NewProductAsync("Luhn-valid EAN", barcodes: [ean]);
+        var sale = await NewSaleAsync(till.Client);
+
+        var updated = await OkAsync(await TryAddLineAsync(till.Client, sale, new { code = ean }));
+
+        var line = Assert.Single(updated["lines"]!.AsArray());
+        Assert.Equal(product.VariantId, line!["variant_id"]!.GetValue<Guid>());
+    }
+
+    [Fact]
     public async Task CreateSale_WithClientChosenId_KeepsItAndRejectsReuse()
     {
         var till = await OpenTillAsync();

@@ -13,12 +13,12 @@ inventory, catalog, customers and reports for small and medium retail. Built wit
 ```bash
 git clone https://github.com/Judamaro/openpos-backend.git && cd openpos-backend
 cp .env.example .env
-# edit .env: set POSTGRES_PASSWORD, OPENPOS_APP_PASSWORD and JWT_SIGNING_KEY (see the comments in the file)
+# edit .env: set the secrets listed in "Secrets" below (at least the three required ones, plus the backup key)
 docker compose up -d
 ```
 
 The API answers at `http://localhost:8080/api/v1` and the interactive documentation (Scalar) at `http://localhost:8080/docs`.
-See [Running with Docker](#running-with-docker) for the services, the volumes and the first-run wizard.
+See [Secrets](#secrets) for what each secret is and how to generate it, and [Running with Docker](#running-with-docker) for the services, the volumes and the first-run wizard.
 
 ## Architecture
 
@@ -1313,16 +1313,32 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database name, owner role and its password (required); used by `db`, `migrate` and the restore |
 | `OPENPOS_APP_PASSWORD` | Password of the restricted `openpos_app` login role the `api` and `worker` run as (required, different from the owner's) |
 | `JWT_SIGNING_KEY` | `Jwt__SigningKey` (required; rotating it invalidates every access token) |
-| `BACKUPS__ENCRYPTIONKEY`, `AUDIT__ARCHIVESIGNINGKEY` | `Backups__EncryptionKey` and `Audit__ArchiveSigningKey` |
+| `BACKUPS__ENCRYPTIONKEY`, `AUDIT__ARCHIVESIGNINGKEY` | `Backups__EncryptionKey` and `Audit__ArchiveSigningKey` (optional for compose to start, but see [Secrets](#secrets)) |
 | `API_PORT`, `CORS_ORIGIN_0`, `LOG_LEVEL` | Published port (8080), allowed origin, log level |
 | `OPENPOS_VERSION`, `OPENPOS_API_IMAGE`, `OPENPOS_WORKER_IMAGE` | Image tag and names |
 
 ## Running with Docker
 
 ```bash
-cp .env.example .env     # set POSTGRES_PASSWORD, OPENPOS_APP_PASSWORD and JWT_SIGNING_KEY at least
+cp .env.example .env     # set the secrets, see below
 docker compose up -d --build
 ```
+
+### Secrets
+
+Set these in `.env` before the first `docker compose up`. Generate each value; never reuse the placeholders of `.env.example`.
+
+| Variable | What it is | Required | Generate with |
+| --- | --- | --- | --- |
+| `POSTGRES_PASSWORD` | Password of the database owner (`POSTGRES_USER`). Used only by the `migrate` job and by a restore | Yes: compose refuses to start | `openssl rand -hex 24` |
+| `OPENPOS_APP_PASSWORD` | Password of the restricted `openpos_app` role the `api` and `worker` run as (see [Least-privilege database role](#least-privilege-database-role)). Must differ from the owner's | Yes: compose refuses to start | `openssl rand -hex 24` |
+| `JWT_SIGNING_KEY` | HS256 key that signs and verifies access tokens. Anyone holding it can forge a token for any user | Yes: compose refuses to start; the API refuses a key under 32 bytes | `openssl rand -base64 48` |
+| `BACKUPS__ENCRYPTIONKEY` | AES-256 key that encrypts every backup, base64 of exactly 32 bytes. Never stored in the database | Compose starts without it, but **backups (scheduled and manual) refuse to run** | `openssl rand -base64 32` |
+| `AUDIT__ARCHIVESIGNINGKEY` | HMAC-SHA256 key that signs the archived audit months, at least 32 characters | Compose starts without it, but audit partitions are **not archived** (the worker logs a warning) | `openssl rand -base64 32` |
+
+- The two database passwords go inside a connection string, so they must not contain `;` or `=`. `openssl rand -hex` never produces them; base64 output can (`=`), so do not use it for these two.
+- Keep a copy of `BACKUPS__ENCRYPTIONKEY` outside the server (a password manager): without it no backup can be restored, and a backup always needs the key it was made with.
+- Rotating `JWT_SIGNING_KEY` signs everyone out. Rotating `OPENPOS_APP_PASSWORD` is editing `.env` and running `docker compose up -d` again (`migrate` reapplies it).
 
 | Service | What it does |
 | --- | --- |

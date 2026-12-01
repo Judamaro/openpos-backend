@@ -46,7 +46,20 @@ internal sealed class DatabaseDumper(NpgsqlDataSource dataSource, IClock clock, 
         }
         catch
         {
-            await ExecuteAsync(connection, "ROLLBACK", CancellationToken.None);
+            // The caller logs the original failure. The connection may already be closed (that is often the failure itself), so the rollback is
+            // best effort and must never replace the original exception.
+            if (connection.State == ConnectionState.Open)
+            {
+                try
+                {
+                    await ExecuteAsync(connection, "ROLLBACK", CancellationToken.None);
+                }
+                catch (Exception rollbackException)
+                {
+                    logger.LogWarning(rollbackException, "Rolling back the backup snapshot failed; the original error is rethrown");
+                }
+            }
+
             throw;
         }
     }

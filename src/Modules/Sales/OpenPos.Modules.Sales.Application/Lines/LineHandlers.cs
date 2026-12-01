@@ -9,11 +9,11 @@ namespace OpenPos.Modules.Sales.Application.Lines;
 /// <param name="SaleId">The sale identifier.</param>
 /// <param name="ExpectedVersion">The expected version.</param>
 /// <param name="VariantId">The variant identifier.</param>
-/// <param name="Code">The code.</param>
+/// <param name="Code">The scanned code; exempt from the card-number scan because a Luhn-valid EAN-13 is a legitimate barcode.</param>
 /// <param name="Quantity">The quantity.</param>
 /// <param name="UnitPrice">The unit price.</param>
 [Audited(PermissionCodes.SalesPriceOverride)]
-public sealed record AddSaleLineCommand(Guid SaleId, int ExpectedVersion, Guid? VariantId, string? Code, decimal? Quantity, decimal? UnitPrice) : ICommand<SaleDto>;
+public sealed record AddSaleLineCommand(Guid SaleId, int ExpectedVersion, Guid? VariantId, [property: SensitiveDataExempt] string? Code, decimal? Quantity, decimal? UnitPrice) : ICommand<SaleDto>;
 
 /// <summary>PATCH /sales/{id}/lines/{line_id}: quantity (0 removes the line), unit price (override) and note.</summary>
 /// <param name="SaleId">The sale identifier.</param>

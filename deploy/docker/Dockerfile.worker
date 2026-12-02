@@ -1,22 +1,41 @@
 # syntax=docker/dockerfile:1
 # OpenPOS worker image (outbox dispatch, scheduled jobs). Build from the repository root:
 #   docker build -f deploy/docker/Dockerfile.worker -t openpos-worker .
+# A release also passes the version and the commit (see GOVERNANCE.md):
+#   docker build -f deploy/docker/Dockerfile.worker --build-arg VERSION=1.2.0 --build-arg GIT_SHA=$(git rev-parse HEAD) -t openpos-worker:1.2.0 .
 #
 # The worker shares the module projects with the API, and those reference ASP.NET Core types, so it runs on the
 # aspnet runtime image rather than the bare runtime image.
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG TARGETARCH
+# Product version (X.Y.Z, without the leading v) and commit: .git is not in the build context, so MinVer cannot read them.
+ARG VERSION=""
+ARG GIT_SHA=""
 WORKDIR /src
 
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
 
-RUN dotnet restore src/Hosts/OpenPos.Worker/OpenPos.Worker.csproj -a $TARGETARCH
+# Version flags, only when the build args are set (an empty ARG must not reach MSBuild).
+RUN set -eu; \
+    flags=""; \
+    if [ -n "$VERSION" ]; then flags="$flags /p:MinVerVersionOverride=$VERSION"; fi; \
+    if [ -n "$GIT_SHA" ]; then flags="$flags /p:SourceRevisionId=$GIT_SHA"; fi; \
+    echo "$flags" > /tmp/version-flags
+
+RUN dotnet restore src/Hosts/OpenPos.Worker/OpenPos.Worker.csproj -a $TARGETARCH $(cat /tmp/version-flags)
 RUN dotnet publish src/Hosts/OpenPos.Worker/OpenPos.Worker.csproj \
-      -c Release -a $TARGETARCH --no-restore -o /app/publish /p:UseAppHost=false
+      -c Release -a $TARGETARCH --no-restore -o /app/publish /p:UseAppHost=false $(cat /tmp/version-flags)
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+ARG VERSION=""
+ARG GIT_SHA=""
+LABEL org.opencontainers.image.title="OpenPOS worker" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$GIT_SHA" \
+      org.opencontainers.image.source="https://github.com/openpos-dev/openpos-backend" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 WORKDIR /app
 
 RUN mkdir -p /data/assets /data/backups && chown -R $APP_UID:$APP_UID /data

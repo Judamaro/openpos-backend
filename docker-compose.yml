@@ -11,6 +11,9 @@ name: openpos
 x-api-build: &api-build
   context: .
   dockerfile: deploy/docker/Dockerfile.api
+  args: &version-args
+    VERSION: ${OPENPOS_VERSION_NUMBER:-}
+    GIT_SHA: ${GIT_SHA:-}
 
 x-app-connection: &app-connection Host=db;Port=5432;Database=${POSTGRES_DB:-openpos};Username=openpos_app;Password=${OPENPOS_APP_PASSWORD:?set OPENPOS_APP_PASSWORD in .env}
 
@@ -85,6 +88,7 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.worker
+      args: *version-args
     image: ${OPENPOS_WORKER_IMAGE:-openpos-worker}:${OPENPOS_VERSION:-latest}
     restart: unless-stopped
     depends_on:

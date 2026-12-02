@@ -132,7 +132,7 @@ internal sealed class ExportAllBundleDefinition(NpgsqlDataSource dataSource, IOp
                 {
                     format_version = ExportAllBundle.FormatVersion,
                     generated_at = clock.UtcNow,
-                    core_version = MigrationInventory.CoreVersion,
+                    core_version = AppVersion.Informational,
                     counts,
                     files,
                 },

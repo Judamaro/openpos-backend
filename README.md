@@ -444,6 +444,7 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET | `/backups/{backupId}/download` | `system.backups.manage` | Encrypted backup file |
 | POST | `/backups/{backupId}/restore` | `system.backups.manage` | Restore (see [Backups](#backups-restore-and-full-export)) |
 | GET, PUT | `/settings/backups` | `system.backups.manage` | Schedule and retention, `If-Match` on PUT |
+| GET | `/system/version` | (public) | Product version, commit and API version |
 | POST | `/system/export-all` | `system.data.export_all` | Queues the full data export; `202` with a job |
 
 ### Conventions
@@ -1373,6 +1374,19 @@ curl -sX POST localhost:8080/api/v1/auth/login -H 'content-type: application/jso
 
 Passwords need 10 to 128 characters, must not be in the embedded list of compromised passwords and must not contain the username or
 the business name. Terminals are paired with `POST /api/v1/registers/{id}/pairing-codes` followed by `POST /api/v1/terminals/pair`.
+
+## Versioning
+
+The product version comes from git tags `vX.Y.Z` (MinVer); builds without a tag are `0.1.0-alpha.0.N+<sha>`. See
+[GOVERNANCE.md](GOVERNANCE.md#releases) for how a release is cut. You can read the version of a running instance with:
+
+- `GET /api/v1/system/version` (public, also available before setup and during maintenance): `{ "version", "commit", "api_version" }`.
+  The same version is the `info.version` of the OpenAPI document.
+- `pos --version`, which prints the full version with the commit (`1.2.0+abc123`). Backups record it as `core_version`.
+
+This is not the same as the other two "versions" of the project. The `v1` in `/api/v1` is the version of the HTTP contract and only
+changes on breaking API changes (`api_version` in the response above). The `version` field and `ETag` of a resource count its
+edits for optimistic concurrency (`If-Match`) and have nothing to do with the product release.
 
 ## Running locally
 

@@ -35,7 +35,7 @@ internal sealed class DatabaseDumper(NpgsqlDataSource dataSource, IClock clock, 
             var assets = await DumpAssetsAsync(connection, zip, assetsRoot, cancellationToken);
             await ExecuteAsync(connection, "COMMIT", cancellationToken);
 
-            var manifest = new BackupManifest(BackupManifest.CurrentFormatVersion, createdAt, MigrationInventory.CoreVersion, applied, tables, assets);
+            var manifest = new BackupManifest(BackupManifest.CurrentFormatVersion, createdAt, AppVersion.Informational, applied, tables, assets);
             var entry = zip.CreateEntry(BackupManifest.EntryName, CompressionLevel.Optimal);
             await using (var stream = entry.Open())
             {

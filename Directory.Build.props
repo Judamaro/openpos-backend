@@ -19,4 +19,12 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <!-- Product version: derived from git tags `vX.Y.Z` by MinVer. With no tag the version is 0.1.0-alpha.0.N (N = commits since the root).
+       Docker builds pass /p:MinVerVersionOverride=X.Y.Z and /p:SourceRevisionId=<sha> because .git is not in the build context. -->
+  <PropertyGroup>
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+    <MinVerMinimumMajorMinor>0.1</MinVerMinimumMajorMinor>
+    <MinVerDefaultPreReleaseIdentifiers>alpha.0</MinVerDefaultPreReleaseIdentifiers>
+    <IncludeSourceRevisionInInformationalVersion>true</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
 </Project>

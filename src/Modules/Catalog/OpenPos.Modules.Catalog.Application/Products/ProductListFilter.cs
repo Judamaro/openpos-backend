@@ -8,4 +8,5 @@ namespace OpenPos.Modules.Catalog.Application.Products;
 /// <param name="CategoryId">The category to keep, or null.</param>
 /// <param name="Limit">The page size.</param>
 /// <param name="Cursor">The cursor of the page, or null for the first one.</param>
-public sealed record ProductListFilter(string? Query, ItemStatus? Status, Guid? CategoryId, int Limit, string? Cursor);
+/// <param name="Sort">The sort (<c>name</c>, <c>sku</c>, <c>price</c>, <c>created_at</c>, <c>updated_at</c>; <c>-</c> for descending), or null for the name.</param>
+public sealed record ProductListFilter(string? Query, ItemStatus? Status, Guid? CategoryId, int Limit, string? Cursor, string? Sort = null);

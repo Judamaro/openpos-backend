@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Sales.Infrastructure.Persistence;
 
 /// <summary>A row of the <c>discount_reasons</c> catalog (POS-03 RN-5).</summary>
-internal sealed class DiscountReasonRow
+internal sealed class DiscountReasonRow : AuditedRow
 {
     public string Code { get; set; } = string.Empty;
 

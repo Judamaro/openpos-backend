@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Cash.Domain;
 
 /// <summary>Catalog of reasons of a cash movement (CAJ-04 RN-1).</summary>
-public sealed class CashMovementReason
+public sealed class CashMovementReason : AuditedRow
 {
     /// <summary>The code of the reason used by the withdrawal to the vault.</summary>
     public const string VaultDrop = "VAULT_DROP";

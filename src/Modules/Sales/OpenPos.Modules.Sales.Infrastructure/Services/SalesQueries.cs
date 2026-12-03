@@ -6,42 +6,27 @@ namespace OpenPos.Modules.Sales.Infrastructure.Services;
 /// <param name="session">The session.</param>
 internal sealed class SalesQueries(IDbSession session) : ISalesQueries
 {
+    /// <summary>The sorts of <c>GET /sales</c>; the default is newest first, as before.</summary>
+    public static readonly SortDefinition<SummaryRow> Sort = new(
+        [
+            new("completed_at", "s.completed_at", SortType.Timestamp, row => row.CompletedAt!.Value),
+            new("total", "s.total", SortType.Decimal, row => row.Total),
+            new("ticket_number", "s.ticket_number", SortType.Text, row => row.TicketNumber!),
+        ],
+        new("id", "s.id", SortType.Guid, row => row.Id),
+        "-completed_at");
+
     public async Task<Result<CursorPage<SaleSummaryDto>>> SearchAsync(SaleSearchCriteria criteria, CancellationToken cancellationToken)
     {
         var limit = PageLimits.Normalize(criteria.Limit);
-        DateTime? afterAt = null;
-        Guid? afterId = null;
-        if (!string.IsNullOrWhiteSpace(criteria.Cursor))
+        Result<SortPlan<SummaryRow>> planned = Sort.Prepare(criteria.Sort, criteria.Cursor);
+        if (planned.IsFailure)
         {
-            if (!CursorCodec.TryDecode<SearchCursor>(criteria.Cursor, out var position))
-            {
-                return Error.Validation("cursor", "is not valid", "invalid_cursor");
-            }
-
-            afterAt = position.At;
-            afterId = position.Id;
+            return planned.Error;
         }
 
-        var rows = (await session.QueryAsync<SummaryRow>(
-            """
-            SELECT s.id, s.ticket_number, s.status, s.total, s.currency, s.customer_id, s.cashier_id, s.register_id, s.cash_session_id,
-                   s.completed_at, s.voided_at, s.reprint_count
-              FROM sales.sales s
-             WHERE s.ticket_number IS NOT NULL
-               AND s.status IN ('COMPLETED', 'VOIDED', 'VOID_PENDING_FISCAL')
-               AND (@ticket::text IS NULL OR upper(s.ticket_number) = upper(@ticket))
-               AND (@from::timestamptz IS NULL OR s.completed_at >= @from)
-               AND (@to::timestamptz IS NULL OR s.completed_at < @to)
-               AND (@total::numeric IS NULL OR s.total = @total)
-               AND (@customerId::uuid IS NULL OR s.customer_id = @customerId)
-               AND (@status::text IS NULL OR s.status = @status)
-               AND (@branchId::uuid IS NULL OR s.branch_id = @branchId)
-               AND (@cashierId::uuid IS NULL OR s.cashier_id = @cashierId)
-               AND (@last4::text IS NULL OR EXISTS (SELECT 1 FROM sales.payments p WHERE p.sale_id = s.id AND right(p.reference, 4) = @last4))
-               AND (@afterAt::timestamptz IS NULL OR (s.completed_at, s.id) < (@afterAt, @afterId::uuid))
-             ORDER BY s.completed_at DESC, s.id DESC
-             LIMIT @take
-            """,
+        var plan = planned.Value;
+        var parameters = new DynamicParameters(
             new
             {
                 ticket = criteria.TicketNumber?.Trim(),
@@ -53,16 +38,35 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
                 branchId = criteria.BranchId,
                 cashierId = criteria.CashierId,
                 last4 = string.IsNullOrWhiteSpace(criteria.ReferenceLast4) ? null : criteria.ReferenceLast4.Trim(),
-                afterAt,
-                afterId,
                 take = limit + 1,
-            },
+            });
+        parameters.AddDynamicParams(plan.Keyset.Parameters);
+
+        var rows = (await session.QueryAsync<SummaryRow>(
+            $"""
+            SELECT s.id, s.ticket_number, s.status, s.total, s.currency, s.customer_id, s.cashier_id, s.register_id, s.cash_session_id,
+                   s.completed_at, s.voided_at, s.reprint_count
+              FROM sales.sales s
+             WHERE s.ticket_number IS NOT NULL AND s.completed_at IS NOT NULL
+               AND s.status IN ('COMPLETED', 'VOIDED', 'VOID_PENDING_FISCAL')
+               AND (@ticket::text IS NULL OR upper(s.ticket_number) = upper(@ticket))
+               AND (@from::timestamptz IS NULL OR s.completed_at >= @from)
+               AND (@to::timestamptz IS NULL OR s.completed_at < @to)
+               AND (@total::numeric IS NULL OR s.total = @total)
+               AND (@customerId::uuid IS NULL OR s.customer_id = @customerId)
+               AND (@status::text IS NULL OR s.status = @status)
+               AND (@branchId::uuid IS NULL OR s.branch_id = @branchId)
+               AND (@cashierId::uuid IS NULL OR s.cashier_id = @cashierId)
+               AND (@last4::text IS NULL OR EXISTS (SELECT 1 FROM sales.payments p WHERE p.sale_id = s.id AND (p.last4 = @last4 OR right(p.reference, 4) = @last4)))
+               AND {plan.Keyset.Sql}
+             ORDER BY {plan.OrderBy}
+             LIMIT @take
+            """,
+            parameters,
             cancellationToken)).ToList();
 
         var page = rows.Take(limit).ToList();
-        var next = rows.Count > limit && page.Count > 0 && page[^1].CompletedAt is { } lastAt
-            ? CursorCodec.Encode(new SearchCursor(DateTime.SpecifyKind(lastAt, DateTimeKind.Utc), page[^1].Id))
-            : null;
+        var next = rows.Count > limit && page.Count > 0 ? plan.EncodeCursor(page[^1]) : null;
         return Result<CursorPage<SaleSummaryDto>>.Success(new CursorPage<SaleSummaryDto>([.. page.Select(row => row.ToDto())], next));
     }
 
@@ -72,9 +76,7 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
             new { cashSessionId },
             cancellationToken);
 
-    private sealed record SearchCursor(DateTime At, Guid Id);
-
-    private sealed class SummaryRow
+    internal sealed class SummaryRow
     {
         public Guid Id { get; set; }
 

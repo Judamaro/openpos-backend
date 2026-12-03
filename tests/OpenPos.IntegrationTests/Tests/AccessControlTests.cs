@@ -46,12 +46,29 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
 
         var adminRole = roles.Single(node => node!["code"]!.GetValue<string>() == "admin")!;
         Assert.True(adminRole["is_system"]!.GetValue<bool>());
-        Assert.Equal(PermissionCodes.All.Count, adminRole["permissions"]!.AsArray().Count);
+        Assert.Equal(PermissionCodes.All.Order(StringComparer.Ordinal), adminRole["permissions"]!.AsArray().Select(node => node!.GetValue<string>()).Order(StringComparer.Ordinal));
 
         var supervisor = roles.Single(node => node!["code"]!.GetValue<string>() == "supervisor")!;
         Assert.Equal(30m, supervisor["limits"]!["max_discount_percent"]!.GetValue<decimal>());
         Assert.Null(supervisor["limits"]!["max_void_amount"]); // unlimited
         var supervisorPermissions = supervisor["permissions"]!.AsArray().Select(node => node!.GetValue<string>()).ToHashSet();
+        string[] annexA =
+        [
+            "settings.business.read",
+            "users.read",
+            "catalog.read", "catalog.categories.manage", "catalog.products.create", "catalog.products.update", "catalog.prices.update", "catalog.import", "catalog.export", "pos.catalog.read",
+            "inventory.read", "inventory.adjust", "inventory.adjust.approve", "inventory.settings.update", "inventory.count.approve", "inventory.transfer.dispatch", "inventory.transfer.receive",
+            "sales.create", "sales.price.override", "sales.discount.apply", "sales.discount.apply_above_limit", "sales.line.remove_after_print", "sales.void", "sales.void.closed_session", "sales.receipt.reprint",
+            "cash.session.open", "cash.session.close", "cash.session.use_shared", "cash.session.read_own", "cash.movement.create", "cash.movement.approve", "cash.difference.approve",
+            "customers.read", "customers.create", "customers.update", "customers.history.read", "customers.credit.manage",
+            "purchasing.suppliers.read", "purchasing.suppliers.manage", "purchasing.orders.approve", "purchasing.receipts.create", "purchasing.receipts.post", "purchasing.receipts.over_receive", "purchasing.receipts.direct",
+            "reports.sales.read", "reports.cash.read", "reports.dashboard.read", "reports.inventory.read", "reports.export",
+            "marketing.coupons.manage",
+            "fiscal.read",
+            "sync.conflicts.resolve",
+            "audit.read",
+        ];
+        Assert.Equal(annexA.Order(StringComparer.Ordinal), supervisorPermissions.Order(StringComparer.Ordinal));
         Assert.Contains("sales.void", supervisorPermissions);
         Assert.Contains("settings.business.read", supervisorPermissions);
         Assert.Contains("users.read", supervisorPermissions);

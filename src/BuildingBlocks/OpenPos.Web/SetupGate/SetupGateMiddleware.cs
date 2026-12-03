@@ -13,6 +13,7 @@ internal sealed class SetupGateMiddleware(RequestDelegate next)
         "/health",
         "/docs",
         "/api/v1/openapi.json",
+        "/api/v1/system/version",
     ];
 
     /// <summary>Tells whether a path is reachable before setup is completed.</summary>

@@ -58,3 +58,6 @@ nunit-*.xml
 
 # Local documentation (not versioned)
 docs/
+
+# BenchmarkDotNet output
+BenchmarkDotNet.Artifacts/

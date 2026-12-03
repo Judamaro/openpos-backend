@@ -16,6 +16,14 @@ internal sealed class CompleteSaleCommandValidator : AbstractValidator<CompleteS
             payment.RuleFor(item => item.Id).NotEqual(Guid.Empty).When(item => item.Id is not null);
             payment.RuleFor(item => item.Reference).MaximumLength(40);
             payment.RuleFor(item => item.ProviderTransactionId).MaximumLength(100);
+            payment.RuleFor(item => item.Last4).Must(last4 => last4 is not null && last4.Length == 4 && last4.All(char.IsAsciiDigit))
+                .When(item => item.Last4 is not null)
+                .WithErrorCode("invalid")
+                .WithMessage("last4 must be exactly four digits");
+            payment.RuleFor(item => item.CardBrand).Must(brand => brand is not null && PaymentResolver.TryParseBrand(brand, out _))
+                .When(item => item.CardBrand is not null)
+                .WithErrorCode("invalid")
+                .WithMessage("card_brand must be VISA, MASTERCARD, AMEX, DINERS, DISCOVER, JCB or OTHER");
         });
     }
 }

@@ -50,7 +50,8 @@ public sealed record GetStockAdjustmentQuery(Guid Id) : IQuery<StockAdjustmentDt
 /// <param name="Status">Optional status filter.</param>
 /// <param name="Limit">Requested page size.</param>
 /// <param name="Cursor">Opaque cursor of the previous page.</param>
-public sealed record ListStockAdjustmentsQuery(Guid? BranchId, string? Status, int? Limit, string? Cursor) : IQuery<CursorPage<StockAdjustmentDto>>;
+/// <param name="Sort">The <c>sort</c> query value (<c>-</c> prefix for descending), or null for the default order.</param>
+public sealed record ListStockAdjustmentsQuery(Guid? BranchId, string? Status, int? Limit, string? Cursor, string? Sort = null) : IQuery<CursorPage<StockAdjustmentDto>>;
 
 /// <summary>Lists the reasons of the adjustment catalog.</summary>
 public sealed record ListAdjustmentReasonsQuery : IQuery<IReadOnlyList<AdjustmentReasonDto>>;

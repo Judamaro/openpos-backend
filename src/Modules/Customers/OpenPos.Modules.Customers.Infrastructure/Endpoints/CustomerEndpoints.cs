@@ -48,10 +48,12 @@ internal static class CustomerEndpoints
                     [FromQuery(Name = "from")] DateTimeOffset? from,
                     [FromQuery(Name = "to")] DateTimeOffset? to,
                     [FromQuery(Name = "limit")] int? limit,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken cancellationToken) =>
-                (await dispatcher.Query(new ListCustomerSalesQuery(id, from, to, cursor, limit), cancellationToken)).ToHttpResult(page => Results.Ok(new { data = page.Data, next_cursor = page.NextCursor })))
+                (await dispatcher.Query(new ListCustomerSalesQuery(id, from, to, cursor, limit, sort), cancellationToken)).ToHttpResult(page => Results.Ok(new { data = page.Data, next_cursor = page.NextCursor })))
             .WithSummary("Purchase history of the customer, newest first (COMPLETED and VOIDED marked). The lines need customers.history.read")
+            .WithSort(CustomerSalesSort.Description)
             .RequirePermission(PermissionCodes.CustomersRead);
 
         group.MapGet("/{id:guid}/stats", async (Guid id, IDispatcher dispatcher, CancellationToken cancellationToken) =>

@@ -305,6 +305,14 @@ namespace OpenPos.Modules.Platform.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
                     b.Property<string>("DestinationPath")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -472,6 +480,26 @@ namespace OpenPos.Modules.Platform.Infrastructure.Persistence.Migrations
                         .HasFilter("dispatched_at IS NULL");
 
                     b.ToTable("outbox", "platform");
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Platform.Domain.RateLimitCounter", b =>
+                {
+                    b.Property<string>("Partition")
+                        .HasColumnType("text")
+                        .HasColumnName("partition");
+
+                    b.Property<DateTimeOffset>("WindowStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_start");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer")
+                        .HasColumnName("count");
+
+                    b.HasKey("Partition", "WindowStart")
+                        .HasName("pk_rate_limit_counters");
+
+                    b.ToTable("rate_limit_counters", "platform");
                 });
 
             modelBuilder.Entity("OpenPos.Modules.Platform.Domain.SystemStateEntry", b =>

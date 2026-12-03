@@ -5,11 +5,11 @@ namespace OpenPos.Modules.Inventory.Application.Abstractions;
 /// <summary>Read side (Dapper): list and detail projections, enriched with variant data from the Catalog contract.</summary>
 public interface IInventoryQueries
 {
-    /// <summary>Stock rows of a branch ordered by variant id; with <c>LowOnly</c> only those at or below their effective threshold.</summary>
+    /// <summary>Stock rows of a branch ordered by variant id unless the filter has a sort; with <c>LowOnly</c> only those at or below their effective threshold.</summary>
     /// <param name="filter">Branch, filters and paging.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A page of stock levels.</returns>
-    Task<CursorPage<StockLevelDto>> ListStockAsync(StockListFilter filter, CancellationToken cancellationToken);
+    /// <returns>A page of stock levels, or <c>VALIDATION_FAILED</c> for an invalid <c>sort</c> or <c>cursor</c>.</returns>
+    Task<Result<CursorPage<StockLevelDto>>> ListStockAsync(StockListFilter filter, CancellationToken cancellationToken);
 
     /// <summary>The stock level of one variant in a branch.</summary>
     /// <param name="branchId">The branch.</param>
@@ -23,9 +23,10 @@ public interface IInventoryQueries
     /// <param name="variantId">The variant.</param>
     /// <param name="limit">Page size.</param>
     /// <param name="cursor">Opaque cursor of the previous page.</param>
+    /// <param name="sort">Sort of the endpoint (see its <c>sort</c> parameter), or null for the default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A page of movements.</returns>
-    Task<CursorPage<StockMovementDto>> ListMovementsAsync(Guid branchId, Guid variantId, int limit, string? cursor, CancellationToken cancellationToken);
+    /// <returns>A page of movements, or <c>VALIDATION_FAILED</c> for an invalid <c>sort</c> or <c>cursor</c>.</returns>
+    Task<Result<CursorPage<StockMovementDto>>> ListMovementsAsync(Guid branchId, Guid variantId, int limit, string? cursor, string? sort, CancellationToken cancellationToken);
 
     /// <summary>An adjustment with its lines.</summary>
     /// <param name="id">Identifier of the adjustment.</param>
@@ -38,9 +39,10 @@ public interface IInventoryQueries
     /// <param name="status">Optional status filter.</param>
     /// <param name="limit">Page size.</param>
     /// <param name="cursor">Opaque cursor of the previous page.</param>
+    /// <param name="sort">Sort of the endpoint (see its <c>sort</c> parameter), or null for the default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A page of adjustments.</returns>
-    Task<CursorPage<StockAdjustmentDto>> ListAdjustmentsAsync(Guid branchId, string? status, int limit, string? cursor, CancellationToken cancellationToken);
+    /// <returns>A page of adjustments, or <c>VALIDATION_FAILED</c> for an invalid <c>sort</c> or <c>cursor</c>.</returns>
+    Task<Result<CursorPage<StockAdjustmentDto>>> ListAdjustmentsAsync(Guid branchId, string? status, int limit, string? cursor, string? sort, CancellationToken cancellationToken);
 
     /// <summary>The reasons of the adjustment catalog.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -52,9 +54,10 @@ public interface IInventoryQueries
     /// <param name="status">Optional status filter.</param>
     /// <param name="limit">Page size.</param>
     /// <param name="cursor">Opaque cursor of the previous page.</param>
+    /// <param name="sort">Sort of the endpoint (see its <c>sort</c> parameter), or null for the default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A page of alerts.</returns>
-    Task<CursorPage<StockAlertDto>> ListAlertsAsync(Guid? branchId, string? status, int limit, string? cursor, CancellationToken cancellationToken);
+    /// <returns>A page of alerts, or <c>VALIDATION_FAILED</c> for an invalid <c>sort</c> or <c>cursor</c>.</returns>
+    Task<Result<CursorPage<StockAlertDto>>> ListAlertsAsync(Guid? branchId, string? status, int limit, string? cursor, string? sort, CancellationToken cancellationToken);
 
     /// <summary>One low-stock alert.</summary>
     /// <param name="id">Identifier of the alert.</param>
@@ -67,9 +70,10 @@ public interface IInventoryQueries
     /// <param name="status">Optional status filter.</param>
     /// <param name="limit">Page size.</param>
     /// <param name="cursor">Opaque cursor of the previous page.</param>
+    /// <param name="sort">Sort of the endpoint (see its <c>sort</c> parameter), or null for the default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A page of discrepancies.</returns>
-    Task<CursorPage<StockDiscrepancyDto>> ListDiscrepanciesAsync(Guid? branchId, string? status, int limit, string? cursor, CancellationToken cancellationToken);
+    /// <returns>A page of discrepancies, or <c>VALIDATION_FAILED</c> for an invalid <c>sort</c> or <c>cursor</c>.</returns>
+    Task<Result<CursorPage<StockDiscrepancyDto>>> ListDiscrepanciesAsync(Guid? branchId, string? status, int limit, string? cursor, string? sort, CancellationToken cancellationToken);
 
     /// <summary>One stock discrepancy.</summary>
     /// <param name="id">Identifier of the discrepancy.</param>

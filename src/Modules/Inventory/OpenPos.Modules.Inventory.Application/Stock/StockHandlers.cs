@@ -41,7 +41,7 @@ internal sealed class StockHandlers(
         var branch = BranchResolver.Resolve(query.BranchId, actor);
         return branch.IsFailure
             ? branch.Error
-            : await queries.ListStockAsync(new StockListFilter(branch.Value, query.LowOnly, query.Q, PageLimits.Normalize(query.Limit), query.Cursor), cancellationToken);
+            : await queries.ListStockAsync(new StockListFilter(branch.Value, query.LowOnly, query.Q, PageLimits.Normalize(query.Limit), query.Cursor, query.Sort), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -50,7 +50,7 @@ internal sealed class StockHandlers(
         var branch = BranchResolver.Resolve(query.BranchId, actor);
         return branch.IsFailure
             ? branch.Error
-            : await queries.ListMovementsAsync(branch.Value, query.VariantId, PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
+            : await queries.ListMovementsAsync(branch.Value, query.VariantId, PageLimits.Normalize(query.Limit), query.Cursor, query.Sort, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -64,11 +64,11 @@ internal sealed class StockHandlers(
 
     /// <inheritdoc />
     public async Task<Result<CursorPage<StockAlertDto>>> Handle(ListStockAlertsQuery query, CancellationToken cancellationToken) =>
-        await queries.ListAlertsAsync(query.BranchId ?? actor.BranchId, NormalizeStatus(query.Status), PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
+        await queries.ListAlertsAsync(query.BranchId ?? actor.BranchId, NormalizeStatus(query.Status), PageLimits.Normalize(query.Limit), query.Cursor, query.Sort, cancellationToken);
 
     /// <inheritdoc />
     public async Task<Result<CursorPage<StockDiscrepancyDto>>> Handle(ListStockDiscrepanciesQuery query, CancellationToken cancellationToken) =>
-        await queries.ListDiscrepanciesAsync(query.BranchId ?? actor.BranchId, NormalizeStatus(query.Status), PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
+        await queries.ListDiscrepanciesAsync(query.BranchId ?? actor.BranchId, NormalizeStatus(query.Status), PageLimits.Normalize(query.Limit), query.Cursor, query.Sort, cancellationToken);
 
     /// <inheritdoc />
     public async Task<Result<InventorySettingsDto>> Handle(GetInventorySettingsQuery query, CancellationToken cancellationToken) =>

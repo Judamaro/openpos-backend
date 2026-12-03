@@ -7,26 +7,33 @@ namespace OpenPos.Modules.Platform.Infrastructure.Backups;
 /// <param name="clock">The clock.</param>
 internal sealed class BackupRepository(PlatformDbContext context, IClock clock) : IBackupRepository
 {
+    /// <summary>The sorts of <c>GET /backups</c>: the start time, newest first by default.</summary>
+    public static readonly SortDefinition<Backup> Sort = new(
+        [new("started_at", "started_at", SortType.Timestamp, row => row.StartedAt)],
+        new("id", "id", SortType.Guid, row => row.Id),
+        "-started_at");
+
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Backup>> ListAsync((DateTimeOffset StartedAt, Guid Id)? before, int limit, CancellationToken cancellationToken)
+    public async Task<Result<CursorPage<Backup>>> ListAsync(string? sort, string? cursor, int limit, CancellationToken cancellationToken)
     {
-        if (before is { } position)
+        Result<SortPlan<Backup>> planned = Sort.Prepare(sort, cursor);
+        if (planned.IsFailure)
         {
-            var startedAt = position.StartedAt.UtcDateTime;
-            var id = position.Id;
-            return await context.Backups
-                .FromSql($"SELECT * FROM platform.backups WHERE status <> 'PRUNED' AND (started_at, id) < ({startedAt}, {id}) ORDER BY started_at DESC, id DESC LIMIT {limit}")
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
+            return planned.Error;
         }
 
-        return await context.Backups
+        var plan = planned.Value;
+        var parameters = new List<NpgsqlParameter> { new("take", limit + 1) };
+        parameters.AddRange(plan.Keyset.Parameters.Select(parameter => new NpgsqlParameter(parameter.Key, parameter.Value)));
+
+        // The keyset and the order come from the whitelist of SortDefinition (never from the client text); the values are parameters.
+        var sql = "SELECT * FROM platform.backups WHERE status <> 'PRUNED' AND " + plan.Keyset.Sql + " ORDER BY " + plan.OrderBy + " LIMIT @take";
+        var rows = await context.Backups
+            .FromSqlRaw(sql, [.. parameters])
             .AsNoTracking()
-            .Where(backup => backup.Status != BackupStatus.Pruned)
-            .OrderByDescending(backup => backup.StartedAt)
-            .ThenByDescending(backup => backup.Id)
-            .Take(limit)
             .ToListAsync(cancellationToken);
+        var page = rows.Take(limit).ToList();
+        return new CursorPage<Backup>(page, rows.Count > limit ? plan.EncodeCursor(page[^1]) : null);
     }
 
     /// <inheritdoc />

@@ -22,6 +22,7 @@ public sealed class CatalogModuleInstaller : IModuleInstaller
         services.AddScoped<ICategoryRepository, CategoryRepository>();
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IImportJobRepository, ImportJobRepository>();
+        services.AddScoped<IImportRowStore, ImportRowStore>();
         services.AddScoped<ISkuSequence, SkuSequence>();
 
         services.AddScoped<IProductQueries, ProductQueries>();

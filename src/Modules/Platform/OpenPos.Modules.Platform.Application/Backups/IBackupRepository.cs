@@ -5,12 +5,13 @@ namespace OpenPos.Modules.Platform.Application.Backups;
 /// <summary>Read and settings side of <c>platform.backups</c> and <c>platform.backup_settings</c>.</summary>
 public interface IBackupRepository
 {
-    /// <summary>Lists backups newest first, without the pruned ones.</summary>
-    /// <param name="before">Keyset position of the previous page, or null.</param>
-    /// <param name="limit">Maximum number of rows to return.</param>
+    /// <summary>Lists backups with keyset pagination, newest first by default, without the pruned ones.</summary>
+    /// <param name="sort">The sort (<c>started_at</c>; <c>-</c> for descending), or null for newest first.</param>
+    /// <param name="cursor">The cursor of the previous page, or null.</param>
+    /// <param name="limit">The page size.</param>
     /// <param name="cancellationToken">Token that cancels the operation.</param>
-    /// <returns>The backups.</returns>
-    Task<IReadOnlyList<Backup>> ListAsync((DateTimeOffset StartedAt, Guid Id)? before, int limit, CancellationToken cancellationToken);
+    /// <returns>The page, or <c>VALIDATION_FAILED</c> for an invalid <c>sort</c> or <c>cursor</c>.</returns>
+    Task<Result<CursorPage<Backup>>> ListAsync(string? sort, string? cursor, int limit, CancellationToken cancellationToken);
 
     /// <summary>Finds a backup.</summary>
     /// <param name="id">The backup.</param>

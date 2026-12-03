@@ -62,7 +62,7 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
             sale.TaxTotal,
             sale.Total,
             sale.RoundingAdjustment,
-            [.. sale.Payments.OrderBy(payment => payment.Position).Select(payment => new ReceiptPayment(payment.MethodName, KindName(payment.Kind), payment.Amount, payment.TenderedAmount, payment.ChangeAmount, payment.Reference))],
+            [.. sale.Payments.OrderBy(payment => payment.Position).Select(payment => new ReceiptPayment(payment.MethodName, KindName(payment.Kind), payment.Amount, payment.TenderedAmount, payment.ChangeAmount, payment.Reference, payment.CardBrand?.ToString().ToUpperInvariant(), payment.Last4))],
             sale.PaidTotal,
             sale.ChangeTotal,
             sale.Payments.Any(payment => payment.OpensDrawer),

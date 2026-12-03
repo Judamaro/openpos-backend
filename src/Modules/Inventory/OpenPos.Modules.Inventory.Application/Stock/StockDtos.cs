@@ -68,7 +68,8 @@ public sealed record StockMovementDto(
 /// <param name="Query">Text matched against SKU or name.</param>
 /// <param name="Limit">Page size.</param>
 /// <param name="Cursor">Opaque cursor of the previous page.</param>
-public sealed record StockListFilter(Guid BranchId, bool LowOnly, string? Query, int Limit, string? Cursor);
+/// <param name="Sort">Sort (<c>on_hand</c>, <c>updated_at</c>, <c>variant_id</c>; <c>-</c> for descending), or null for the variant id.</param>
+public sealed record StockListFilter(Guid BranchId, bool LowOnly, string? Query, int Limit, string? Cursor, string? Sort = null);
 
 /// <summary>A low-stock alert as returned by the API.</summary>
 /// <param name="Id">Identifier of the alert.</param>

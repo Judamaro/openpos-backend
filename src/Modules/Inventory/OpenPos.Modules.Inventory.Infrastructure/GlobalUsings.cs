@@ -3,6 +3,7 @@ global using System.Globalization;
 global using System.Text;
 global using CsvHelper;
 global using CsvHelper.Configuration;
+global using Dapper;
 global using Microsoft.AspNetCore.Mvc;
 global using Microsoft.EntityFrameworkCore;
 global using Microsoft.EntityFrameworkCore.Design;

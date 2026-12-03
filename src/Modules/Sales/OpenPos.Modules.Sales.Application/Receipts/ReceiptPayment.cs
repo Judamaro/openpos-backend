@@ -9,10 +9,14 @@ namespace OpenPos.Modules.Sales.Application.Receipts;
 /// <param name="TenderedAmount">The money handed over (cash only).</param>
 /// <param name="ChangeAmount">The change returned.</param>
 /// <param name="Reference">The reference.</param>
+/// <param name="CardBrand">The card brand, if captured (UPPER_SNAKE).</param>
+/// <param name="Last4">The last four digits of the card, if captured.</param>
 public sealed record ReceiptPayment(
     string Method,
     string Kind,
     [property: MoneyString] decimal Amount,
     [property: MoneyString] decimal? TenderedAmount,
     [property: MoneyString] decimal ChangeAmount,
-    string? Reference);
+    string? Reference,
+    string? CardBrand = null,
+    string? Last4 = null);

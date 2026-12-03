@@ -38,6 +38,9 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
     /// <summary>Gets the audit archives made after the retention window.</summary>
     public DbSet<AuditArchive> AuditArchives => Set<AuditArchive>();
 
+    /// <summary>Gets the rate limit counters shared by every API replica.</summary>
+    public DbSet<RateLimitCounter> RateLimitCounters => Set<RateLimitCounter>();
+
     /// <inheritdoc />
     protected override string Schema => SchemaName;
 

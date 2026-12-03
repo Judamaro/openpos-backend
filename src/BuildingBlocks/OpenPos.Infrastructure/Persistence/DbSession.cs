@@ -9,8 +9,9 @@ namespace OpenPos.Infrastructure.Persistence;
 /// <param name="dataSource">Source of the connection, opened lazily on first use.</param>
 internal sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession, IUnitOfWork, IAsyncDisposable, IDisposable
 {
-    private NpgsqlConnection? _connection;
-    private NpgsqlTransaction? _transaction;
+    private DbConnection? _connection;
+    private DbTransaction? _transaction;
+    private bool _adopted;
 
     /// <inheritdoc />
     public DbConnection Connection => _connection ??= dataSource.OpenConnection();
@@ -35,8 +36,29 @@ internal sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession, IUnit
     }
 
     /// <inheritdoc />
+    public void Adopt(DbConnection connection, DbTransaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        if (_connection is not null || _transaction is not null)
+        {
+            throw new InvalidOperationException("The session already has a connection; adopt before using it.");
+        }
+
+        _connection = connection;
+        _transaction = transaction;
+        _adopted = true;
+    }
+
+    /// <inheritdoc />
     public void Dispose()
     {
+        if (_adopted)
+        {
+            Release();
+            return;
+        }
+
         _transaction?.Dispose();
         _transaction = null;
         _connection?.Dispose();
@@ -46,6 +68,12 @@ internal sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession, IUnit
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        if (_adopted)
+        {
+            Release();
+            return;
+        }
+
         if (_transaction is not null)
         {
             await _transaction.DisposeAsync();
@@ -59,7 +87,14 @@ internal sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession, IUnit
         }
     }
 
-    private async Task EndAsync(NpgsqlTransaction transaction, bool commit, CancellationToken cancellationToken)
+    private void Release()
+    {
+        _transaction = null;
+        _connection = null;
+        _adopted = false;
+    }
+
+    private async Task EndAsync(DbTransaction transaction, bool commit, CancellationToken cancellationToken)
     {
         if (!ReferenceEquals(_transaction, transaction))
         {
@@ -98,7 +133,7 @@ internal sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession, IUnit
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class OwnedScope(DbSession session, NpgsqlTransaction transaction) : ITransactionScope
+    private sealed class OwnedScope(DbSession session, DbTransaction transaction) : ITransactionScope
     {
         private bool _completed;
 

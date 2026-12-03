@@ -3,10 +3,8 @@
 namespace OpenPos.Modules.Organization.Domain;
 
 /// <summary>A bill or coin of a currency used by the cash count.</summary>
-public sealed class CurrencyDenomination
+public sealed class CurrencyDenomination : VersionedEntity<Guid>
 {
-    /// <summary>Gets or sets the identifier of the denomination.</summary>
-    public Guid Id { get; set; }
 
     /// <summary>Gets or sets the code of the currency the denomination belongs to.</summary>
     public string CurrencyCode { get; set; } = string.Empty;

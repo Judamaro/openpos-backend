@@ -54,8 +54,7 @@ internal sealed class DatabaseRestorer(DatabaseSettings settings, ILogger<Databa
         var inBackup = manifest.Tables.ToDictionary(table => $"{table.Schema}.{table.Name}", StringComparer.Ordinal);
 
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var wipe = catalog.Tables.Where(table => table.Key != "platform.system_state").Select(table => table.Qualified).ToList();
-        await ExecuteAsync(connection, $"TRUNCATE TABLE {string.Join(", ", wipe)} RESTART IDENTITY CASCADE", cancellationToken);
+        await TruncateAsync(connection, catalog.Tables.Where(table => table.Key != "platform.system_state"), cancellationToken);
         await ExecuteAsync(connection, $"DELETE FROM platform.system_state WHERE key <> '{SystemStateKeys.MaintenanceMode}'", cancellationToken);
 
         var tables = 0;
@@ -73,16 +72,40 @@ internal sealed class DatabaseRestorer(DatabaseSettings settings, ILogger<Databa
             rows += dumped.Rows;
         }
 
+        await ResetSequencesAsync(connection, catalog, cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        logger.LogInformation("Restored {Tables} tables and {Rows} rows", tables, rows);
+        return (tables, rows);
+    }
+
+    /// <summary>Empties tables with one <c>TRUNCATE ... RESTART IDENTITY CASCADE</c> (shared with the import of an export bundle).</summary>
+    /// <param name="connection">An open connection with a transaction in progress.</param>
+    /// <param name="tables">The tables to empty.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>A task that completes when the tables are empty.</returns>
+    internal static async Task TruncateAsync(NpgsqlConnection connection, IEnumerable<TableInfo> tables, CancellationToken cancellationToken)
+    {
+        var qualified = tables.Select(table => table.Qualified).ToList();
+        if (qualified.Count > 0)
+        {
+            await ExecuteAsync(connection, $"TRUNCATE TABLE {string.Join(", ", qualified)} RESTART IDENTITY CASCADE", cancellationToken);
+        }
+    }
+
+    /// <summary>Moves every sequence of the catalog past the values that are loaded in its column.</summary>
+    /// <param name="connection">An open connection.</param>
+    /// <param name="catalog">The catalog.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>A task that completes when the sequences are moved.</returns>
+    internal static async Task ResetSequencesAsync(NpgsqlConnection connection, DatabaseCatalog catalog, CancellationToken cancellationToken)
+    {
         foreach (var sequence in catalog.Sequences)
         {
             var qualifiedSequence = $"{TableInfo.Quote(sequence.SequenceSchema)}.{TableInfo.Quote(sequence.Sequence)}";
             var max = $"(SELECT max({TableInfo.Quote(sequence.Column)}) FROM {sequence.Table.Qualified})";
             await ExecuteAsync(connection, $"SELECT setval('{qualifiedSequence}', COALESCE({max}, 1), {max} IS NOT NULL)", cancellationToken);
         }
-
-        await transaction.CommitAsync(cancellationToken);
-        logger.LogInformation("Restored {Tables} tables and {Rows} rows", tables, rows);
-        return (tables, rows);
     }
 
     private static async Task LoadTableAsync(NpgsqlConnection connection, TableInfo table, ManifestTable dumped, ZipArchiveEntry entry, CancellationToken cancellationToken)
@@ -107,7 +130,12 @@ internal sealed class DatabaseRestorer(DatabaseSettings settings, ILogger<Databa
         }
     }
 
-    private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)
+    /// <summary>Runs a statement that returns nothing.</summary>
+    /// <param name="connection">An open connection.</param>
+    /// <param name="sql">The statement.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>A task that completes when the statement ran.</returns>
+    internal static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);

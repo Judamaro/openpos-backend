@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         services.AddSingleton<ErrorTitleProvider>();
         services.AddOptions<RateLimitOptions>().Configure<IConfiguration>((options, configuration) => configuration.GetSection(RateLimitOptions.Section).Bind(options));
+        services.TryAddSingleton<IRateLimitStore, MemoryRateLimitStore>();
         services.AddSingleton<FixedWindowCounter>();
         services.AddSingleton<OpenPosProblemFactory>();
         services.RemoveAll<ICurrentActor>();

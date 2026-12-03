@@ -2,15 +2,13 @@
 
 namespace OpenPos.Modules.Catalog.Infrastructure.Queries;
 
-internal sealed record ProductPosition(string Name, Guid Id);
-
 /// <summary>Shared SQL pieces and row mapping of the catalog read side.</summary>
 internal static partial class CatalogSql
 {
     public const string ProductColumns =
         """
         p.id, p.category_id, p.name, p.description, p.brand, p.tax_profile_id, p.track_stock, p.sell_by, p.uom, p.allow_zero_price,
-        p.allow_negative_stock, p.no_discount, p.image_asset_id, p.status, p.updated_at, p.version,
+        p.allow_negative_stock, p.no_discount, p.image_asset_id, p.status, p.created_at, p.updated_at, p.version,
         v.id AS variant_id, v.sku, v.name_suffix, v.price, v.cost, v.is_default, v.low_stock_threshold, v.status AS variant_status, v.version AS variant_version
         """;
 
@@ -91,6 +89,8 @@ internal sealed class ProductRow
 
     public string Status { get; set; } = string.Empty;
 
+    public DateTime CreatedAt { get; set; }
+
     public DateTime UpdatedAt { get; set; }
 
     public int Version { get; set; }
@@ -135,6 +135,18 @@ internal sealed class ProductRow
 
 internal sealed class ProductQueries(IDbSession session) : IProductQueries
 {
+    /// <summary>The sorts of <c>GET /products</c>; the default is the name (case-insensitive), as before.</summary>
+    public static readonly SortDefinition<ProductRow> Sort = new(
+        [
+            new("name", "lower(p.name)", SortType.Text, row => row.Name.ToLowerInvariant()),
+            new("sku", "v.sku", SortType.Text, row => row.Sku),
+            new("price", "v.price", SortType.Decimal, row => row.Price),
+            new("created_at", "p.created_at", SortType.Timestamp, row => row.CreatedAt),
+            new("updated_at", "p.updated_at", SortType.Timestamp, row => row.UpdatedAt),
+        ],
+        new("id", "p.id", SortType.Guid, row => row.Id),
+        "name");
+
     public async Task<ProductDto?> GetAsync(Guid productId, CancellationToken cancellationToken)
     {
         var row = await session.QuerySingleOrDefaultAsync<ProductRow>(
@@ -144,8 +156,15 @@ internal sealed class ProductQueries(IDbSession session) : IProductQueries
         return row is null ? null : row.ToDto(await BarcodesAsync([row.VariantId], cancellationToken) is var map && map.TryGetValue(row.VariantId, out var list) ? list : []);
     }
 
-    public async Task<CursorPage<ProductDto>> ListAsync(ProductListFilter filter, CancellationToken cancellationToken)
+    public async Task<Result<CursorPage<ProductDto>>> ListAsync(ProductListFilter filter, CancellationToken cancellationToken)
     {
+        Result<SortPlan<ProductRow>> planned = Sort.Prepare(filter.Sort, filter.Cursor);
+        if (planned.IsFailure)
+        {
+            return planned.Error;
+        }
+
+        var plan = planned.Value;
         var parameters = new DynamicParameters();
         var where = new List<string> { "p.deleted_at IS NULL" };
         if (!string.IsNullOrWhiteSpace(filter.Query))
@@ -166,23 +185,19 @@ internal sealed class ProductQueries(IDbSession session) : IProductQueries
             parameters.Add("category", category);
         }
 
-        if (CursorCodec.TryDecode<ProductPosition>(filter.Cursor, out var position))
-        {
-            where.Add("(lower(p.name), p.id) > (@cursorName, @cursorId)");
-            parameters.Add("cursorName", position.Name);
-            parameters.Add("cursorId", position.Id);
-        }
+        where.Add(plan.Keyset.Sql);
+        parameters.AddDynamicParams(plan.Keyset.Parameters);
 
         parameters.Add("limit", filter.Limit + 1);
         var rows = (await session.QueryAsync<ProductRow>(
-            $"SELECT {CatalogSql.ProductColumns} {CatalogSql.ProductFrom} WHERE {string.Join(" AND ", where)} ORDER BY lower(p.name), p.id LIMIT @limit",
+            $"SELECT {CatalogSql.ProductColumns} {CatalogSql.ProductFrom} WHERE {string.Join(" AND ", where)} ORDER BY {plan.OrderBy} LIMIT @limit",
             parameters,
             cancellationToken)).ToList();
 
         var page = rows.Take(filter.Limit).ToList();
         var barcodes = await BarcodesAsync(page.Select(row => row.VariantId).ToList(), cancellationToken);
         var data = page.Select(row => row.ToDto(barcodes.TryGetValue(row.VariantId, out var list) ? list : [])).ToList();
-        var next = rows.Count > filter.Limit ? CursorCodec.Encode(new ProductPosition(page[^1].Name.ToLowerInvariant(), page[^1].Id)) : null;
+        var next = rows.Count > filter.Limit ? plan.EncodeCursor(page[^1]) : null;
         return new CursorPage<ProductDto>(data, next);
     }
 
@@ -195,28 +210,28 @@ internal sealed class ProductQueries(IDbSession session) : IProductQueries
         return row?.ToDto(await BarcodesAsync([row.VariantId], cancellationToken) is var map && map.TryGetValue(row.VariantId, out var list) ? list : []).Variant;
     }
 
-    public async Task<CursorPage<PriceHistoryDto>> PriceHistoryAsync(Guid variantId, int limit, string? cursor, CancellationToken cancellationToken)
+    public async Task<Result<CursorPage<PriceHistoryDto>>> PriceHistoryAsync(Guid variantId, int limit, string? cursor, CancellationToken cancellationToken)
     {
-        var parameters = new DynamicParameters(new { variantId, limit = limit + 1 });
-        var keyset = string.Empty;
-        if (CursorCodec.TryDecode<HistoryPosition>(cursor, out var position))
+        Result<SortPlan<HistoryRow>> planned = HistorySort.Prepare(null, cursor);
+        if (planned.IsFailure)
         {
-            keyset = "AND (changed_at, id) < (@at, @id)";
-            parameters.Add("at", position.At.UtcDateTime);
-            parameters.Add("id", position.Id);
+            return planned.Error;
         }
 
+        var plan = planned.Value;
+        var parameters = new DynamicParameters(new { variantId, limit = limit + 1 });
+        parameters.AddDynamicParams(plan.Keyset.Parameters);
         var rows = (await session.QueryAsync<HistoryRow>(
             $"""
             SELECT id, variant_id, old_price, new_price, old_cost, new_cost, changed_by, changed_at, reason
-              FROM catalog.price_history WHERE variant_id = @variantId {keyset}
-             ORDER BY changed_at DESC, id DESC LIMIT @limit
+              FROM catalog.price_history WHERE variant_id = @variantId AND {plan.Keyset.Sql}
+             ORDER BY {plan.OrderBy} LIMIT @limit
             """,
             parameters,
             cancellationToken)).ToList();
-        var page = rows.Take(limit).Select(row => new PriceHistoryDto(row.Id, row.VariantId, row.OldPrice, row.NewPrice, row.OldCost, row.NewCost, row.ChangedBy, CatalogSql.Utc(row.ChangedAt), row.Reason)).ToList();
-        var next = rows.Count > limit ? CursorCodec.Encode(new HistoryPosition(page[^1].ChangedAt, page[^1].Id)) : null;
-        return new CursorPage<PriceHistoryDto>(page, next);
+        var page = rows.Take(limit).ToList();
+        var data = page.Select(row => new PriceHistoryDto(row.Id, row.VariantId, row.OldPrice, row.NewPrice, row.OldCost, row.NewCost, row.ChangedBy, CatalogSql.Utc(row.ChangedAt), row.Reason)).ToList();
+        return new CursorPage<PriceHistoryDto>(data, rows.Count > limit ? plan.EncodeCursor(page[^1]) : null);
     }
 
     private async Task<Dictionary<Guid, IReadOnlyList<BarcodeDto>>> BarcodesAsync(IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
@@ -228,7 +243,10 @@ internal sealed class ProductQueries(IDbSession session) : IProductQueries
         return rows.GroupBy(row => row.VariantId).ToDictionary(group => group.Key, group => (IReadOnlyList<BarcodeDto>)[.. group.Select(row => new BarcodeDto(row.Code, row.Symbology))]);
     }
 
-    private sealed record HistoryPosition(DateTimeOffset At, Guid Id);
+    private static readonly SortDefinition<HistoryRow> HistorySort = new(
+        [new("changed_at", "changed_at", SortType.Timestamp, row => row.ChangedAt)],
+        new("id", "id", SortType.Guid, row => row.Id),
+        "-changed_at");
 
     private sealed class HistoryRow
     {

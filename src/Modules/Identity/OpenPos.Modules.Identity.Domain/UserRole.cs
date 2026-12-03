@@ -3,15 +3,13 @@
 namespace OpenPos.Modules.Identity.Domain;
 
 /// <summary>Assignment of a role to a user, optionally restricted to one branch (null = all branches). Spec CFG-02 RN-1.</summary>
-public sealed class UserRole
+public sealed class UserRole : VersionedEntity<Guid>
 {
     /// <summary>Required by Entity Framework Core.</summary>
     private UserRole()
     {
     }
 
-    /// <summary>Gets the identifier of the assignment.</summary>
-    public Guid Id { get; private set; }
 
     /// <summary>Gets the identifier of the user.</summary>
     public Guid UserId { get; private set; }

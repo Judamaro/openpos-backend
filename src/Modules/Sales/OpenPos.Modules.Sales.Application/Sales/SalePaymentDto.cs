@@ -13,6 +13,8 @@ namespace OpenPos.Modules.Sales.Application.Sales;
 /// <param name="ChangeAmount">The change returned.</param>
 /// <param name="Reference">The reference.</param>
 /// <param name="ProofAssetId">The proof of a transfer.</param>
+/// <param name="CardBrand">The card brand, if captured.</param>
+/// <param name="Last4">The last four digits of the card, if captured.</param>
 /// <param name="Status">CAPTURED, PENDING, FAILED or REFUNDED.</param>
 /// <param name="OpensDrawer">Whether the client opens the cash drawer for it (ESC p).</param>
 public sealed record SalePaymentDto(
@@ -27,4 +29,6 @@ public sealed record SalePaymentDto(
     string? Reference,
     Guid? ProofAssetId,
     PaymentStatus Status,
-    bool OpensDrawer);
+    bool OpensDrawer,
+    CardBrand? CardBrand = null,
+    string? Last4 = null);

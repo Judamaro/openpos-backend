@@ -14,6 +14,19 @@ public sealed class HealthAndSetupGateTests(OpenPosFixture fixture) : ApiTestBas
     }
 
     [Fact]
+    public async Task Version_endpoint_answers_200_anonymously_before_setup()
+    {
+        var response = await Client.GetAsync("/api/v1/system/version");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(AppVersion.Version, body.RootElement.GetProperty("version").GetString());
+        Assert.Equal("v1", body.RootElement.GetProperty("api_version").GetString());
+        Assert.True(body.RootElement.TryGetProperty("commit", out _));
+        Assert.DoesNotContain('+', body.RootElement.GetProperty("version").GetString()!);
+    }
+
+    [Fact]
     public async Task Ready_reports_unhealthy_when_a_migration_is_pending()
     {
         // Rolling the history back by one row simulates a pending migration; the check must notice it.

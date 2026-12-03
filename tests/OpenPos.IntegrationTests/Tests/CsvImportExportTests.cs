@@ -26,6 +26,13 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         return await GetJobAsync(admin, id);
     }
 
+    private async Task<JsonNode> GetRowsAsync(HttpClient admin, string url) 
+    {
+        var response = await admin.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await ReadAsync(response);
+    }
+
     private static async Task<HashSet<string>> IssuesAsync(HttpClient admin, Guid id)
     {
         var report = await admin.GetStringAsync($"/api/v1/imports/{id}/errors.csv");
@@ -104,6 +111,96 @@ public sealed class CsvImportExportTests(OpenPosFixture fixture) : CatalogTestBa
         Assert.Equal(997, (await ScalarAsync<long>("SELECT count(*) FROM catalog.product_variants")));
         Assert.Equal(997, (await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'product.created'")));
         Assert.Equivalent(new[] { "11:MISSING_REQUIRED", "21:INVALID_DECIMAL", "31:MISSING_REQUIRED" }, (await IssuesAsync(admin, id)));
+    }
+
+    [Fact]
+    public async Task Rows_lists_valid_error_and_warning_rows_with_values_and_issues_and_pages_by_row()
+    {
+        var admin = await CreateAdminClientAsync();
+        var csv = CsvHeader
+            + "OK-1,Bueno,,,100.5\n"
+            + "BAD-1,,,,100\n"
+            + "WARN-1,Con categoria,Nueva > Sub,,50\n"
+            + "OK-2,Otro,,,7\n";
+        var id = await RunToValidatedAsync(admin, csv, createCategories: true);
+
+        var all = await GetRowsAsync(admin, $"/api/v1/imports/{id}/rows");
+
+        var data = all["data"]!.AsArray();
+        Assert.Equal([2, 3, 4, 5], data.Select(node => node!["row"]!.GetValue<int>()));
+        Assert.Equal(["VALID", "ERROR", "WARNING", "VALID"], data.Select(node => node!["status"]!.GetValue<string>()));
+        Assert.Equal(["CREATE", "INVALID", "CREATE", "CREATE"], data.Select(node => node!["action"]!.GetValue<string>()));
+        Assert.Equal("OK-1", data[0]!["sku"]!.GetValue<string>());
+        Assert.Equal("100.5000", data[0]!["values"]!["price"]!.GetValue<string>());
+        Assert.Equal("Bueno", data[0]!["values"]!["name"]!.GetValue<string>());
+        Assert.Empty(data[0]!["issues"]!.AsArray());
+        Assert.Equal("MISSING_REQUIRED", data[1]!["issues"]![0]!["code"]!.GetValue<string>());
+        Assert.Equal("ERROR", data[1]!["issues"]![0]!["severity"]!.GetValue<string>());
+        Assert.Equal("CATEGORY_WILL_BE_CREATED", data[2]!["issues"]![0]!["code"]!.GetValue<string>());
+        Assert.Equal("WARNING", data[2]!["issues"]![0]!["severity"]!.GetValue<string>());
+        Assert.Null(all["next_cursor"]);
+
+        var errors = await GetRowsAsync(admin, $"/api/v1/imports/{id}/rows?status=error");
+        Assert.Equal([3], errors["data"]!.AsArray().Select(node => node!["row"]!.GetValue<int>()));
+
+        var first = await GetRowsAsync(admin, $"/api/v1/imports/{id}/rows?limit=3");
+        Assert.Equal([2, 3, 4], first["data"]!.AsArray().Select(node => node!["row"]!.GetValue<int>()));
+        var second = await GetRowsAsync(admin, $"/api/v1/imports/{id}/rows?limit=3&cursor={first["next_cursor"]!.GetValue<string>()}");
+        Assert.Equal([5], second["data"]!.AsArray().Select(node => node!["row"]!.GetValue<int>()));
+        Assert.Null(second["next_cursor"]);
+    }
+
+    [Fact]
+    public async Task Rows_rejects_a_malformed_cursor_and_an_unknown_status_and_an_unknown_job()
+    {
+        var admin = await CreateAdminClientAsync();
+        var id = await RunToValidatedAsync(admin, CsvHeader + "OK-1,Bueno,,,10\n");
+
+        var cursor = await admin.GetAsync($"/api/v1/imports/{id}/rows?cursor=not-a-cursor");
+        var status = await admin.GetAsync($"/api/v1/imports/{id}/rows?status=zzz");
+        var missing = await admin.GetAsync($"/api/v1/imports/{Guid.NewGuid()}/rows");
+
+        Assert.Equal(HttpStatusCode.BadRequest, cursor.StatusCode);
+        var cursorProblem = await ReadAsync(cursor);
+        Assert.Equal("VALIDATION_FAILED", cursorProblem["code"]!.GetValue<string>());
+        Assert.Equal("cursor", cursorProblem["errors"]![0]!["field"]!.GetValue<string>());
+        Assert.Equal("invalid_cursor", cursorProblem["errors"]![0]!["code"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.BadRequest, status.StatusCode);
+        Assert.Equal("status", (await ReadAsync(status))["errors"]![0]!["field"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task Revalidating_replaces_the_rows_and_applying_deletes_them()
+    {
+        var admin = await CreateAdminClientAsync();
+        var id = await RunToValidatedAsync(admin, CsvHeader + "OK-1,Bueno,,,10\nOK-2,Otro,,,20\n");
+        Assert.Equal(2, await ScalarAsync<long>("SELECT count(*) FROM catalog.import_job_rows WHERE job_id = @id", ("id", id)));
+        await ExecuteSqlAsync($"UPDATE catalog.import_jobs SET status = 'UPLOADED', claimed_at = NULL WHERE id = '{id}'");
+        Assert.Equal(1, await RunImportJobsAsync());
+        Assert.Equal(2, await ScalarAsync<long>("SELECT count(*) FROM catalog.import_job_rows WHERE job_id = @id", ("id", id)));
+
+        var applied = await ApplyAsync(admin, id);
+
+        Assert.Equal("COMPLETED", applied["status"]!.GetValue<string>());
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM catalog.import_job_rows WHERE job_id = @id", ("id", id)));
+        Assert.Empty((await GetRowsAsync(admin, $"/api/v1/imports/{id}/rows"))["data"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task A_thousand_row_validation_stores_every_row()
+    {
+        var admin = await CreateAdminClientAsync();
+        var csv = new StringBuilder(CsvHeader);
+        for (var i = 1; i <= 1000; i++)
+        {
+            csv.Append($"BULK-{i},Producto {i},,,{i}\n");
+        }
+
+        var id = await RunToValidatedAsync(admin, csv.ToString());
+
+        Assert.Equal(1000, await ScalarAsync<long>("SELECT count(*) FROM catalog.import_job_rows WHERE job_id = @id", ("id", id)));
+        Assert.Equal(200, (await GetRowsAsync(admin, $"/api/v1/imports/{id}/rows?limit=500"))["data"]!.AsArray().Count);
     }
 
     [Fact]

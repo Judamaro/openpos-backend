@@ -13,4 +13,7 @@ public sealed class RateLimitOptions
 
     /// <summary>Gets or sets the requests per minute of each API key (600 by default).</summary>
     public int ApiKeyPerMinute { get; set; } = 600;
+
+    /// <summary>Gets or sets where the counters live: <see cref="RateLimitStoreKind.Postgres"/> (shared by all replicas, the default) or <see cref="RateLimitStoreKind.Memory"/>.</summary>
+    public RateLimitStoreKind Store { get; set; } = RateLimitStoreKind.Postgres;
 }

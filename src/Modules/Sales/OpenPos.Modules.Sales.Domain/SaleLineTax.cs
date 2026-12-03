@@ -3,15 +3,13 @@
 namespace OpenPos.Modules.Sales.Domain;
 
 /// <summary>A tax applied to a line (<c>sale_line_taxes</c>): a copy of the rate with the base and the amount (CFG-05 RN-5).</summary>
-public sealed class SaleLineTax
+public sealed class SaleLineTax : VersionedEntity<Guid>
 {
     /// <summary>Required by Entity Framework Core.</summary>
     private SaleLineTax()
     {
     }
 
-    /// <summary>Gets the id.</summary>
-    public Guid Id { get; private set; }
 
     /// <summary>Gets the sale line identifier.</summary>
     public Guid SaleLineId { get; private set; }

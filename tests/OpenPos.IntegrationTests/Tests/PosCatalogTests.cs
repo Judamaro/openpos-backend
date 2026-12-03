@@ -142,6 +142,20 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
     }
 
     [Fact]
+    public async Task Queries_with_like_wildcards_match_them_literally()
+    {
+        var admin = await CreateAdminClientAsync();
+        var response = await admin.PostAsJsonAsync("/api/v1/products", new { name = "Gaseosa 50% extra", variant = new { sku = "PROMO_01", price = "3000" } }, Json);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        response = await admin.PostAsJsonAsync("/api/v1/products", new { name = "Gaseosa 500 ml", variant = new { sku = "PROMOX01", price = "2500" } }, Json);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var cashier = await CashierAsync();
+
+        // "_" in the SKU prefix and the name substring is a literal underscore, not a one-character wildcard (PROMOX01 must not match).
+        Assert.Equal(new[] { "Gaseosa 50% extra" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=promo_"))).Pipe(Names));
+    }
+
+    [Fact]
     public async Task Exact_matches_come_first_then_the_thirty_day_sales_frequency()
     {
         var admin = await CreateAdminClientAsync();
@@ -173,6 +187,21 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
         Assert.Equal(new[] { "Queso costeño", "Queso de juguete" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=queso"))).Pipe(Names));
         Assert.Single((await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=queso&limit=1")))["data"]!.AsArray());
         Assert.Equal(new[] { "Queso costeño" }, (await ReadAsync(await cashier.GetAsync($"/api/v1/pos/search?q=queso&category_id={lacteos["id"]!.GetValue<Guid>()}"))).Pipe(Names));
+    }
+
+    [Fact]
+    public async Task A_query_shorter_than_three_characters_matches_word_prefixes_only()
+    {
+        var admin = await CreateAdminClientAsync();
+        await CreateProductAsync(admin, "Té verde");
+        await CreateProductAsync(admin, "Leche entera"); // "te" only inside a word: a substring match, not a word prefix
+        await CreateProductAsync(admin, "Aceite", sku: "ACE-1");
+        var cashier = await CashierAsync();
+
+        Assert.Equal(new[] { "Té verde" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=te"))).Pipe(Names));
+        Assert.Equal(new[] { "Té verde" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=" + Uri.EscapeDataString("té")))).Pipe(Names));
+        Assert.Equal(new[] { "Aceite" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=ac"))).Pipe(Names));
+        Assert.Contains("Leche entera", (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=che"))).Pipe(Names)); // three characters: substring still works
     }
 
     [Fact]

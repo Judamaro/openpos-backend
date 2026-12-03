@@ -8,6 +8,7 @@ global using OpenPos.Modules.Sales.Domain;
 global using OpenPos.Modules.Sales.Domain.Pricing;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.ValueObjects;
+global using OpenPos.Modules.Sales.Application.Payments;
 global using OpenPos.Modules.Sales.Application.Receipts;
 global using OpenPos.Modules.Sales.Application.Printing;
 global using OpenPos.Modules.Sales.Domain.Printing;

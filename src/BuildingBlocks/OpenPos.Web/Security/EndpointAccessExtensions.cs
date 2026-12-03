@@ -101,6 +101,15 @@ public static class EndpointAccessExtensions
         where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new RequiresIfMatchMetadata());
 
+    /// <summary>Documents the <c>sort</c> query parameter of a list endpoint: the OpenAPI parameter gets the description of its allowed fields.</summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint builder.</param>
+    /// <param name="description">The text of the parameter, normally <c>SortDefinition.Description</c>.</param>
+    /// <returns>The same <paramref name="builder"/> for chaining.</returns>
+    public static TBuilder WithSort<TBuilder>(this TBuilder builder, string description)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new SortableEndpointMetadata(description));
+
     /// <summary>True when the endpoint declares one of the three access policies (checked by architecture tests).</summary>
     /// <param name="metadata">The endpoint metadata.</param>
     /// <returns><see langword="true"/> when a permission, authenticated-user or anonymous-public policy is present.</returns>

@@ -75,6 +75,8 @@
   <data name="BACKUP_NEWER_THAN_CORE" xml:space="preserve"><value>The backup is newer than this version of the system</value></data>
   <data name="BACKUP_NOT_CONFIGURED" xml:space="preserve"><value>Backups require the encryption key to be configured</value></data>
   <data name="BACKUP_INCOMPATIBLE" xml:space="preserve"><value>The backup does not fit the current database structure</value></data>
+  <data name="PASSWORD_RESET_REQUIRED" xml:space="preserve"><value>The password of the account must be reset by an administrator</value></data>
+  <data name="IMPORT_TARGET_NOT_FRESH" xml:space="preserve"><value>The installation is not fresh</value></data>
   <data name="MAINTENANCE_MODE" xml:space="preserve"><value>The system is under maintenance</value></data>
   <data name="IDEMPOTENCY_CONFLICT" xml:space="preserve"><value>The idempotency key was already used with a different request</value></data>
   <data name="RECEIPT_TOKEN_EXPIRED" xml:space="preserve"><value>The receipt link has expired</value></data>

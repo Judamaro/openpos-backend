@@ -20,14 +20,16 @@ internal static class SalesPaymentEndpoints
                 [FromQuery(Name = "branch_id")] Guid? branchId,
                 int? limit,
                 string? cursor,
+                string? sort,
                 IDispatcher dispatcher,
                 CancellationToken ct) =>
                 ParseStatus(status, out var saleStatus)
                     ? (await dispatcher.Query(
-                        new SearchSalesQuery(new SaleSearchCriteria(ticketNumber, from, to, total, customerId, referenceLast4, saleStatus, branchId, null, limit, cursor)),
+                        new SearchSalesQuery(new SaleSearchCriteria(ticketNumber, from, to, total, customerId, referenceLast4, saleStatus, branchId, null, limit, cursor, sort)),
                         ct)).ToHttpResult(page => Results.Ok(new { data = page.Data, next_cursor = page.NextCursor }))
                     : Error.Validation("status", "is not a sale status", "invalid").ToProblem())
-            .WithSummary("Searches sales by ticket_number, from/to, total, customer_id, reference_last4 (last 4 of a payment reference) and status; cursor pagination, branch scope")
+            .WithSummary("Searches sales by ticket_number, from/to, total, customer_id, reference_last4 (last 4 of a payment reference) and status; cursor pagination, sort (see the parameter), branch scope")
+            .WithSort(SalesQueries.Sort.Description)
             .RequirePermission(PermissionCodes.SalesCreate);
 
         sales.MapPost("/{id:guid}/complete", async (Guid id, CompleteSaleRequest body, ExpectedVersion version, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>

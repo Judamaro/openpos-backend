@@ -6,13 +6,6 @@ namespace OpenPos.Modules.Platform.Infrastructure.Backups;
 /// <param name="migrators">Every registered module migrator.</param>
 internal sealed class MigrationInventory(IEnumerable<IModuleMigrator> migrators)
 {
-    /// <summary>Gets the version of the running core, written to every backup.</summary>
-    public static string CoreVersion { get; } =
-        typeof(MigrationInventory).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion
-        ?? typeof(MigrationInventory).Assembly.GetName().Version?.ToString()
-        ?? "unknown";
-
     /// <summary>Lists the migrations compiled into the code, per schema.</summary>
     /// <returns>The migrations, oldest first.</returns>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Known() =>

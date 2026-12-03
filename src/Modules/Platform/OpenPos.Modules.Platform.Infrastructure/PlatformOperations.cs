@@ -8,10 +8,14 @@ namespace OpenPos.Modules.Platform.Infrastructure;
 /// </summary>
 /// <param name="backups">The backup service.</param>
 /// <param name="bundles">The export bundle definitions.</param>
-public sealed class PlatformOperations(IBackupService backups, IEnumerable<IExportBundleDefinition> bundles)
+/// <param name="services">The service provider of the scope, for the import (its service is internal to the module).</param>
+public sealed class PlatformOperations(IBackupService backups, IEnumerable<IExportBundleDefinition> bundles, IServiceProvider services)
 {
     /// <summary>The phrase that confirms a restore, the same one the API asks for.</summary>
     public const string RestoreConfirmationPhrase = RestoreBackupCommand.ConfirmationPhrase;
+
+    /// <summary>The phrase that confirms <c>pos import-full</c> when <c>--yes</c> is not given.</summary>
+    public const string ImportConfirmationPhrase = "IMPORTAR";
 
     /// <summary>Takes a manual backup now.</summary>
     /// <param name="cancellationToken">Token that cancels the operation.</param>
@@ -50,4 +54,14 @@ public sealed class PlatformOperations(IBackupService backups, IEnumerable<IExpo
         await File.WriteAllBytesAsync(output, built.File.Content, cancellationToken);
         return new ExportSummary(built.RecordCount, built.File.Content.Length, parameters.Encrypted);
     }
+
+    /// <summary>Loads an export-all bundle into a fresh installation (OSS-05).</summary>
+    /// <param name="path">The <c>.zip</c> or <c>.zip.enc</c> bundle.</param>
+    /// <param name="password">The password of an encrypted bundle, or null.</param>
+    /// <param name="administratorUsername">The administrator to create (or take over) in the new installation.</param>
+    /// <param name="administratorPassword">The password of that administrator.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>What was loaded, or why the import was refused.</returns>
+    public Task<Result<ImportFullSummary>> ImportFullAsync(string path, string? password, string administratorUsername, string administratorPassword, CancellationToken cancellationToken) =>
+        services.GetRequiredService<FullImportService>().ImportAsync(path, password, administratorUsername, administratorPassword, cancellationToken);
 }

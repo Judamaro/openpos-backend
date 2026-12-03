@@ -23,7 +23,7 @@ public static class OpenApiSetup
                 document.Info = new OpenApiInfo
                 {
                     Title = "OpenPOS API",
-                    Version = "v1",
+                    Version = AppVersion.Version,
                     Description = "REST API of OpenPOS. Errors use application/problem+json (RFC 9457) with a stable `code`.",
                     License = new OpenApiLicense { Name = "AGPL-3.0-or-later", Identifier = "AGPL-3.0-or-later" },
                 };
@@ -66,6 +66,12 @@ public static class OpenApiSetup
                 operation.Extensions["x-accepts-if-match"] = new JsonNodeExtension(JsonValue.Create(ifMatch));
 
                 operation.Parameters ??= [];
+                if (metadata.OfType<SortableEndpointMetadata>().FirstOrDefault() is { } sortable
+                    && operation.Parameters.FirstOrDefault(parameter => parameter.Name == "sort") is OpenApiParameter sortParameter)
+                {
+                    sortParameter.Description = sortable.Description;
+                }
+
                 if (idempotent)
                 {
                     operation.Parameters.Add(HeaderParameter("Idempotency-Key", "UUID. Same key and body replays the original response; a different body returns 409 IDEMPOTENCY_CONFLICT."));

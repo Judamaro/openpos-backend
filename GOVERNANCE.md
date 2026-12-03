@@ -32,6 +32,18 @@ emeritus status; they can return on request.
 Releases follow semantic versioning. A release needs green CI, up-to-date migrations (forward-only) and release notes that
 list breaking changes and migrations.
 
+The product version comes from git tags `vX.Y.Z` (read at build time by MinVer); there is no version number to edit in the
+code. Without a tag, builds are `0.1.0-alpha.0.N+<sha>`. To cut a release:
+
+1. Move the `[Unreleased]` entries of [CHANGELOG.md](CHANGELOG.md) under a new `[X.Y.Z] - YYYY-MM-DD` heading, list breaking
+   changes and migrations, update the compare links at the bottom, and commit it.
+2. Tag that commit with an annotated tag: `git tag -a vX.Y.Z -m "OpenPOS X.Y.Z"`.
+3. Push the commit and the tag: `git push origin main vX.Y.Z`.
+4. Build the images from the tagged commit, passing the version (without the `v`) and the commit:
+   `docker build -f deploy/docker/Dockerfile.api --build-arg VERSION=X.Y.Z --build-arg GIT_SHA=$(git rev-parse HEAD) -t openpos-api:X.Y.Z .`
+   and the same for `Dockerfile.worker`.
+5. Check the result: `GET /api/v1/system/version` must answer `X.Y.Z` and the commit, and `pos --version` prints `X.Y.Z+<sha>`.
+
 ## Security
 
 Vulnerabilities are handled privately according to [SECURITY.md](SECURITY.md).

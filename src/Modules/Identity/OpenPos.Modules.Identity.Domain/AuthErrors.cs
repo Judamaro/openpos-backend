@@ -17,6 +17,11 @@ public static class AuthErrors
     /// <returns>INVALID_CREDENTIALS.</returns>
     public static Error WrongCurrentPassword() => Error.From(ErrorCodes.InvalidCredentials, detail: "The current password is not correct");
 
+    /// <summary>The account came from a data import and has no usable password: an administrator must reset it.</summary>
+    /// <returns>PASSWORD_RESET_REQUIRED.</returns>
+    public static Error PasswordResetRequired() =>
+        Error.From(ErrorCodes.PasswordResetRequired, detail: "The password of this account was not carried over by the data import; ask an administrator to reset it");
+
     /// <summary>The account is locked after too many failed attempts.</summary>
     /// <returns>ACCOUNT_LOCKED.</returns>
     public static Error AccountLocked() => Error.From(ErrorCodes.AccountLocked, detail: "The account is locked after too many failed attempts");

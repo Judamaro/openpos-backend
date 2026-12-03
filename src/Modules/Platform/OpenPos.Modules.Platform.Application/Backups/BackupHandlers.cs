@@ -26,22 +26,8 @@ internal sealed class BackupHandlers(
     /// <inheritdoc />
     public async Task<Result<CursorPage<BackupDto>>> Handle(ListBackupsQuery query, CancellationToken cancellationToken)
     {
-        (DateTimeOffset, Guid)? before = null;
-        if (!string.IsNullOrWhiteSpace(query.Cursor))
-        {
-            if (!CursorCodec.TryDecode<BackupCursor>(query.Cursor, out var position))
-            {
-                return Error.Validation("cursor", "is not a valid cursor", "invalid");
-            }
-
-            before = (position.StartedAt, position.Id);
-        }
-
-        var limit = PageLimits.Normalize(query.Limit);
-        var rows = await repository.ListAsync(before, limit + 1, cancellationToken);
-        var page = rows.Take(limit).ToList();
-        var next = rows.Count > limit ? CursorCodec.Encode(new BackupCursor(page[^1].StartedAt, page[^1].Id)) : null;
-        return new CursorPage<BackupDto>([.. page.Select(BackupDto.From)], next);
+        Result<CursorPage<Backup>> page = await repository.ListAsync(query.Sort, query.Cursor, PageLimits.Normalize(query.Limit), cancellationToken);
+        return page.IsFailure ? page.Error : new CursorPage<BackupDto>([.. page.Value.Data.Select(BackupDto.From)], page.Value.NextCursor);
     }
 
     /// <inheritdoc />

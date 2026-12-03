@@ -6,6 +6,15 @@ namespace OpenPos.Modules.Platform.Infrastructure.Audit;
 /// <param name="session">The database session.</param>
 internal sealed class AuditReader(IDbSession session) : IAuditReader
 {
+    /// <summary>
+    /// The sorts of <c>GET /audit</c>: the hash-chain sequence (default, newest first) or the creation time. Only these two are offered: the table is
+    /// partitioned by <c>created_at</c> and the chain is verified in <c>seq</c> order, so other columns would be expensive and meaningless.
+    /// </summary>
+    public static readonly SortDefinition<Row> Sort = new(
+        [new("created_at", "created_at", SortType.Timestamp, row => row.CreatedAt)],
+        new("seq", "seq", SortType.Integer, row => row.Seq),
+        "-seq");
+
     private const string Columns =
         "id, seq, created_at, actor_id, authorized_by, terminal_id, branch_id, ip, user_agent, action, entity_type, entity_id, before::text AS before, after::text AS after, request_id, prev_hash, hash";
 
@@ -20,13 +29,23 @@ internal sealed class AuditReader(IDbSession session) : IAuditReader
         """;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<AuditEntryDto>> ListAsync(AuditFilter filter, long? after, int limit, CancellationToken cancellationToken)
+    public async Task<Result<CursorPage<AuditEntryDto>>> ListAsync(AuditFilter filter, string? sort, string? cursor, int limit, CancellationToken cancellationToken)
     {
-        var rows = await session.QueryAsync<Row>(
-            $"SELECT {Columns} FROM platform.audit_log {Where} AND (@after::bigint IS NULL OR seq < @after) ORDER BY seq DESC LIMIT @limit",
-            Parameters(filter, after, limit + 1),
-            cancellationToken);
-        return [.. rows.Select(row => row.ToDto())];
+        Result<SortPlan<Row>> planned = Sort.Prepare(sort, cursor);
+        if (planned.IsFailure)
+        {
+            return planned.Error;
+        }
+
+        var plan = planned.Value;
+        var parameters = new DynamicParameters(Parameters(filter, null, limit + 1));
+        parameters.AddDynamicParams(plan.Keyset.Parameters);
+        var rows = (await session.QueryAsync<Row>(
+            $"SELECT {Columns} FROM platform.audit_log {Where} AND {plan.Keyset.Sql} ORDER BY {plan.OrderBy} LIMIT @limit",
+            parameters,
+            cancellationToken)).ToList();
+        var page = rows.Take(limit).ToList();
+        return new CursorPage<AuditEntryDto>([.. page.Select(row => row.ToDto())], rows.Count > limit ? plan.EncodeCursor(page[^1]) : null);
     }
 
     /// <inheritdoc />
@@ -82,7 +101,7 @@ internal sealed class AuditReader(IDbSession session) : IAuditReader
         limit,
     };
 
-    private sealed class Row
+    internal sealed class Row
     {
         public Guid Id { get; set; }
 

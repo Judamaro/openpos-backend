@@ -58,7 +58,7 @@ openpos-backend
 │   └── Hosts/
 │       ├── OpenPos.Api/                      ASP.NET Core host: composes the modules, middleware, OpenAPI, health checks
 │       ├── OpenPos.Worker/                   Outbox dispatch loop and scheduled jobs
-│       └── OpenPos.Cli/                      `pos` command: migrate, backup, restore, export-all
+│       └── OpenPos.Cli/                      `pos` command: migrate, backup, restore, export-all, import-full
 └── tests/
     ├── OpenPos.SharedKernel.Tests/           Unit tests of the building blocks
     ├── OpenPos.Modules.<Module>.Tests/       Unit tests of the domain and application of each module
@@ -188,6 +188,11 @@ server; some commands accept a client-generated UUIDv7 `id` so offline clients c
 money is `numeric(19,4)` and quantities `numeric(19,3)`, and aggregates carry an integer `version` used as optimistic concurrency token
 and exposed as `ETag`. The tables below list the main columns only. Each schema also holds the EF Core `__ef_migrations_history`.
 
+Every business table also has the standard audit columns `created_at`, `updated_at` (both `timestamptz`, default `now()`), `created_by` (`uuid`,
+`NULL` means the system) and `version` (`integer`, default 1; incremented on every update), stamped by `ModuleDbContext`. Catalogs, join tables and
+singleton settings keep their natural key (no extra `id`). Ledgers, projections, counters and infrastructure tables are exempt; the reviewed list
+is in `SchemaConventionTests` (see ADR 0011, F9c), which fails when a table lacks the columns.
+
 **Append-only ledgers**: `inventory.stock_movements`, `cash.cash_session_entries`, `cash.cash_movements` and `platform.audit_log` are
 insert-only for the application role, and `sales.payments` only allows updating `status` and `updated_at`. A correction is a new reversing row.
 
@@ -277,7 +282,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | `sales` | id, branch_id, register_id, cash_session_id, cashier_id, customer_id, status, ticket_number, currency, subtotal, discount_total, tax_total, total, rounding_adjustment, paid_total, change_total, completed_at, voided_at, void_reason, authorized_by, version |
 | `sale_lines` | id, sale_id, line_no, variant_id, sku and name snapshots, quantity, unit_price, unit_cost_snapshot, discount, net_amount, tax_amount, total, tax_profile_snapshot |
 | `sale_line_taxes` | sale_line_id, tax_rate_id, sequence, name, rate, base, amount |
-| `payments` | id, sale_id, cash_session_id, method_id, kind_snapshot, position, amount, tendered_amount, change_amount, reference, status |
+| `payments` | id, sale_id, cash_session_id, method_id, kind_snapshot, position, amount, tendered_amount, change_amount, reference, card_brand, last4, status |
 | `printers`, `print_templates` | Printers per branch (connection, paper width, codepage) and receipt templates |
 | `discount_reasons`, `void_reasons` | Reason catalogs (reference data) |
 
@@ -358,6 +363,7 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | POST | `/imports/products` | `catalog.import` | Uploads a products CSV (multipart); `202` with a job |
 | GET | `/imports/templates/products.csv` | `catalog.import` | CSV template |
 | GET | `/imports/{id}`, `/imports/{id}/errors.csv` | `catalog.import` | Job state and error report |
+| GET | `/imports/{id}/rows` | `catalog.import` | Validation result row by row (`status` VALID, ERROR or WARNING, `cursor`, `limit`); removed once the job is applied |
 | POST | `/imports/{id}/apply` | `catalog.import` | Applies a validated job in the background |
 | GET | `/exports/products.csv` | `catalog.export` | Catalog export |
 | GET | `/pos/lookup` | `pos.catalog.read` | Resolves a scanned code (barcode, SKU or scale barcode) |
@@ -413,7 +419,7 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | Method | Route | Permission | Description |
 | --- | --- | --- | --- |
 | POST | `/sales` | `sales.create` | Creates a DRAFT in the open cash session of the terminal's register, `Idempotency-Key` |
-| GET | `/sales` | `sales.create` | Search by ticket, dates, total, customer, payment reference and status |
+| GET | `/sales` | `sales.create` | Search by ticket, dates, total, customer, payment reference or card last four (`reference_last4`) and status |
 | GET | `/sales/{id}` | `sales.create` | Sale with lines, taxes and totals (ETag = version) |
 | POST | `/sales/{id}/customer`, `/discard` | `sales.create` | Assigns the customer or discards a DRAFT, `If-Match` |
 | POST, PATCH, DELETE | `/sales/{id}/lines`, `/lines/{lineId}` | `sales.create` | Add, change quantity or price, remove; `sales.price.override` and `sales.line.remove_after_print` (handler), `If-Match` |
@@ -444,6 +450,7 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET | `/backups/{backupId}/download` | `system.backups.manage` | Encrypted backup file |
 | POST | `/backups/{backupId}/restore` | `system.backups.manage` | Restore (see [Backups](#backups-restore-and-full-export)) |
 | GET, PUT | `/settings/backups` | `system.backups.manage` | Schedule and retention, `If-Match` on PUT |
+| GET | `/system/version` | (public) | Product version, commit and API version |
 | POST | `/system/export-all` | `system.data.export_all` | Queues the full data export; `202` with a job |
 
 ### Conventions
@@ -492,9 +499,20 @@ stored, so they can be retried with the same key. Without the header the command
 
 * **Pagination**: lists use cursors, `?limit=` (default 50, at most 200) and `?cursor=`, and answer `{ "data": [...], "next_cursor": "..." }`
   (`null` on the last page).
+* **Sorting**: paginated lists accept `?sort=` with up to two comma-separated fields, `-` for descending (`?sort=-total,ticket_number`); `id`
+  (or the list's unique key) is always the last tie-breaker, so paging never repeats or skips a row. The allowed fields are in the description of the
+  `sort` parameter in the OpenAPI document: `/products` (`name`, `sku`, `price`, `created_at`, `updated_at`; default `name`), `/sales` and
+  `/customers/{id}/sales` (`completed_at`, `total`, `ticket_number`; default `-completed_at`), `/stock` (`on_hand`, `updated_at`, `variant_id`; default
+  `variant_id`), `/stock/{variantId}/movements` (`created_at`; default `-created_at`), `/stock-adjustments` (`created_at`, `number`; default `-number`),
+  `/stock-alerts` (`triggered_at`), `/stock-discrepancies` (`created_at`), `/users` (`username`, `full_name`, `created_at`; default `username`),
+  `/audit` (`seq`, `created_at`; default `-seq`) and `/backups` (`started_at`; default `-started_at`). An unknown or repeated field is
+  `400 VALIDATION_FAILED` with field `sort` and code `invalid_sort`. A cursor is only valid for the sort that issued it: a malformed cursor, or one
+  used with another sort, is `400 VALIDATION_FAILED` with field `cursor` and code `invalid_cursor` on every paginated list.
 * **`X-Request-Id`**: accepted when it is 1 to 64 letters, digits, `-`, `_` or `.`; otherwise generated. Always returned and written in the logs and the audit trail.
 * **Rate limits**: public endpoints 120 requests per minute per IP and API keys 600 per minute per key (`RateLimiting:*`). Every limited response
-  carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`; a rejected request is `429 RATE_LIMITED` with `Retry-After`.
+  carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`; a rejected request is `429 RATE_LIMITED` with `Retry-After`. The counters live
+  in PostgreSQL by default (`RateLimiting__Store=Postgres`), so several API replicas share one limit; if the database cannot be reached the request is
+  let through and a warning is logged. The worker purges counters older than an hour.
   Failed sign-ins also lock accounts, PINs per terminal and IPs (`ACCOUNT_LOCKED`, `PIN_LOCKED_ON_TERMINAL`).
 * **Supervisor override**: a cashier asks `POST /auth/override` for a single-use token (60 seconds) for one sensitive permission and sends it as
   `X-Override-Token` on the protected call (for example a discount above the role limit or a void). The use is audited with the supervisor as `authorized_by`.
@@ -1130,6 +1148,8 @@ sequenceDiagram
 
 `POST /api/v1/imports/products`, `GET /api/v1/imports/{id}` and `POST /api/v1/imports/{id}/apply`. Validation and application run in the Worker
 (`catalog.import-jobs`, every 2 seconds); a job is claimed with `FOR UPDATE SKIP LOCKED` and claims older than 30 minutes are released.
+Validation also stores one row per CSV line in `catalog.import_job_rows` (status `VALID`, `ERROR` or `WARNING`, the action, the values read and the issues), written with binary COPY and
+replaced on every validation. `GET /api/v1/imports/{id}/rows?status=&cursor=&limit=` pages through them by row number; they are deleted when the job is applied.
 
 ```mermaid
 sequenceDiagram
@@ -1169,6 +1189,7 @@ sequenceDiagram
     Catalog->>Assets: Open the CSV
     Catalog->>Catalog: Plan every row without writing (create, update, unchanged, error)
     Catalog->>Assets: Save errors.csv when there are issues
+    Catalog->>DB: Replace the rows of the job in import_job_rows (COPY)
     Catalog->>DB: UPDATE job VALIDATED with the counters (FAILED when the file cannot be read)
 
     Client->>API: GET /api/v1/imports/{id}
@@ -1190,6 +1211,7 @@ sequenceDiagram
         Catalog->>DB: UPDATE job FAILED (nothing applied)
     else
         Catalog->>DB: Create and update products and variants in batches of 1,000, outbox product.created, product.updated, price.changed
+        Catalog->>DB: DELETE the import_job_rows of the job
         Catalog->>DB: UPDATE job COMPLETED, audit, outbox import.completed
     end
     Client->>API: GET /api/v1/imports/{id}
@@ -1296,6 +1318,7 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `Assets__Path` | Folder of the asset store (logo, pictures, import files, exports); default `assets`, compose: the `assets` volume at `/data/assets` |
 | `Cors__AllowedOrigins__0` ... | Allowed browser origins (no origin is allowed when the list is empty) |
 | `RateLimiting__PublicPerMinute`, `RateLimiting__ApiKeyPerMinute` | Per-IP limit of public endpoints (120) and per-API-key limit (600) |
+| `RateLimiting__Store` | `Postgres` (default): counters in `platform.rate_limit_counters`, shared by every API replica; `Memory`: per process (single replica) |
 | `Backups__EncryptionKey` | AES-256 key of the backups, base64 of 32 bytes (`openssl rand -base64 32`). Never stored in the database; without it backups refuse to run |
 | `Backups__Path` | Backup folder, default `backups` (compose: the `backups` volume at `/data/backups`) |
 | `Backups__RestartAfterRestore` | Stops the API 2 seconds after a restore through the API so the orchestrator restarts it (default `false`) |
@@ -1374,6 +1397,19 @@ curl -sX POST localhost:8080/api/v1/auth/login -H 'content-type: application/jso
 Passwords need 10 to 128 characters, must not be in the embedded list of compromised passwords and must not contain the username or
 the business name. Terminals are paired with `POST /api/v1/registers/{id}/pairing-codes` followed by `POST /api/v1/terminals/pair`.
 
+## Versioning
+
+The product version comes from git tags `vX.Y.Z` (MinVer); builds without a tag are `0.1.0-alpha.0.N+<sha>`. See
+[GOVERNANCE.md](GOVERNANCE.md#releases) for how a release is cut. You can read the version of a running instance with:
+
+- `GET /api/v1/system/version` (public, also available before setup and during maintenance): `{ "version", "commit", "api_version" }`.
+  The same version is the `info.version` of the OpenAPI document.
+- `pos --version`, which prints the full version with the commit (`1.2.0+abc123`). Backups record it as `core_version`.
+
+This is not the same as the other two "versions" of the project. The `v1` in `/api/v1` is the version of the HTTP contract and only
+changes on breaking API changes (`api_version` in the response above). The `version` field and `ETag` of a resource count its
+edits for optimistic concurrency (`If-Match`) and have nothing to do with the product release.
+
 ## Running locally
 
 Needs the .NET SDK pinned in `global.json` and a PostgreSQL 17 (`appsettings.Development.json` points to `localhost:5432`, database, user and password `openpos`
@@ -1402,13 +1438,31 @@ works without the API (it ships in the API image under `/app/cli`):
 docker compose exec api dotnet /app/cli/pos.dll backup
 docker compose exec api dotnet /app/cli/pos.dll restore --file /data/backups/openpos-....opbak --key "$BACKUPS__ENCRYPTIONKEY"
 docker compose exec api dotnet /app/cli/pos.dll export-all --output /data/backups/export.zip --password "a long passphrase"
-dotnet run --project src/Hosts/OpenPos.Cli -- backup      # from a source checkout: backup | restore --file --key [--yes] | export-all --output [--password] | migrate
+dotnet run --project src/Hosts/OpenPos.Cli -- backup      # from a source checkout: backup | restore --file --key [--yes] | export-all --output [--password] | import-full | migrate
 ```
 
 `POST /api/v1/backups/{id}/restore` needs the administrator's password and the phrase `RESTAURAR`; during a restore the API answers
 503 `MAINTENANCE_MODE` (health checks excepted). Restore connects with `ConnectionStrings__Migrations` when set (the hardened role cannot
 truncate the audit log). `POST /api/v1/system/export-all` queues a ZIP of CSV files without secrets (optional AES-256-GCM password) that is
 downloaded from `GET /api/v1/exports/{job_id}/download`.
+
+### Moving to another installation (`pos import-full`)
+
+An export-all bundle (the CLI command or the endpoint above) can be loaded into a **fresh** installation (no products, sales or customers, setup wizard
+not completed; the command refuses otherwise with `IMPORT_TARGET_NOT_FRESH`). Start the new stack so that its database exists, but do not run the wizard:
+
+```bash
+docker compose exec api dotnet /app/cli/pos.dll import-full --file /data/backups/export.zip.enc --password "a long passphrase" \
+  --admin-user owner --admin-password "a long administrator password" --yes
+```
+
+It migrates the database, validates the bundle before writing (format, core version not newer than this one, SHA-256, size and row count of every file,
+CSV columns against the live tables), then loads every entity and the assets in one transaction with maintenance mode on. A bad file, a wrong password or a
+tampered CSV changes nothing. Exports never contain secrets, so after an import: the administrator you passed is created (or taken over when the username
+exists in the bundle) and works at once; **every other user must have the password reset** by an administrator (`POST /api/v1/users/{id}/reset-password`;
+until then their login answers `401 PASSWORD_RESET_REQUIRED`), PINs are cleared, terminals must be paired again and API keys created again. The old audit
+log is not imported (its hash chain cannot be rebuilt); the new installation's chain gets a `system.data.imported` entry and verifies. Restart the API and
+the worker afterwards.
 
 ## Least-privilege database role
 
@@ -1454,6 +1508,31 @@ dotnet test --solution OpenPos.slnx
 from the specification plus generated ones computed by an independent exact-fraction reference), run next to random property tests; the ESC/POS receipts have
 byte-exact snapshots. Regenerate them after changing the generator with `OPENPOS_REGENERATE_GOLDEN=1 dotnet test --project tests/OpenPos.Modules.Sales.Tests`.
 The integration host runs as the restricted `openpos_app` role, like the compose file. [tests/README.md](tests/README.md) documents the fixtures and helpers.
+
+## Benchmarks
+
+`tests/OpenPos.Benchmarks` (BenchmarkDotNet, not a test project, so `dotnet test` skips it) starts a PostgreSQL container, boots the API in process, runs the
+setup wizard, seeds 50,000 products with one variant and one barcode each (so the search indexes are populated), pairs a terminal and creates a cashier with a
+PIN. Each request is measured on its own and the p95 is compared with the targets of the spec:
+
+| Benchmark | Target (p95) |
+| --- | --- |
+| `POST /auth/login` (password) and `POST /auth/pin-login` (paired terminal) | under 2 s |
+| `GET /pos/search` (name substring and accented query) | under 150 ms |
+| `GET /pos/lookup` (exact barcode and SKU) | under 50 ms |
+
+POS search (`GET /pos/search`) is accent and case insensitive and matches SKU prefixes, word prefixes of the name and brand (`te` finds `Té verde`) and, from
+three characters on, substrings inside a name (`che` finds `Leche`). A query of one or two characters uses only the indexed prefix matches, because the
+trigram index cannot serve it.
+
+```bash
+# Under podman (rootless) the container runtime needs these two variables; with Docker they are not needed.
+export DOCKER_HOST=unix:///run/user/1000/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
+dotnet run -c Release --project tests/OpenPos.Benchmarks
+```
+
+It takes about two minutes and prints the BenchmarkDotNet table (with `P95` and `Max` columns) followed by a p95 versus target summary; the exit code is 1 when a
+target is missed. Results go to `BenchmarkDotNet.Artifacts/` (ignored by git).
 
 ## Migrations
 

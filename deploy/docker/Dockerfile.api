@@ -1,30 +1,50 @@
 # syntax=docker/dockerfile:1
 # OpenPOS API image. Build from the repository root:
 #   docker build -f deploy/docker/Dockerfile.api -t openpos-api .
+# A release also passes the version and the commit (see GOVERNANCE.md):
+#   docker build -f deploy/docker/Dockerfile.api --build-arg VERSION=1.2.0 --build-arg GIT_SHA=$(git rev-parse HEAD) -t openpos-api:1.2.0 .
 # Multi-arch: docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/Dockerfile.api .
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG TARGETARCH
+# Product version (X.Y.Z, without the leading v) and commit: .git is not in the build context, so MinVer cannot read them.
+ARG VERSION=""
+ARG GIT_SHA=""
 WORKDIR /src
 
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
 
+# Version flags, only when the build args are set (an empty ARG must not reach MSBuild).
+RUN set -eu; \
+    flags=""; \
+    if [ -n "$VERSION" ]; then flags="$flags /p:MinVerVersionOverride=$VERSION"; fi; \
+    if [ -n "$GIT_SHA" ]; then flags="$flags /p:SourceRevisionId=$GIT_SHA"; fi; \
+    echo "$flags" > /tmp/version-flags
+
 # Restore and publish for the target architecture (cross-compiles natively on the build platform).
-RUN dotnet restore src/Hosts/OpenPos.Api/OpenPos.Api.csproj -a $TARGETARCH
+RUN dotnet restore src/Hosts/OpenPos.Api/OpenPos.Api.csproj -a $TARGETARCH $(cat /tmp/version-flags)
 RUN dotnet publish src/Hosts/OpenPos.Api/OpenPos.Api.csproj \
-      -c Release -a $TARGETARCH --no-restore -o /app/publish /p:UseAppHost=false
+      -c Release -a $TARGETARCH --no-restore -o /app/publish /p:UseAppHost=false $(cat /tmp/version-flags)
 
 # The operator command line (`pos backup`, `pos restore`, `pos export-all`) ships next to the API.
 RUN dotnet publish src/Hosts/OpenPos.Cli/OpenPos.Cli.csproj \
-      -c Release -a $TARGETARCH -o /app/cli /p:UseAppHost=false
+      -c Release -a $TARGETARCH -o /app/cli /p:UseAppHost=false $(cat /tmp/version-flags)
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+ARG VERSION=""
+ARG GIT_SHA=""
+LABEL org.opencontainers.image.title="OpenPOS API" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$GIT_SHA" \
+      org.opencontainers.image.source="https://github.com/openpos-dev/openpos-backend" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 WORKDIR /app
 
-# A TrueType font family for the PDF reports (PDFsharp bundles none).
+# A TrueType font family for the PDF reports (PDFsharp bundles none) and the GSSAPI library Npgsql probes when it connects
+# (without it every connection of the `pos` command line logs "Cannot load library libgssapi_krb5.so.2").
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core libgssapi-krb5-2 && rm -rf /var/lib/apt/lists/*
 
 # Writable locations for uploaded assets and backups (mount the named volumes here).
 RUN mkdir -p /data/assets /data/backups && chown -R $APP_UID:$APP_UID /data

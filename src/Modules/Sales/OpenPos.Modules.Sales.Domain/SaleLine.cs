@@ -24,7 +24,7 @@ public sealed record LineSpec(
     TaxProfileSnapshot TaxProfile);
 
 /// <summary>A line of a sale with the snapshots of what was sold (sku, name, price, tax profile) and the amounts the engine computed.</summary>
-public sealed class SaleLine : Entity<Guid>
+public sealed class SaleLine : VersionedEntity<Guid>
 {
     private readonly List<SaleLineTax> _taxes = [];
 

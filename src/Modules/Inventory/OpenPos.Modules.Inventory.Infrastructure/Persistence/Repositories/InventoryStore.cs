@@ -25,8 +25,8 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
         // Rows that do not exist yet are created first (ascending order, DO NOTHING when another transaction got there first)...
         await session.ExecuteAsync(
             """
-            INSERT INTO inventory.stock_levels (branch_id, variant_id, on_hand, reserved, avg_cost, version, updated_at)
-            SELECT @branchId, v, 0, 0, 0, 1, now() FROM unnest(@ids) AS v ORDER BY v
+            INSERT INTO inventory.stock_levels (branch_id, variant_id, on_hand, reserved, avg_cost, version, created_at, updated_at)
+            SELECT @branchId, v, 0, 0, 0, 1, now(), now() FROM unnest(@ids) AS v ORDER BY v
             ON CONFLICT (branch_id, variant_id) DO NOTHING
             """,
             new { branchId, ids },
@@ -140,8 +140,8 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
         var rows = expectedVersion == 0
             ? await session.ExecuteAsync(
                 """
-                INSERT INTO inventory.inventory_settings (id, adjustment_approval_threshold, updated_at, updated_by, version)
-                VALUES (1, @threshold, @at, @by, 1)
+                INSERT INTO inventory.inventory_settings (id, adjustment_approval_threshold, created_at, created_by, updated_at, updated_by, version)
+                VALUES (1, @threshold, @at, @by, @at, @by, 1)
                 ON CONFLICT (id) DO NOTHING
                 """,
                 new { threshold = settings.AdjustmentApprovalThreshold, at = settings.UpdatedAt, by = settings.UpdatedBy },

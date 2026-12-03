@@ -6,7 +6,7 @@ namespace OpenPos.Modules.Inventory.Domain;
 /// Low-stock alert of one variant in one branch (INV-03). At most one is ACTIVE per (branch, variant): a partial unique index backs
 /// the rule that the row lock of the stock level already serializes.
 /// </summary>
-public sealed class StockAlert : Entity<Guid>
+public sealed class StockAlert : VersionedEntity<Guid>
 {
     /// <summary>Required by Entity Framework Core.</summary>
     private StockAlert()

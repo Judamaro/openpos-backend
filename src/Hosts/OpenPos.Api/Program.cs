@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Modules composed by this host. Adding a module = implement IModuleInstaller and list it here (and in Worker/Cli).
-IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller(), new CashModuleInstaller(), new CustomersModuleInstaller(), new SalesModuleInstaller(), new ReportingModuleInstaller()];
+IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller(), new CashModuleInstaller(), new CustomersModuleInstaller(), new PurchasingModuleInstaller(), new SalesModuleInstaller(), new ReportingModuleInstaller()];
 
 var builder = WebApplication.CreateBuilder(args);
 

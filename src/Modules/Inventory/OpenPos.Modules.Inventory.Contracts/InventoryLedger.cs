@@ -64,4 +64,15 @@ public interface IInventoryLedger
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the failure that prevented the reversal.</returns>
     Task<Result> ReverseSaleAsync(Guid saleId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes one PURCHASE_RECEIPT movement (positive quantity, <c>source_type = GOODS_RECEIPT</c>, <c>source_id = receipt id</c>) per line in the
+    /// branch, with the line's unit cost, which recalculates the weighted average cost (INV-01 RN-4). Stock rows are locked in ascending variant
+    /// order; low-stock alerts, <c>stock.replenished</c> and <c>stock.movement_recorded</c> come from the same engine as every other movement.
+    /// Idempotent: a receipt that already has PURCHASE_RECEIPT movements succeeds without writing again.
+    /// </summary>
+    /// <param name="request">The receipt and its lines.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or the failure that prevented the entry (LINES_REQUIRED, INVALID_QUANTITY, NOT_TRACKED, unknown variant, ...).</returns>
+    Task<Result> RecordPurchaseReceiptAsync(PurchaseStockRequest request, CancellationToken cancellationToken = default);
 }

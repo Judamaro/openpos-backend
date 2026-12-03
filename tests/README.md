@@ -6,6 +6,7 @@
 | `OpenPos.Modules.Identity.Tests` | no | PIN rules, password policy, lockout arithmetic, user / role / API key / session domain behaviour, the Annex A role mapping |
 | `OpenPos.Modules.Organization.Tests` | no | NIT check digit and tax-id validator selection, business settings rules (currency lock, patch semantics), ticket numbering, terminal and register behaviour |
 | `OpenPos.Modules.Catalog.Tests` | no | Scale barcode parser, SKU/prefix generation, tax period overlap and resolution order, category tree depth, product/variant/import-job rules, the CSV import planner |
+| `OpenPos.Modules.Purchasing.Tests` | no | Suppliers (tax id normalization, patch semantics), the preferred-supplier rule, purchase order state machine and subtotal rounding, goods receipt rules and the over-receipt calculation |
 | `OpenPos.Modules.Inventory.Tests` | no | The stock ledger aggregate (weighted average cost, on_hand <= 0 reset, D-05 negative rule, threshold crossing and re-arm, sign rules, on_hand = sum of movements for random sequences), adjustment reasons and state machine, approval threshold, alerts and discrepancies |
 | `OpenPos.Modules.Cash.Tests` | no | Expected-cash formula table, difference/tolerance policy, breakdown sums, cash session state machine, movements, payment methods and register settings |
 | `OpenPos.Modules.Customers.Tests` | no | Phone/e-mail normalization, search text, customer aggregate (consent, system customer, anonymization) |
@@ -64,7 +65,7 @@ public sealed class MyTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 ```
 
 * One PostgreSQL container and one `WebApplicationFactory<Program>` are shared by the whole collection. Respawn wipes the data of the
-  schemas `platform`, `organization`, `identity`, `catalog`, `inventory`, `cash`, `customers` and `sales` before every test, except the reference data (`organization.currencies`,
+  schemas `platform`, `organization`, `identity`, `catalog`, `inventory`, `cash`, `customers`, `sales`, `reporting` and `purchasing` before every test, except the reference data (`organization.currencies`,
   `organization.currency_denominations`, `identity.permissions`, `inventory.adjustment_reasons`, `cash.cash_movement_reasons`, `sales.discount_reasons`); the default payment methods and Consumidor final are re-seeded after each reset; the roles, their permissions and the security settings are
   seeded again after each reset. **When you add a module, add its schema to `SchemasToInclude` in `OpenPosFixture`** (and its seed
   tables to `TablesToIgnore` or re-seed them in `ResetAsync`).
@@ -109,6 +110,10 @@ to a temporary folder (`Assets:Path`), and `SetSetupCompletedAsync()` still exis
 `CatalogTestBase` (Tests/) adds helpers on top of `ApiTestBase`: `CreateCategoryAsync`, `CreateProductAsync`, `CreateTaxRateAsync`, `CreateTaxProfileAsync`,
 `UploadCsvAsync` and `PatchAsync`/`PutAsync` with `If-Match`. CSV import jobs are processed by the Worker in production; in tests call
 `RunImportJobsAsync()` (it runs `IImportJobProcessor.ProcessPendingAsync()` synchronously) after uploading and after applying.
+
+### Purchasing tests
+
+`PurchasingTestBase` (Tests/, on top of `StockDocumentTestBase`) adds `CreateSupplierAsync`, `CreateOrderAsync`, `ApprovedOrderAsync`, `CreateReceiptAsync`, `PostReceiptAsync` (optional Idempotency-Key, which must be a UUID, and X-Override-Token) and `OverrideTokenAsync`. The tests cover suppliers, orders, receipts, the Gherkin receipt against an order, the over-receipt rule and two concurrent posts on one order line.
 
 ### Inventory tests
 

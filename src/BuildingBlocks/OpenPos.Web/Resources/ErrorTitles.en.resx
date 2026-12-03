@@ -147,4 +147,11 @@
   <data name="PARKED_LIMIT_EXCEEDED" xml:space="preserve"><value>The register already holds the maximum of parked sales</value></data>
   <data name="SALE_REGISTER_MISMATCH" xml:space="preserve"><value>The sale belongs to another register</value></data>
   <data name="SPLIT_INCOMPLETE" xml:space="preserve"><value>The parts do not assign every quantity of the sale exactly</value></data>
+  <data name="SUPPLIER_DUPLICATE" xml:space="preserve"><value>A supplier with that tax id or code already exists</value></data>
+  <data name="SUPPLIER_IN_USE" xml:space="preserve"><value>The supplier has orders or receipts and cannot be deleted</value></data>
+  <data name="SUPPLIER_INACTIVE" xml:space="preserve"><value>The supplier is inactive</value></data>
+  <data name="PO_NOT_EDITABLE" xml:space="preserve"><value>The purchase order status does not allow this action</value></data>
+  <data name="PO_NOT_RECEIVABLE" xml:space="preserve"><value>The purchase order cannot receive goods</value></data>
+  <data name="OVER_RECEIPT_NOT_ALLOWED" xml:space="preserve"><value>The receipt exceeds what is pending and needs authorization</value></data>
+  <data name="RECEIPT_NOT_EDITABLE" xml:space="preserve"><value>The goods receipt status does not allow this action</value></data>
 </root>

@@ -13,6 +13,7 @@ global using OpenPos.Modules.Identity.Infrastructure;
 global using OpenPos.Modules.Inventory.Infrastructure;
 global using OpenPos.Modules.Organization.Infrastructure;
 global using OpenPos.Modules.Platform.Infrastructure;
+global using OpenPos.Modules.Purchasing.Infrastructure;
 global using OpenPos.Modules.Reporting.Infrastructure;
 global using OpenPos.Modules.Sales.Infrastructure;
 global using OpenPos.Web.Modules;

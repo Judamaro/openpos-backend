@@ -155,6 +155,9 @@ public static class PermissionCodes
     /// <summary>Permission <c>purchasing.suppliers.manage</c> of the Annex A catalog.</summary>
     public const string PurchasingSuppliersManage = "purchasing.suppliers.manage";
 
+    /// <summary>Permission <c>purchasing.orders.manage</c> (create, edit, cancel and close purchase orders; not sensitive, added by phase 2).</summary>
+    public const string PurchasingOrdersManage = "purchasing.orders.manage";
+
     /// <summary>Permission <c>purchasing.orders.approve</c> of the Annex A catalog.</summary>
     public const string PurchasingOrdersApprove = "purchasing.orders.approve";
 
@@ -277,6 +280,7 @@ public static class PermissionCodes
         CustomersCreditManage,
         PurchasingSuppliersRead,
         PurchasingSuppliersManage,
+        PurchasingOrdersManage,
         PurchasingOrdersApprove,
         PurchasingReceiptsCreate,
         PurchasingReceiptsPost,

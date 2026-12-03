@@ -61,7 +61,7 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
             "sales.create", "sales.price.override", "sales.discount.apply", "sales.discount.apply_above_limit", "sales.line.remove_after_print", "sales.void", "sales.void.closed_session", "sales.receipt.reprint",
             "cash.session.open", "cash.session.close", "cash.session.use_shared", "cash.session.read_own", "cash.movement.create", "cash.movement.approve", "cash.difference.approve",
             "customers.read", "customers.create", "customers.update", "customers.history.read", "customers.credit.manage",
-            "purchasing.suppliers.read", "purchasing.suppliers.manage", "purchasing.orders.approve", "purchasing.receipts.create", "purchasing.receipts.post", "purchasing.receipts.over_receive", "purchasing.receipts.direct",
+            "purchasing.suppliers.read", "purchasing.suppliers.manage", "purchasing.orders.manage", "purchasing.orders.approve", "purchasing.receipts.create", "purchasing.receipts.post", "purchasing.receipts.over_receive", "purchasing.receipts.direct",
             "reports.sales.read", "reports.cash.read", "reports.dashboard.read", "reports.inventory.read", "reports.export",
             "marketing.coupons.manage",
             "fiscal.read",

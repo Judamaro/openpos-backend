@@ -57,6 +57,7 @@ public static class PermissionCatalog
         [PermissionCodes.CustomersCreditManage] = "Manage customer credit",
         [PermissionCodes.PurchasingSuppliersRead] = "Read suppliers",
         [PermissionCodes.PurchasingSuppliersManage] = "Manage suppliers",
+        [PermissionCodes.PurchasingOrdersManage] = "Create, edit, cancel and close purchase orders",
         [PermissionCodes.PurchasingOrdersApprove] = "Approve purchase orders",
         [PermissionCodes.PurchasingReceiptsCreate] = "Create purchase receipts",
         [PermissionCodes.PurchasingReceiptsPost] = "Post purchase receipts",

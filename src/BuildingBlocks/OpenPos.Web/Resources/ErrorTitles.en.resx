@@ -138,4 +138,10 @@
   <data name="REGISTER_INACTIVE" xml:space="preserve"><value>The register is inactive</value></data>
   <data name="REGISTER_HAS_OPEN_SESSION" xml:space="preserve"><value>The register has an open cash session</value></data>
   <data name="TICKET_NUMBER_DECREASE" xml:space="preserve"><value>The ticket number can only increase</value></data>
+  <data name="COUNT_ALREADY_OPEN" xml:space="preserve"><value>The branch already has a physical count in progress</value></data>
+  <data name="COUNT_NOT_EDITABLE" xml:space="preserve"><value>The count status does not allow this action</value></data>
+  <data name="COUNT_APPROVAL_REQUIRED" xml:space="preserve"><value>The count is above the threshold and needs approval</value></data>
+  <data name="TRANSFER_SAME_BRANCH" xml:space="preserve"><value>The origin and destination of the transfer are the same branch</value></data>
+  <data name="TRANSFER_OVER_RECEIPT" xml:space="preserve"><value>Cannot receive more than was sent</value></data>
+  <data name="TRANSFER_NOT_EDITABLE" xml:space="preserve"><value>The transfer status does not allow this action</value></data>
 </root>

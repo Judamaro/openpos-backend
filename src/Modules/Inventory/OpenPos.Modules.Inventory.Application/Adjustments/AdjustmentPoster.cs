@@ -7,7 +7,7 @@ namespace OpenPos.Modules.Inventory.Application.Adjustments;
 /// marks the adjustment POSTED (and the original REVERSED for a reversal), audits it and publishes <c>stock.adjusted</c>.
 /// Runs inside the command transaction, so any failure rolls everything back.
 /// </summary>
-/// <param name="catalog">Reads variant data from the Catalog module.</param>
+/// <param name="variants">Loads and checks the variants of the adjustment lines.</param>
 /// <param name="engine">Applies the movements to the ledger.</param>
 /// <param name="store">Persistence port of the ledger.</param>
 /// <param name="settings">Inventory settings store.</param>
@@ -17,7 +17,7 @@ namespace OpenPos.Modules.Inventory.Application.Adjustments;
 /// <param name="audit">Audit log.</param>
 /// <param name="events">Outbox publisher.</param>
 public sealed class AdjustmentPoster(
-    ICatalogReader catalog,
+    TrackedVariantLoader variants,
     StockLedgerEngine engine,
     IStockLedgerStore store,
     IInventorySettingsStore settings,
@@ -31,30 +31,8 @@ public sealed class AdjustmentPoster(
     /// <param name="variantIds">The variants of the adjustment lines.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The variants by id, or the first failure.</returns>
-    public async Task<Result<IReadOnlyDictionary<Guid, SellableVariant>>> LoadVariantsAsync(IEnumerable<Guid> variantIds, CancellationToken cancellationToken)
-    {
-        var ids = variantIds.Distinct().ToArray();
-        var variants = await catalog.GetVariantsAsync(ids, cancellationToken);
-        foreach (var id in ids)
-        {
-            if (!variants.TryGetValue(id, out var variant))
-            {
-                return StockLevelErrors.VariantNotFound(id);
-            }
-
-            if (variant.IsDeleted)
-            {
-                return StockLevelErrors.VariantDeleted(variant.Sku);
-            }
-
-            if (!variant.TrackStock)
-            {
-                return StockLevelErrors.NotTracked(variant.Sku);
-            }
-        }
-
-        return Result<IReadOnlyDictionary<Guid, SellableVariant>>.Success(variants);
-    }
+    public Task<Result<IReadOnlyDictionary<Guid, SellableVariant>>> LoadVariantsAsync(IEnumerable<Guid> variantIds, CancellationToken cancellationToken) =>
+        variants.LoadAsync(variantIds, cancellationToken);
 
     /// <summary>Applies the movements of the adjustment, checks approval and marks it POSTED (the original REVERSED for a reversal).</summary>
     /// <param name="adjustment">The adjustment to post.</param>

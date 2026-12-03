@@ -17,6 +17,7 @@ internal sealed class InventoryUniqueViolationMapper : IExceptionMapper
         {
             "ix_stock_adjustments_reverses_id" => StockAdjustmentErrors.AlreadyReversed(),
             "pk_stock_adjustments" => StockAdjustmentErrors.IdTaken(),
+            "ix_stock_counts_branch_in_progress" => StockCountErrors.AlreadyOpen(),
             "ix_stock_alerts_branch_id_variant_id" => StockAlertErrors.ActiveAlertExists(),
             _ => null,
         };

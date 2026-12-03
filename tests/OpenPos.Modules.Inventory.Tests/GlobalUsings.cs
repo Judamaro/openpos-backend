@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+global using NSubstitute;
 global using Xunit;
+global using OpenPos.Application.Abstractions.Events;
+global using OpenPos.Application.Abstractions.Security;
+global using OpenPos.Modules.Catalog.Contracts;
+global using OpenPos.Modules.Inventory.Application.Abstractions;
+global using OpenPos.Modules.Inventory.Application.Ledger;
 global using OpenPos.Modules.Inventory.Domain;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.Results;
+global using OpenPos.SharedKernel.Time;
+global using OpenPos.SharedKernel.ValueObjects;

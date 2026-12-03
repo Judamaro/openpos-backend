@@ -138,4 +138,10 @@
   <data name="REGISTER_INACTIVE" xml:space="preserve"><value>La caja está inactiva</value></data>
   <data name="REGISTER_HAS_OPEN_SESSION" xml:space="preserve"><value>La caja tiene una sesión de caja abierta</value></data>
   <data name="TICKET_NUMBER_DECREASE" xml:space="preserve"><value>El consecutivo de tickets solo puede subir</value></data>
+  <data name="COUNT_ALREADY_OPEN" xml:space="preserve"><value>La sucursal ya tiene un conteo físico en curso</value></data>
+  <data name="COUNT_NOT_EDITABLE" xml:space="preserve"><value>El estado del conteo no admite esta acción</value></data>
+  <data name="COUNT_APPROVAL_REQUIRED" xml:space="preserve"><value>El conteo supera el umbral y requiere aprobación</value></data>
+  <data name="TRANSFER_SAME_BRANCH" xml:space="preserve"><value>El origen y el destino de la transferencia son la misma sucursal</value></data>
+  <data name="TRANSFER_OVER_RECEIPT" xml:space="preserve"><value>No se puede recibir más de lo enviado</value></data>
+  <data name="TRANSFER_NOT_EDITABLE" xml:space="preserve"><value>El estado de la transferencia no admite esta acción</value></data>
 </root>

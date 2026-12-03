@@ -356,6 +356,24 @@ public static class ErrorCodes
     /// <summary>Error code <c>TICKET_NUMBER_DECREASE</c> (the next ticket number can only increase); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string TicketNumberDecrease = "TICKET_NUMBER_DECREASE";
 
+    /// <summary>Error code <c>COUNT_ALREADY_OPEN</c> (the branch already has a physical count in progress); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CountAlreadyOpen = "COUNT_ALREADY_OPEN";
+
+    /// <summary>Error code <c>COUNT_NOT_EDITABLE</c> (the count status does not allow the action); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CountNotEditable = "COUNT_NOT_EDITABLE";
+
+    /// <summary>Error code <c>COUNT_APPROVAL_REQUIRED</c> (the count is worth more than the approval threshold); maps to <see cref="ErrorType.Forbidden"/>.</summary>
+    public const string CountApprovalRequired = "COUNT_APPROVAL_REQUIRED";
+
+    /// <summary>Error code <c>TRANSFER_SAME_BRANCH</c> (origin and destination are the same branch); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string TransferSameBranch = "TRANSFER_SAME_BRANCH";
+
+    /// <summary>Error code <c>TRANSFER_OVER_RECEIPT</c> (a line received more than was sent); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string TransferOverReceipt = "TRANSFER_OVER_RECEIPT";
+
+    /// <summary>Error code <c>TRANSFER_NOT_EDITABLE</c> (the transfer status does not allow the action); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string TransferNotEditable = "TRANSFER_NOT_EDITABLE";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -478,6 +496,12 @@ public static class ErrorCodes
         [RegisterInactive] = ErrorType.Conflict,
         [RegisterHasOpenSession] = ErrorType.Conflict,
         [TicketNumberDecrease] = ErrorType.Validation,
+        [CountAlreadyOpen] = ErrorType.Conflict,
+        [CountNotEditable] = ErrorType.Conflict,
+        [CountApprovalRequired] = ErrorType.Forbidden,
+        [TransferSameBranch] = ErrorType.Validation,
+        [TransferOverReceipt] = ErrorType.Validation,
+        [TransferNotEditable] = ErrorType.Conflict,
         [InternalError] = ErrorType.Failure,
     };
 

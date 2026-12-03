@@ -44,6 +44,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("identity.pin_attempts", [], Infrastructure),
         ("inventory.stock_movements", [], Ledger),
         ("inventory.stock_adjustment_counters", [], CounterRow),
+        ("inventory.stock_document_counters", [], CounterRow),
         ("organization.terminal_pairing_codes", [], Infrastructure),
         ("platform.assets", [], "stored file metadata, immutable once written"),
         ("platform.audit_log", [], Ledger),

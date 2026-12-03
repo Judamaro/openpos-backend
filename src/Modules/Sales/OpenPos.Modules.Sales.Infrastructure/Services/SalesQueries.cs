@@ -37,7 +37,7 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
                AND (@status::text IS NULL OR s.status = @status)
                AND (@branchId::uuid IS NULL OR s.branch_id = @branchId)
                AND (@cashierId::uuid IS NULL OR s.cashier_id = @cashierId)
-               AND (@last4::text IS NULL OR EXISTS (SELECT 1 FROM sales.payments p WHERE p.sale_id = s.id AND right(p.reference, 4) = @last4))
+               AND (@last4::text IS NULL OR EXISTS (SELECT 1 FROM sales.payments p WHERE p.sale_id = s.id AND (p.last4 = @last4 OR right(p.reference, 4) = @last4)))
                AND (@afterAt::timestamptz IS NULL OR (s.completed_at, s.id) < (@afterAt, @afterId::uuid))
              ORDER BY s.completed_at DESC, s.id DESC
              LIMIT @take

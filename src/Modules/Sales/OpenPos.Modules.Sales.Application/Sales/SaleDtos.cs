@@ -253,7 +253,9 @@ internal static class SaleDtoMapper
         payment.Reference,
         payment.ProofAssetId,
         payment.Status,
-        payment.OpensDrawer);
+        payment.OpensDrawer,
+        payment.CardBrand,
+        payment.Last4);
 
     private static SaleLineDto ToDto(SaleLine line) => new(
         line.Id,

@@ -23,5 +23,14 @@ First MVP of the OpenPOS backend (.NET 10, PostgreSQL 17, modular monolith, REST
 - Docker images (API with the CLI, and worker) and a Docker Compose stack with a least-privilege database role.
 - Product versioning from git tags (MinVer): `GET /api/v1/system/version`, `pos --version`, the OpenAPI `info.version`, OCI image
   labels and the `core_version` of every backup.
+- Optional `card_brand` (VISA, MASTERCARD, AMEX, DINERS, DISCOVER, JCB, OTHER; card methods only) and `last4` (exactly four digits) on
+  payments, returned in the sale and receipt data (PAG-05).
+- `GET /api/v1/imports/{id}/rows`: row-by-row result of a CSV import validation (valid, error and warning rows with their values and
+  issues), keyset-paged, stored in `catalog.import_job_rows` until the job is applied (CAT-03).
+
+### Changed
+
+- The sales search filter `reference_last4` also matches the `last4` of a card payment.
+- The role test asserts the exact Annex A permission set of the supervisor and the full permission list of the admin by content.
 
 [Unreleased]: https://github.com/openpos-dev/openpos-backend/commits/main

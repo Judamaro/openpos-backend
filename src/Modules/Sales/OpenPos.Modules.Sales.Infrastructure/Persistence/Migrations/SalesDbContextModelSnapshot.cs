@@ -34,6 +34,11 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("amount");
 
+                    b.Property<string>("CardBrand")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("card_brand");
+
                     b.Property<Guid>("CashSessionId")
                         .HasColumnType("uuid")
                         .HasColumnName("cash_session_id");
@@ -55,6 +60,12 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("kind_snapshot");
+
+                    b.Property<string>("Last4")
+                        .HasMaxLength(4)
+                        .HasColumnType("character(4)")
+                        .HasColumnName("last4")
+                        .IsFixedLength();
 
                     b.Property<string>("MethodCode")
                         .IsRequired()
@@ -128,6 +139,8 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                     b.ToTable("payments", "sales", t =>
                         {
                             t.HasCheckConstraint("ck_payments_amounts", "amount > 0 AND change_amount >= 0 AND (tendered_amount IS NULL OR tendered_amount >= amount)");
+
+                            t.HasCheckConstraint("ck_payments_last4", "last4 ~ '^[0-9]{4}$'");
 
                             t.HasCheckConstraint("ck_payments_status", "status IN ('CAPTURED','PENDING','FAILED','REFUNDED')");
                         });

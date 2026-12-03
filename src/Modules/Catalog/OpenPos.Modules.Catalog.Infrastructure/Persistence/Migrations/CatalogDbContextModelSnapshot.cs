@@ -630,6 +630,53 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("variant_barcodes", "catalog");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Infrastructure.Persistence.ImportJobRow", b =>
+                {
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("Row")
+                        .HasColumnType("integer")
+                        .HasColumnName("row");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("Issues")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("issues");
+
+                    b.Property<string>("Sku")
+                        .HasColumnType("text")
+                        .HasColumnName("sku");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Values")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("values");
+
+                    b.HasKey("JobId", "Row")
+                        .HasName("pk_import_job_rows");
+
+                    b.ToTable("import_job_rows", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_import_job_rows_action", "action IN ('CREATE','UPDATE','UNCHANGED','INVALID')");
+
+                            t.HasCheckConstraint("ck_import_job_rows_status", "status IN ('VALID','ERROR','WARNING')");
+                        });
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Catalog.Infrastructure.Persistence.SkuSequenceRow", b =>
                 {
                     b.Property<string>("Prefix")
@@ -795,6 +842,16 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_variant_barcodes_product_variants_variant_id");
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Infrastructure.Persistence.ImportJobRow", b =>
+                {
+                    b.HasOne("OpenPos.Modules.Catalog.Domain.ImportJob", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_job_rows_import_jobs_job_id");
                 });
 
             modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductVariant", b =>

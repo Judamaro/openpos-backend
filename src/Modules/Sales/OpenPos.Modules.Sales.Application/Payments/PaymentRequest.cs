@@ -10,6 +10,8 @@ namespace OpenPos.Modules.Sales.Application.Payments;
 /// <param name="Reference">The reference of the card terminal voucher or the transfer; never card data.</param>
 /// <param name="ProofAssetId">The optional photo of the transfer proof (an asset of the asset store).</param>
 /// <param name="ProviderTransactionId">The provider transaction, for plugin methods.</param>
+/// <param name="CardBrand">The optional card brand (VISA, MASTERCARD, AMEX, DINERS, DISCOVER, JCB or OTHER); card methods only.</param>
+/// <param name="Last4">The optional last four digits of the card; never the card number.</param>
 public sealed record PaymentRequest(
     [property: ClientGeneratedId] Guid? Id,
     Guid MethodId,
@@ -17,4 +19,6 @@ public sealed record PaymentRequest(
     [property: MoneyString] decimal? TenderedAmount,
     string? Reference,
     Guid? ProofAssetId,
-    string? ProviderTransactionId);
+    string? ProviderTransactionId,
+    string? CardBrand = null,
+    string? Last4 = null);

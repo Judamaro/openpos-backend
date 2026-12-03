@@ -277,7 +277,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | `sales` | id, branch_id, register_id, cash_session_id, cashier_id, customer_id, status, ticket_number, currency, subtotal, discount_total, tax_total, total, rounding_adjustment, paid_total, change_total, completed_at, voided_at, void_reason, authorized_by, version |
 | `sale_lines` | id, sale_id, line_no, variant_id, sku and name snapshots, quantity, unit_price, unit_cost_snapshot, discount, net_amount, tax_amount, total, tax_profile_snapshot |
 | `sale_line_taxes` | sale_line_id, tax_rate_id, sequence, name, rate, base, amount |
-| `payments` | id, sale_id, cash_session_id, method_id, kind_snapshot, position, amount, tendered_amount, change_amount, reference, status |
+| `payments` | id, sale_id, cash_session_id, method_id, kind_snapshot, position, amount, tendered_amount, change_amount, reference, card_brand, last4, status |
 | `printers`, `print_templates` | Printers per branch (connection, paper width, codepage) and receipt templates |
 | `discount_reasons`, `void_reasons` | Reason catalogs (reference data) |
 
@@ -358,6 +358,7 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | POST | `/imports/products` | `catalog.import` | Uploads a products CSV (multipart); `202` with a job |
 | GET | `/imports/templates/products.csv` | `catalog.import` | CSV template |
 | GET | `/imports/{id}`, `/imports/{id}/errors.csv` | `catalog.import` | Job state and error report |
+| GET | `/imports/{id}/rows` | `catalog.import` | Validation result row by row (`status` VALID, ERROR or WARNING, `cursor`, `limit`); removed once the job is applied |
 | POST | `/imports/{id}/apply` | `catalog.import` | Applies a validated job in the background |
 | GET | `/exports/products.csv` | `catalog.export` | Catalog export |
 | GET | `/pos/lookup` | `pos.catalog.read` | Resolves a scanned code (barcode, SKU or scale barcode) |
@@ -413,7 +414,7 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | Method | Route | Permission | Description |
 | --- | --- | --- | --- |
 | POST | `/sales` | `sales.create` | Creates a DRAFT in the open cash session of the terminal's register, `Idempotency-Key` |
-| GET | `/sales` | `sales.create` | Search by ticket, dates, total, customer, payment reference and status |
+| GET | `/sales` | `sales.create` | Search by ticket, dates, total, customer, payment reference or card last four (`reference_last4`) and status |
 | GET | `/sales/{id}` | `sales.create` | Sale with lines, taxes and totals (ETag = version) |
 | POST | `/sales/{id}/customer`, `/discard` | `sales.create` | Assigns the customer or discards a DRAFT, `If-Match` |
 | POST, PATCH, DELETE | `/sales/{id}/lines`, `/lines/{lineId}` | `sales.create` | Add, change quantity or price, remove; `sales.price.override` and `sales.line.remove_after_print` (handler), `If-Match` |
@@ -1131,6 +1132,8 @@ sequenceDiagram
 
 `POST /api/v1/imports/products`, `GET /api/v1/imports/{id}` and `POST /api/v1/imports/{id}/apply`. Validation and application run in the Worker
 (`catalog.import-jobs`, every 2 seconds); a job is claimed with `FOR UPDATE SKIP LOCKED` and claims older than 30 minutes are released.
+Validation also stores one row per CSV line in `catalog.import_job_rows` (status `VALID`, `ERROR` or `WARNING`, the action, the values read and the issues), written with binary COPY and
+replaced on every validation. `GET /api/v1/imports/{id}/rows?status=&cursor=&limit=` pages through them by row number; they are deleted when the job is applied.
 
 ```mermaid
 sequenceDiagram
@@ -1170,6 +1173,7 @@ sequenceDiagram
     Catalog->>Assets: Open the CSV
     Catalog->>Catalog: Plan every row without writing (create, update, unchanged, error)
     Catalog->>Assets: Save errors.csv when there are issues
+    Catalog->>DB: Replace the rows of the job in import_job_rows (COPY)
     Catalog->>DB: UPDATE job VALIDATED with the counters (FAILED when the file cannot be read)
 
     Client->>API: GET /api/v1/imports/{id}
@@ -1191,6 +1195,7 @@ sequenceDiagram
         Catalog->>DB: UPDATE job FAILED (nothing applied)
     else
         Catalog->>DB: Create and update products and variants in batches of 1,000, outbox product.created, product.updated, price.changed
+        Catalog->>DB: DELETE the import_job_rows of the job
         Catalog->>DB: UPDATE job COMPLETED, audit, outbox import.completed
     end
     Client->>API: GET /api/v1/imports/{id}

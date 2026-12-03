@@ -72,6 +72,14 @@ internal sealed class PaymentResolver(IPaymentMethodCatalog methods, ISaleReposi
                 }
             }
 
+            if ((request.CardBrand is not null || request.Last4 is not null) && kind != PaymentKind.Card)
+            {
+                return Error.Validation(
+                    $"payments[{index}].{(request.CardBrand is not null ? "card_brand" : "last4")}",
+                    "card_brand and last4 are only allowed on card payments",
+                    "invalid");
+            }
+
             inputs.Add(new PaymentInput(
                 request.Id,
                 method.Id,
@@ -84,11 +92,25 @@ internal sealed class PaymentResolver(IPaymentMethodCatalog methods, ISaleReposi
                 request.TenderedAmount,
                 request.Reference,
                 request.ProofAssetId,
-                request.ProviderTransactionId));
+                request.ProviderTransactionId,
+                request.CardBrand is null ? null : ParseBrand(request.CardBrand),
+                request.Last4));
         }
 
         return inputs;
     }
+
+    /// <summary>Parses a card brand sent by the client (UPPER_SNAKE or any casing); numbers are not accepted.</summary>
+    /// <param name="value">The text.</param>
+    /// <param name="brand">The brand when valid.</param>
+    /// <returns>True when the text names a brand.</returns>
+    public static bool TryParseBrand(string value, out CardBrand brand)
+    {
+        brand = default;
+        return value.Length > 0 && char.IsAsciiLetter(value[0]) && Enum.TryParse(value.Trim(), true, out brand) && Enum.IsDefined(brand);
+    }
+
+    private static CardBrand ParseBrand(string value) => TryParseBrand(value, out var brand) ? brand : CardBrand.Other;
 
     /// <summary>Maps the kind of the Cash contract to the Sales kind.</summary>
     /// <param name="kind">The kind of the contract.</param>

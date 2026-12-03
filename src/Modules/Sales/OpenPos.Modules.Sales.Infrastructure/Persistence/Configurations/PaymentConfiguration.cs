@@ -13,6 +13,7 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.ToTable("payments", table =>
         {
             table.HasCheckConstraint("ck_payments_status", "status IN ('CAPTURED','PENDING','FAILED','REFUNDED')");
+            table.HasCheckConstraint("ck_payments_last4", "last4 ~ '^[0-9]{4}$'");
             table.HasCheckConstraint("ck_payments_amounts", "amount > 0 AND change_amount >= 0 AND (tendered_amount IS NULL OR tendered_amount >= amount)");
         });
         builder.HasKey(payment => payment.Id);
@@ -25,6 +26,8 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(payment => payment.TenderedAmount).HasColumnType("numeric(19,4)");
         builder.Property(payment => payment.ChangeAmount).HasColumnType("numeric(19,4)");
         builder.Property(payment => payment.Reference).HasMaxLength(40);
+        builder.Property(payment => payment.CardBrand).HasConversion(new UpperSnakeEnumConverter<CardBrand>()).HasMaxLength(20);
+        builder.Property(payment => payment.Last4).HasMaxLength(4).IsFixedLength();
         builder.Property(payment => payment.ProviderTransactionId).HasMaxLength(100);
 
         builder.HasIndex(payment => new { payment.SaleId, payment.Position }).IsUnique();

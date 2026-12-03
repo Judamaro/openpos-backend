@@ -61,6 +61,19 @@ internal static class ImportExportEndpoints
             .WithSummary("State and counters of an import job")
             .RequirePermission(PermissionCodes.CatalogImport);
 
+        endpoints.MapGet("/imports/{id:guid}/rows", async (
+                    Guid id,
+                    [FromQuery] string? status,
+                    [FromQuery] string? cursor,
+                    [FromQuery] int? limit,
+                    IDispatcher dispatcher,
+                    CancellationToken ct) =>
+                (await dispatcher.Query(new ListImportRowsQuery(id, status, cursor, limit), ct)).ToHttpResult())
+            .WithTags("Imports")
+            .WithSummary("Validation result row by row (status VALID|ERROR|WARNING, action CREATE|UPDATE|UNCHANGED|INVALID, values and issues); keyset-paged by row, available until the job is applied")
+            .Produces<CursorPage<ImportRowDto>>()
+            .RequirePermission(PermissionCodes.CatalogImport);
+
         endpoints.MapGet("/imports/{id:guid}/errors.csv", async (Guid id, IDispatcher dispatcher, IAssetStore assets, CancellationToken ct) =>
             {
                 var job = await dispatcher.Query(new GetImportJobQuery(id), ct);

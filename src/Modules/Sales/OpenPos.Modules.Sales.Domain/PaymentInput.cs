@@ -15,6 +15,8 @@ namespace OpenPos.Modules.Sales.Domain;
 /// <param name="Reference">The reference (voucher number of the card terminal, transfer number).</param>
 /// <param name="ProofAssetId">The optional photo of a transfer proof.</param>
 /// <param name="ProviderTransactionId">The provider transaction, for plugins.</param>
+/// <param name="CardBrand">The optional card brand (card payments only).</param>
+/// <param name="Last4">The optional last four digits of the card (card payments only).</param>
 public sealed record PaymentInput(
     Guid? Id,
     Guid MethodId,
@@ -27,4 +29,6 @@ public sealed record PaymentInput(
     decimal? TenderedAmount,
     string? Reference,
     Guid? ProofAssetId = null,
-    string? ProviderTransactionId = null);
+    string? ProviderTransactionId = null,
+    CardBrand? CardBrand = null,
+    string? Last4 = null);

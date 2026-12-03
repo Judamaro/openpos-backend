@@ -174,6 +174,60 @@ public sealed class SalesCompleteTests(OpenPosFixture fixture) : CheckoutTestBas
     }
 
     [Fact]
+    public async Task Complete_WithCardBrandAndLast4_PersistsAndReturnsThemAndSearchFindsByLast4()
+    {
+        var till = await OpenTillAsync("supervisor");
+        var sale = await SaleOfAsync(till.Client, await PlainProductAsync("Pan", "6000.0000"));
+        object card = new { id = Guid.CreateVersion7(), method_id = PaymentMethodIds.Card, amount = "6000.0000", reference = "482913", card_brand = "VISA", last4 = "4242" };
+
+        var done = await CompleteAsync(till.Client, sale, card);
+
+        Assert.Equal("VISA", done["payments"]![0]!["card_brand"]!.GetValue<string>());
+        Assert.Equal("4242", done["payments"]![0]!["last4"]!.GetValue<string>());
+        Assert.Equal("VISA", await ScalarAsync<string>("SELECT card_brand FROM sales.payments WHERE sale_id = @id", ("id", IdOf(done))));
+        Assert.Equal("4242", await ScalarAsync<string>("SELECT last4 FROM sales.payments WHERE sale_id = @id", ("id", IdOf(done))));
+        var byLast4 = await GetOkAsync(till.Client, "/api/v1/sales?reference_last4=4242");
+        var byReference = await GetOkAsync(till.Client, "/api/v1/sales?reference_last4=2913");
+        Assert.Equal(IdOf(done), byLast4["data"]![0]!["id"]!.GetValue<Guid>());
+        Assert.Equal(IdOf(done), byReference["data"]![0]!["id"]!.GetValue<Guid>());
+        Assert.Empty((await GetOkAsync(till.Client, "/api/v1/sales?reference_last4=0000"))["data"]!.AsArray());
+    }
+
+    [Theory]
+    [InlineData("123", "VISA", "payments[0].last4")]
+    [InlineData("12a4", "VISA", "payments[0].last4")]
+    [InlineData("4242", "BITCOIN", "payments[0].card_brand")]
+    public async Task Complete_WithInvalidCardBrandOrLast4_IsRejected(string last4, string brand, string field)
+    {
+        var till = await OpenTillAsync();
+        var sale = await SaleOfAsync(till.Client, await PlainProductAsync("Pan", "6000.0000"));
+        object card = new { id = Guid.CreateVersion7(), method_id = PaymentMethodIds.Card, amount = "6000.0000", reference = "482913", card_brand = brand, last4 };
+
+        var response = await TryCompleteAsync(till.Client, sale, [card]);
+
+        Assert.Equal("VALIDATION_FAILED", await ProblemCodeAsync(response, HttpStatusCode.BadRequest));
+        Assert.Equal(0, await CountAsync("sales.payments"));
+        Assert.Contains(field, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Complete_WithCardBrandOnACashPayment_IsRejectedAndLast4DoesNotTripThePanFilter()
+    {
+        var till = await OpenTillAsync();
+        var sale = await SaleOfAsync(till.Client, await PlainProductAsync("Pan", "6000.0000"));
+        object cash = new { id = Guid.CreateVersion7(), method_id = PaymentMethodIds.Cash, amount = "6000.0000", card_brand = "VISA" };
+        object ok = new { id = Guid.CreateVersion7(), method_id = PaymentMethodIds.Card, amount = "6000.0000", reference = "482913", last4 = "1111" };
+
+        var rejected = await TryCompleteAsync(till.Client, sale, [cash]);
+        var done = await OkAsync(await TryCompleteAsync(till.Client, sale, [ok]));
+
+        Assert.Equal("VALIDATION_FAILED", await ProblemCodeAsync(rejected, HttpStatusCode.BadRequest));
+        Assert.Contains("payments[0].card_brand", await rejected.Content.ReadAsStringAsync());
+        Assert.Equal("1111", done["payments"]![0]!["last4"]!.GetValue<string>());
+        Assert.Null(done["payments"]![0]!["card_brand"]);
+    }
+
+    [Fact]
     public async Task Complete_WithPanInReferenceOrNote_RejectsAndNeverStoresIt()
     {
         var till = await OpenTillAsync();

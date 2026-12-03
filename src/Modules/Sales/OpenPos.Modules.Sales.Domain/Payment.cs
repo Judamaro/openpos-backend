@@ -49,6 +49,12 @@ public sealed class Payment : Entity<Guid>
     /// <summary>Gets the reference.</summary>
     public string? Reference { get; private set; }
 
+    /// <summary>Gets the optional card brand (PAG-05 RN-1).</summary>
+    public CardBrand? CardBrand { get; private set; }
+
+    /// <summary>Gets the optional last four digits of the card (PAG-05 RN-1).</summary>
+    public string? Last4 { get; private set; }
+
     /// <summary>Gets the provider transaction identifier.</summary>
     public string? ProviderTransactionId { get; private set; }
 
@@ -80,6 +86,8 @@ public sealed class Payment : Entity<Guid>
             TenderedAmount = planned.TenderedAmount,
             ChangeAmount = planned.ChangeAmount,
             Reference = string.IsNullOrWhiteSpace(planned.Input.Reference) ? null : planned.Input.Reference.Trim(),
+            CardBrand = planned.Input.CardBrand,
+            Last4 = planned.Input.Last4,
             ProviderTransactionId = planned.Input.ProviderTransactionId,
             ProofAssetId = planned.Input.ProofAssetId,
             Status = PaymentStatus.Captured,

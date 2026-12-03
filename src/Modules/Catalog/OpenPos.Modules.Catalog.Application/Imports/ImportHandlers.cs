@@ -63,6 +63,13 @@ public sealed record UploadProductImportCommand(byte[] Content, ImportMode Mode,
 /// <param name="Id">The job.</param>
 public sealed record GetImportJobQuery(Guid Id) : IQuery<ImportJobDto>;
 
+/// <summary>Lists the rows of a validated job (CAT-03 RN-3), keyset-paged by row number.</summary>
+/// <param name="Id">The job.</param>
+/// <param name="Status">VALID, ERROR or WARNING, or null for all.</param>
+/// <param name="Cursor">The cursor of the previous page, or null.</param>
+/// <param name="Limit">The page size, or null for the default.</param>
+public sealed record ListImportRowsQuery(Guid Id, string? Status, string? Cursor, int? Limit) : IQuery<CursorPage<ImportRowDto>>;
+
 /// <summary>Queues the application of a validated job.</summary>
 /// <param name="Id">The job.</param>
 public sealed record ApplyImportJobCommand(Guid Id) : ICommand<ImportJobDto>;
@@ -94,6 +101,7 @@ public static class ImportLimits
 /// <param name="categories">The category repository.</param>
 /// <param name="codec">The CSV codec.</param>
 /// <param name="lookups">The import lookups.</param>
+/// <param name="rowStore">The per-row validation results.</param>
 /// <param name="assets">The asset store.</param>
 /// <param name="unitOfWork">The unit of work.</param>
 /// <param name="clock">The clock.</param>
@@ -105,6 +113,7 @@ internal sealed class ImportHandlers(
     ICategoryRepository categories,
     IProductCsvCodec codec,
     IProductImportLookups lookups,
+    IImportRowStore rowStore,
     IAssetStore assets,
     ICatalogUnitOfWork unitOfWork,
     IClock clock,
@@ -112,6 +121,7 @@ internal sealed class ImportHandlers(
     IEventBus events) :
     ICommandHandler<UploadProductImportCommand, ImportJobDto>,
     IQueryHandler<GetImportJobQuery, ImportJobDto>,
+    IQueryHandler<ListImportRowsQuery, CursorPage<ImportRowDto>>,
     ICommandHandler<ApplyImportJobCommand, ImportJobDto>,
     ICommandHandler<ValidateImportJobCommand, ImportJobDto>,
     ICommandHandler<ApplyImportJobWorkCommand, ImportJobDto>
@@ -149,6 +159,42 @@ internal sealed class ImportHandlers(
         await jobs.GetAsync(query.Id, cancellationToken) is { } job ? ImportJobDto.From(job) : ImportErrors.JobNotFound();
 
     /// <inheritdoc />
+    public async Task<Result<CursorPage<ImportRowDto>>> Handle(ListImportRowsQuery query, CancellationToken cancellationToken)
+    {
+        string? status = null;
+        if (!string.IsNullOrWhiteSpace(query.Status))
+        {
+            status = query.Status.Trim().ToUpperInvariant();
+            if (!ImportRowStatuses.All.Contains(status))
+            {
+                return Error.Validation("status", "must be VALID, ERROR or WARNING");
+            }
+        }
+
+        int? afterRow = null;
+        if (query.Cursor is not null)
+        {
+            if (!CursorCodec.TryDecode<ImportRowCursor>(query.Cursor, out var cursor))
+            {
+                return Error.Validation("cursor", "is not valid", "invalid_cursor");
+            }
+
+            afterRow = cursor.Row;
+        }
+
+        if (await jobs.GetAsync(query.Id, cancellationToken) is null)
+        {
+            return ImportErrors.JobNotFound();
+        }
+
+        var limit = PageLimits.Normalize(query.Limit);
+        var page = await rowStore.ListAsync(query.Id, status, afterRow, limit + 1, cancellationToken);
+        var data = page.Take(limit).ToList();
+        var next = page.Count > limit ? CursorCodec.Encode(new ImportRowCursor(data[^1].Row)) : null;
+        return new CursorPage<ImportRowDto>(data, next);
+    }
+
+    /// <inheritdoc />
     public async Task<Result<ImportJobDto>> Handle(ApplyImportJobCommand command, CancellationToken cancellationToken)
     {
         var job = await jobs.GetAsync(command.Id, cancellationToken);
@@ -181,12 +227,14 @@ internal sealed class ImportHandlers(
         var planned = await PlanAsync(job, cancellationToken);
         if (planned.IsFailure)
         {
+            await rowStore.DeleteAsync(job.Id, cancellationToken);
             job.Fail(planned.Error.Detail ?? planned.Error.Message, null, null, clock.UtcNow);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return ImportJobDto.From(job);
         }
 
         var report = await StoreReport(planned.Value.Issues, cancellationToken);
+        await rowStore.ReplaceAsync(job.Id, ImportRowRecords.From(planned.Value), cancellationToken);
         job.CompleteValidation(planned.Value.Counts, report);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return ImportJobDto.From(job);
@@ -219,6 +267,7 @@ internal sealed class ImportHandlers(
         }
 
         await ApplyPlanAsync(job, plan, cancellationToken);
+        await rowStore.DeleteAsync(job.Id, cancellationToken);
         job.CompleteApplication(plan.Counts, report, clock.UtcNow);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(

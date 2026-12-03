@@ -77,18 +77,31 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
         return row?.ToDto();
     }
 
+    /// <summary>The pg_trgm index needs at least one trigram: shorter queries match every row of it, so the substring branch is skipped for them.</summary>
+    private const int MinSubstringLength = 3;
+
     public async Task<IReadOnlyList<PosVariantDto>> SearchAsync(string query, int limit, Guid? categoryId, CancellationToken cancellationToken)
     {
         var tsquery = CatalogSql.PrefixTsQuery(query);
         var textMatch = tsquery is null
             ? string.Empty
-            : "to_tsvector('simple', catalog.immutable_unaccent(lower(m.name || ' ' || coalesce(m.brand, '')))) @@ to_tsquery('simple', catalog.immutable_unaccent(@tsq)) OR";
+            : "to_tsvector('simple', catalog.immutable_unaccent(lower(m.name || ' ' || coalesce(m.brand, '')))) @@ to_tsquery('simple', catalog.immutable_unaccent(@tsq))";
+        var substring = query.Trim().Length < MinSubstringLength
+            ? string.Empty
+            : "catalog.immutable_unaccent(lower(m.name)) LIKE @contains ESCAPE '\\'";
+        var nameMatch = string.Join(" OR ", new[] { textMatch, substring }.Where(part => part.Length > 0));
+        if (nameMatch.Length == 0)
+        {
+            nameMatch = "FALSE";
+        }
+
         var category = categoryId is null ? string.Empty : $"AND p.category_id IN {CatalogSql.CategorySubtree}";
 
         // The three predicates live in two tables (name and brand on products, sku on variants). Written as one OR in the
         // WHERE clause they cannot use any index and PostgreSQL evaluates unaccent over the whole joined catalog (F9f). Each
         // branch is therefore resolved on its own table with its own index into a small candidate set (a CTE the planner
-        // may not inline), which is then joined, filtered for sellability and ranked exactly as before.
+        // may not inline), which is then joined, filtered for sellability and ranked exactly as before. A query of fewer than three characters only uses the SKU prefix and the word-prefix
+        // branches (CAT-04 RN-3): pg_trgm has no trigram to look up, so the substring branch would read the whole index and unaccent every row.
         var rows = await session.QueryAsync<PosVariantRow>(
             $"""
             WITH candidates AS MATERIALIZED (
@@ -100,7 +113,7 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
                   FROM catalog.products m
                   JOIN catalog.product_variants cv ON cv.product_id = m.id
                  WHERE m.deleted_at IS NULL
-                   AND ({textMatch} catalog.immutable_unaccent(lower(m.name)) LIKE @contains ESCAPE '\')
+                   AND ({nameMatch})
             )
             SELECT {Columns}
               FROM candidates c

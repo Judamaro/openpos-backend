@@ -1521,6 +1521,10 @@ PIN. Each request is measured on its own and the p95 is compared with the target
 | `GET /pos/search` (name substring and accented query) | under 150 ms |
 | `GET /pos/lookup` (exact barcode and SKU) | under 50 ms |
 
+POS search (`GET /pos/search`) is accent and case insensitive and matches SKU prefixes, word prefixes of the name and brand (`te` finds `Té verde`) and, from
+three characters on, substrings inside a name (`che` finds `Leche`). A query of one or two characters uses only the indexed prefix matches, because the
+trigram index cannot serve it.
+
 ```bash
 # Under podman (rootless) the container runtime needs these two variables; with Docker they are not needed.
 export DOCKER_HOST=unix:///run/user/1000/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true

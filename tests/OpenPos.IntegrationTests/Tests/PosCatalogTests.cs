@@ -190,6 +190,21 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
     }
 
     [Fact]
+    public async Task A_query_shorter_than_three_characters_matches_word_prefixes_only()
+    {
+        var admin = await CreateAdminClientAsync();
+        await CreateProductAsync(admin, "Té verde");
+        await CreateProductAsync(admin, "Leche entera"); // "te" only inside a word: a substring match, not a word prefix
+        await CreateProductAsync(admin, "Aceite", sku: "ACE-1");
+        var cashier = await CashierAsync();
+
+        Assert.Equal(new[] { "Té verde" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=te"))).Pipe(Names));
+        Assert.Equal(new[] { "Té verde" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=" + Uri.EscapeDataString("té")))).Pipe(Names));
+        Assert.Equal(new[] { "Aceite" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=ac"))).Pipe(Names));
+        Assert.Contains("Leche entera", (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=che"))).Pipe(Names)); // three characters: substring still works
+    }
+
+    [Fact]
     public async Task Search_results_carry_the_fields_the_pos_needs()
     {
         var admin = await CreateAdminClientAsync();

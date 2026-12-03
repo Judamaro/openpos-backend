@@ -53,6 +53,8 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The role test asserts the exact Annex A permission set of the supervisor and the full permission list of the admin by content.
 - `GET /api/v1/pos/search` resolves the SKU, full-text and substring matches with their own indexes before ranking; p95 with 50,000
   variants drops from about 228 ms to about 30 ms (target 150 ms). Same results and ordering.
+- `GET /api/v1/pos/search` with a query of fewer than three characters matches SKU prefixes and name or brand word prefixes only (CAT-04 RN-3); the
+  substring match inside a word needs three characters, because the trigram index cannot serve shorter ones and scanning it took about 200 ms.
 - The API and worker images include `libgssapi-krb5-2`, so the `pos` command line no longer logs "Cannot load library
   libgssapi_krb5.so.2" on every connection, and the command line ships its own `appsettings.json` that keeps EF Core SQL logs at
   Warning.

@@ -14,8 +14,8 @@ public interface IProductQueries
     /// <summary>Lists products with cursor pagination.</summary>
     /// <param name="filter">The filter and the page request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A page of products.</returns>
-    Task<CursorPage<ProductDto>> ListAsync(ProductListFilter filter, CancellationToken cancellationToken);
+    /// <returns>A page of products, or <c>VALIDATION_FAILED</c> for an invalid <c>sort</c> or <c>cursor</c>.</returns>
+    Task<Result<CursorPage<ProductDto>>> ListAsync(ProductListFilter filter, CancellationToken cancellationToken);
 
     /// <summary>Gets a variant.</summary>
     /// <param name="variantId">The variant id.</param>
@@ -28,6 +28,6 @@ public interface IProductQueries
     /// <param name="limit">The page size.</param>
     /// <param name="cursor">The cursor of the page, or null for the first one.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A page of history rows.</returns>
-    Task<CursorPage<PriceHistoryDto>> PriceHistoryAsync(Guid variantId, int limit, string? cursor, CancellationToken cancellationToken);
+    /// <returns>A page of history rows, or <c>VALIDATION_FAILED</c> for an invalid cursor.</returns>
+    Task<Result<CursorPage<PriceHistoryDto>>> PriceHistoryAsync(Guid variantId, int limit, string? cursor, CancellationToken cancellationToken);
 }

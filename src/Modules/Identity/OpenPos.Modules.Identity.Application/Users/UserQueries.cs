@@ -7,7 +7,8 @@ namespace OpenPos.Modules.Identity.Application.Users;
 /// <param name="Status">Restricts the result to one status, or null.</param>
 /// <param name="Limit">The page size, or null for the default.</param>
 /// <param name="Cursor">The cursor of the previous page, or null.</param>
-public sealed record ListUsersQuery(string? Query, UserStatus? Status, int? Limit, string? Cursor) : IQuery<CursorPage<UserDto>>;
+/// <param name="Sort">The sort (<c>username</c>, <c>full_name</c>, <c>created_at</c>; <c>-</c> for descending), or null for the username.</param>
+public sealed record ListUsersQuery(string? Query, UserStatus? Status, int? Limit, string? Cursor, string? Sort = null) : IQuery<CursorPage<UserDto>>;
 
 /// <summary>Gets one user.</summary>
 /// <param name="Id">The user identifier.</param>
@@ -42,7 +43,7 @@ internal sealed class UserQueryHandlers(
 {
     /// <inheritdoc />
     public async Task<Result<CursorPage<UserDto>>> Handle(ListUsersQuery query, CancellationToken cancellationToken) =>
-        await readModel.SearchUsersAsync(query.Query, query.Status, PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
+        await readModel.SearchUsersAsync(query.Query, query.Status, PageLimits.Normalize(query.Limit), query.Cursor, query.Sort, cancellationToken);
 
     /// <inheritdoc />
     public async Task<Result<UserDto>> Handle(GetUserQuery query, CancellationToken cancellationToken) =>

@@ -7,25 +7,31 @@ namespace OpenPos.Modules.Sales.Infrastructure.Services;
 /// <param name="reader">The batched sale reader.</param>
 internal sealed class CustomerSalesQuery(IDbSession session, SaleFactReader reader) : ICustomerSalesQuery
 {
+    private static readonly SortDefinition<Row> Sort = new(
+        [
+            new("completed_at", "s.completed_at", SortType.Timestamp, row => row.CompletedAt!.Value),
+            new("total", "s.total", SortType.Decimal, row => row.Total),
+            new("ticket_number", "s.ticket_number", SortType.Text, row => row.TicketNumber!),
+        ],
+        new("id", "s.id", SortType.Guid, row => row.Id),
+        CustomerSalesSort.Default);
+
     /// <inheritdoc />
     public async Task<Result<CustomerSalesPage>> ListAsync(CustomerSalesCriteria criteria, CancellationToken cancellationToken = default)
     {
         var limit = PageLimits.Normalize(criteria.Limit);
-        DateTime? afterAt = null;
-        Guid? afterId = null;
-        if (!string.IsNullOrWhiteSpace(criteria.Cursor))
+        Result<SortPlan<Row>> planned = Sort.Prepare(criteria.Sort, criteria.Cursor);
+        if (planned.IsFailure)
         {
-            if (!CursorCodec.TryDecode<HistoryCursor>(criteria.Cursor, out var position))
-            {
-                return Error.Validation("cursor", "is not valid", "invalid_cursor");
-            }
-
-            afterAt = position.At;
-            afterId = position.Id;
+            return planned.Error;
         }
 
+        var plan = planned.Value;
+        var parameters = new DynamicParameters(new { customerId = criteria.CustomerId, from = criteria.From?.UtcDateTime, to = criteria.To?.UtcDateTime, take = limit + 1 });
+        parameters.AddDynamicParams(plan.Keyset.Parameters);
+
         var rows = (await session.QueryAsync<Row>(
-            """
+            $"""
             SELECT s.id, s.ticket_number, s.status, s.total, s.currency, s.branch_id, s.cashier_id, s.completed_at, s.voided_at
               FROM sales.sales s
              WHERE s.customer_id = @customerId
@@ -33,17 +39,17 @@ internal sealed class CustomerSalesQuery(IDbSession session, SaleFactReader read
                AND s.completed_at IS NOT NULL
                AND (@from::timestamptz IS NULL OR s.completed_at >= @from)
                AND (@to::timestamptz IS NULL OR s.completed_at < @to)
-               AND (@afterAt::timestamptz IS NULL OR (s.completed_at, s.id) < (@afterAt, @afterId::uuid))
-             ORDER BY s.completed_at DESC, s.id DESC
+               AND {plan.Keyset.Sql}
+             ORDER BY {plan.OrderBy}
              LIMIT @take
             """,
-            new { customerId = criteria.CustomerId, from = criteria.From?.UtcDateTime, to = criteria.To?.UtcDateTime, afterAt, afterId, take = limit + 1 },
+            parameters,
             cancellationToken)).ToList();
 
         var page = rows.Take(limit).ToList();
         var lines = criteria.IncludeLines && page.Count > 0 ? await LoadLinesAsync(page.Select(row => row.Id).ToArray(), cancellationToken) : null;
         var next = rows.Count > limit && page.Count > 0
-            ? CursorCodec.Encode(new HistoryCursor(DateTime.SpecifyKind(page[^1].CompletedAt!.Value, DateTimeKind.Utc), page[^1].Id))
+            ? plan.EncodeCursor(page[^1])
             : null;
         return new CustomerSalesPage(
             [
@@ -103,8 +109,6 @@ internal sealed class CustomerSalesQuery(IDbSession session, SaleFactReader read
             cancellationToken)).ToLookup(row => row.SaleId, row => new CustomerSaleLine(row.VariantId, row.Sku, row.Name, row.Quantity, row.UnitPrice, row.Total));
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc), TimeSpan.Zero);
-
-    private sealed record HistoryCursor(DateTime At, Guid Id);
 
     private sealed class Row
     {

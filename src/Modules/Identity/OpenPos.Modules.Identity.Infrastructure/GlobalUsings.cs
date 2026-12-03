@@ -5,6 +5,7 @@ global using System.Security.Claims;
 global using System.Security.Cryptography;
 global using System.Text.Encodings.Web;
 global using System.Text.Json;
+global using Dapper;
 global using Microsoft.AspNetCore.Authentication;
 global using Microsoft.AspNetCore.Mvc;
 global using Microsoft.EntityFrameworkCore;

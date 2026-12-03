@@ -7,10 +7,20 @@ namespace OpenPos.Modules.Identity.Infrastructure.Persistence.Repositories;
 /// <param name="clock">The clock, used to tell an expired lock from an active one.</param>
 internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIdentityReadModel
 {
+    /// <summary>The sorts of <c>GET /users</c>: username (default), full name or creation time.</summary>
+    public static readonly SortDefinition<UserRow> UserSort = new(
+        [
+            new("username", "u.username", SortType.Text, row => row.Username),
+            new("full_name", "u.full_name", SortType.Text, row => row.FullName),
+            new("created_at", "u.created_at", SortType.Timestamp, row => row.CreatedAt),
+        ],
+        new("id", "u.id", SortType.Guid, row => row.Id),
+        "username");
+
     private const string UserSelect =
         """
         SELECT u.id, u.username, u.full_name, u.email, u.avatar_url, u.status, u.is_service_account, u.must_change_password,
-               (u.pin_hash IS NOT NULL) AS has_pin, u.last_login_at, u.locked_until, u.version
+               (u.pin_hash IS NOT NULL) AS has_pin, u.last_login_at, u.locked_until, u.created_at, u.version
           FROM identity.users u
         """;
 
@@ -22,28 +32,36 @@ internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIde
     }
 
     /// <inheritdoc />
-    public async Task<CursorPage<UserDto>> SearchUsersAsync(string? query, UserStatus? status, int limit, string? cursor, CancellationToken cancellationToken)
+    public async Task<Result<CursorPage<UserDto>>> SearchUsersAsync(string? query, UserStatus? status, int limit, string? cursor, string? sort, CancellationToken cancellationToken)
     {
-        var after = CursorCodec.TryDecode<UserCursor>(cursor, out var position) ? position.Username : null;
+        Result<SortPlan<UserRow>> planned = UserSort.Prepare(sort, cursor);
+        if (planned.IsFailure)
+        {
+            return planned.Error;
+        }
+
+        var plan = planned.Value;
         var pattern = string.IsNullOrWhiteSpace(query) ? null : "%" + query.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
         var statusText = status is null ? null : new UpperSnakeEnumConverter<UserStatus>().ConvertToProvider(status.Value) as string;
+        var parameters = new DynamicParameters(new { pattern, status = statusText, take = limit + 1 });
+        parameters.AddDynamicParams(plan.Keyset.Parameters);
 
         var rows = (await session.QueryAsync<UserRow>(
             UserSelect +
-            """
-             WHERE (@after::text IS NULL OR u.username > @after)
+            $"""
+             WHERE {plan.Keyset.Sql}
                AND (@pattern::text IS NULL OR u.username ILIKE @pattern OR u.full_name ILIKE @pattern)
                AND (@status::text IS NULL OR u.status = @status)
-             ORDER BY u.username
+             ORDER BY {plan.OrderBy}
              LIMIT @take
             """,
-            new { after, pattern, status = statusText, take = limit + 1 },
+            parameters,
             cancellationToken)).ToList();
 
         var hasMore = rows.Count > limit;
         var page = rows.Take(limit).ToList();
         var users = await Hydrate(page, cancellationToken);
-        return new CursorPage<UserDto>(users, hasMore ? CursorCodec.Encode(new UserCursor(page[^1].Username)) : null);
+        return new CursorPage<UserDto>(users, hasMore ? plan.EncodeCursor(page[^1]) : null);
     }
 
     /// <inheritdoc />
@@ -141,9 +159,7 @@ internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIde
         }).ToList();
     }
 
-    private sealed record UserCursor(string Username);
-
-    private sealed class UserRow
+    internal sealed class UserRow
     {
         public Guid Id { get; set; }
 
@@ -166,6 +182,8 @@ internal sealed class IdentityReadModel(IDbSession session, IClock clock) : IIde
         public DateTime? LastLoginAt { get; set; }
 
         public DateTime? LockedUntil { get; set; }
+
+        public DateTime CreatedAt { get; set; }
 
         public int Version { get; set; }
     }

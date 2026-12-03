@@ -55,7 +55,7 @@ internal sealed class CustomerHistoryHandlers(
 
         var detailed = permissions.Has(PermissionCodes.CustomersHistoryRead);
         Result<CustomerSalesPage> page = await sales.ListAsync(
-            new CustomerSalesCriteria(query.CustomerId, query.From, query.To, query.Cursor, query.Limit, detailed),
+            new CustomerSalesCriteria(query.CustomerId, query.From, query.To, query.Cursor, query.Limit, detailed, query.Sort),
             cancellationToken);
         if (page.IsFailure)
         {

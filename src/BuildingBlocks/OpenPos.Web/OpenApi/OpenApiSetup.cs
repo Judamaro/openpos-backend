@@ -66,6 +66,12 @@ public static class OpenApiSetup
                 operation.Extensions["x-accepts-if-match"] = new JsonNodeExtension(JsonValue.Create(ifMatch));
 
                 operation.Parameters ??= [];
+                if (metadata.OfType<SortableEndpointMetadata>().FirstOrDefault() is { } sortable
+                    && operation.Parameters.FirstOrDefault(parameter => parameter.Name == "sort") is OpenApiParameter sortParameter)
+                {
+                    sortParameter.Description = sortable.Description;
+                }
+
                 if (idempotent)
                 {
                     operation.Parameters.Add(HeaderParameter("Idempotency-Key", "UUID. Same key and body replays the original response; a different body returns 409 IDEMPOTENCY_CONFLICT."));

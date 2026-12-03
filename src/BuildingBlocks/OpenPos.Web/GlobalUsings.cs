@@ -28,6 +28,7 @@ global using OpenPos.SharedKernel.Results;
 global using OpenPos.Web.Http;
 global using OpenPos.Web.Json;
 global using OpenPos.Web.Maintenance;
+global using OpenPos.Web.OpenApi;
 global using OpenPos.Web.Problems;
 global using OpenPos.Web.RateLimiting;
 global using OpenPos.Web.Security;

@@ -72,10 +72,12 @@ internal static class UserEndpoints
                     [FromQuery(Name = "filter[status]")] string? status,
                     [FromQuery(Name = "limit")] int? limit,
                     [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
-                (await dispatcher.Query(new ListUsersQuery(query, ParseStatus(status), limit, cursor), ct)).ToHttpResult())
-            .WithSummary("Lists users (cursor pagination; q searches username and name; filter[status]=active|locked|disabled)")
+                (await dispatcher.Query(new ListUsersQuery(query, ParseStatus(status), limit, cursor, sort), ct)).ToHttpResult())
+            .WithSummary("Lists users (cursor pagination; q searches username and name; filter[status]=active|locked|disabled; sort, see the parameter)")
+            .WithSort(IdentityReadModel.UserSort.Description)
             .RequirePermission(PermissionCodes.UsersRead);
 
         users.MapPost("/", async (CreateUserRequest body, IDispatcher dispatcher, CancellationToken ct) =>

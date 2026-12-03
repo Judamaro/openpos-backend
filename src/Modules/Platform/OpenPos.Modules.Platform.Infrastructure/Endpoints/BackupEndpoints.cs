@@ -11,9 +11,10 @@ internal static class BackupEndpoints
     {
         var backups = endpoints.MapGroup("/backups").WithTags("Backups");
 
-        backups.MapGet(string.Empty, async ([FromQuery(Name = "cursor")] string? cursor, [FromQuery(Name = "limit")] int? limit, IDispatcher dispatcher, CancellationToken cancellationToken) =>
-                (await dispatcher.Query(new ListBackupsQuery(cursor, limit), cancellationToken)).ToHttpResult())
+        backups.MapGet(string.Empty, async ([FromQuery(Name = "cursor")] string? cursor, [FromQuery(Name = "limit")] int? limit, [FromQuery(Name = "sort")] string? sort, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+                (await dispatcher.Query(new ListBackupsQuery(cursor, limit, sort), cancellationToken)).ToHttpResult())
             .WithSummary("Backups newest first (the pruned ones are not listed)")
+            .WithSort(BackupRepository.Sort.Description)
             .RequirePermission(PermissionCodes.SystemBackupsManage);
 
         backups.MapPost(string.Empty, async (IDispatcher dispatcher, CancellationToken cancellationToken) =>

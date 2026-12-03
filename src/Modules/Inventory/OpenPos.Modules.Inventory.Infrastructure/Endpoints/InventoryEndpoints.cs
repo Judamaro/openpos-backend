@@ -17,10 +17,12 @@ internal static class InventoryEndpoints
                     [FromQuery(Name = "q")] string? q,
                     [FromQuery(Name = "limit")] int? limit,
                     [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
-                (await dispatcher.Query(new ListStockQuery(branchId, low ?? false, q, limit, cursor), ct)).ToHttpResult())
+                (await dispatcher.Query(new ListStockQuery(branchId, low ?? false, q, limit, cursor, sort), ct)).ToHttpResult())
             .WithSummary("Stock per variant in a branch (branch_id defaults to the token's branch); filter[low]=true keeps those at or below their threshold; q matches SKU or name")
+            .WithSort(InventoryQueries.StockSort.Description)
             .RequirePermission(PermissionCodes.InventoryRead);
 
         stock.MapGet("/reorder-suggestions", async ([FromQuery(Name = "branch_id")] Guid? branchId, IDispatcher dispatcher, CancellationToken ct) =>
@@ -33,10 +35,12 @@ internal static class InventoryEndpoints
                     [FromQuery(Name = "branch_id")] Guid? branchId,
                     [FromQuery(Name = "limit")] int? limit,
                     [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
-                (await dispatcher.Query(new ListStockMovementsQuery(branchId, variantId, limit, cursor), ct)).ToHttpResult())
+                (await dispatcher.Query(new ListStockMovementsQuery(branchId, variantId, limit, cursor, sort), ct)).ToHttpResult())
             .WithSummary("Movements of a variant in a branch, newest first (cursor pagination)")
+            .WithSort(InventoryQueries.MovementSort.Description)
             .RequirePermission(PermissionCodes.InventoryRead);
 
         stock.MapPatch("/{variantId:guid}/threshold", async (
@@ -76,10 +80,12 @@ internal static class InventoryEndpoints
                     [FromQuery(Name = "status")] string? status,
                     [FromQuery(Name = "limit")] int? limit,
                     [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
-                (await dispatcher.Query(new ListStockAdjustmentsQuery(branchId, status, limit, cursor), ct)).ToHttpResult())
+                (await dispatcher.Query(new ListStockAdjustmentsQuery(branchId, status, limit, cursor, sort), ct)).ToHttpResult())
             .WithSummary("Adjustments of a branch, newest first")
+            .WithSort(InventoryQueries.AdjustmentSort.Description)
             .RequirePermission(PermissionCodes.InventoryRead);
 
         adjustments.MapGet("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
@@ -159,10 +165,12 @@ internal static class InventoryEndpoints
                     [FromQuery(Name = "status")] string? status,
                     [FromQuery(Name = "limit")] int? limit,
                     [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
-                (await dispatcher.Query(new ListStockDiscrepanciesQuery(branchId, status, limit, cursor), ct)).ToHttpResult())
+                (await dispatcher.Query(new ListStockDiscrepanciesQuery(branchId, status, limit, cursor, sort), ct)).ToHttpResult())
             .WithSummary("Discrepancies left by offline sales; status=OPEN|RESOLVED")
+            .WithSort(InventoryQueries.DiscrepancySort.Description)
             .RequirePermission(PermissionCodes.InventoryRead);
 
         discrepancies.MapPost("/{id:guid}/resolve", async (Guid id, ResolveDiscrepancyRequest? body, IDispatcher dispatcher, CancellationToken ct) =>
@@ -177,10 +185,12 @@ internal static class InventoryEndpoints
                     [FromQuery(Name = "status")] string? status,
                     [FromQuery(Name = "limit")] int? limit,
                     [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
-                (await dispatcher.Query(new ListStockAlertsQuery(branchId, status, limit, cursor), ct)).ToHttpResult())
+                (await dispatcher.Query(new ListStockAlertsQuery(branchId, status, limit, cursor, sort), ct)).ToHttpResult())
             .WithSummary("Low-stock alerts; status=ACTIVE|CLEARED|DISMISSED")
+            .WithSort(InventoryQueries.AlertSort.Description)
             .RequirePermission(PermissionCodes.InventoryRead);
 
         alerts.MapPost("/{id:guid}/dismiss", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>

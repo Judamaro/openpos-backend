@@ -20,10 +20,12 @@ internal static class AuditEndpoints
                     [FromQuery(Name = "to")] DateTimeOffset? to,
                     [FromQuery(Name = "cursor")] string? cursor,
                     [FromQuery(Name = "limit")] int? limit,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken cancellationToken) =>
-                (await dispatcher.Query(new ListAuditQuery(new AuditFilter(actorId, action, entityType, entityId, from, to), cursor, limit), cancellationToken)).ToHttpResult())
+                (await dispatcher.Query(new ListAuditQuery(new AuditFilter(actorId, action, entityType, entityId, from, to), cursor, limit, sort), cancellationToken)).ToHttpResult())
             .WithSummary("Audit trail, newest first, filtered by actor, action, entity and range, with cursor pagination")
+            .WithSort(AuditReader.Sort.Description)
             .RequirePermission(PermissionCodes.AuditRead);
 
         audit.MapGet("/verify", async (

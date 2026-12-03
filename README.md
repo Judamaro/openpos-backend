@@ -494,6 +494,15 @@ stored, so they can be retried with the same key. Without the header the command
 
 * **Pagination**: lists use cursors, `?limit=` (default 50, at most 200) and `?cursor=`, and answer `{ "data": [...], "next_cursor": "..." }`
   (`null` on the last page).
+* **Sorting**: paginated lists accept `?sort=` with up to two comma-separated fields, `-` for descending (`?sort=-total,ticket_number`); `id`
+  (or the list's unique key) is always the last tie-breaker, so paging never repeats or skips a row. The allowed fields are in the description of the
+  `sort` parameter in the OpenAPI document: `/products` (`name`, `sku`, `price`, `created_at`, `updated_at`; default `name`), `/sales` and
+  `/customers/{id}/sales` (`completed_at`, `total`, `ticket_number`; default `-completed_at`), `/stock` (`on_hand`, `updated_at`, `variant_id`; default
+  `variant_id`), `/stock/{variantId}/movements` (`created_at`; default `-created_at`), `/stock-adjustments` (`created_at`, `number`; default `-number`),
+  `/stock-alerts` (`triggered_at`), `/stock-discrepancies` (`created_at`), `/users` (`username`, `full_name`, `created_at`; default `username`),
+  `/audit` (`seq`, `created_at`; default `-seq`) and `/backups` (`started_at`; default `-started_at`). An unknown or repeated field is
+  `400 VALIDATION_FAILED` with field `sort` and code `invalid_sort`. A cursor is only valid for the sort that issued it: a malformed cursor, or one
+  used with another sort, is `400 VALIDATION_FAILED` with field `cursor` and code `invalid_cursor` on every paginated list.
 * **`X-Request-Id`**: accepted when it is 1 to 64 letters, digits, `-`, `_` or `.`; otherwise generated. Always returned and written in the logs and the audit trail.
 * **Rate limits**: public endpoints 120 requests per minute per IP and API keys 600 per minute per key (`RateLimiting:*`). Every limited response
   carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`; a rejected request is `429 RATE_LIMITED` with `Retry-After`.

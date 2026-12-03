@@ -190,12 +190,14 @@ internal static class CatalogEndpoints
                     [FromQuery(Name = "filter[category]")] Guid? category,
                     [FromQuery(Name = "limit")] int? limit,
                     [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "sort")] string? sort,
                     IDispatcher dispatcher,
                     CancellationToken ct) =>
                 ParseStatus(status) is { IsFailure: true } bad
                     ? bad.Error.ToProblem()
-                    : (await dispatcher.Query(new ListProductsQuery(new ProductListFilter(q, ParseStatus(status).Value, category, limit ?? 0, cursor)), ct)).ToHttpResult())
-            .WithSummary("Lists products (cursor pagination; q searches name, brand and SKU; filter[status]=active|archived; filter[category] includes subcategories)")
+                    : (await dispatcher.Query(new ListProductsQuery(new ProductListFilter(q, ParseStatus(status).Value, category, limit ?? 0, cursor, sort)), ct)).ToHttpResult())
+            .WithSummary("Lists products (cursor pagination; q searches name, brand and SKU; filter[status]=active|archived; filter[category] includes subcategories; sort, see the parameter)")
+            .WithSort(ProductQueries.Sort.Description)
             .RequirePermission(PermissionCodes.CatalogRead);
 
         products.MapPost("/", async (CreateProductRequest body, IDispatcher dispatcher, CancellationToken ct) =>

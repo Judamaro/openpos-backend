@@ -28,8 +28,14 @@ First MVP of the OpenPOS backend (.NET 10, PostgreSQL 17, modular monolith, REST
 - `GET /api/v1/imports/{id}/rows`: row-by-row result of a CSV import validation (valid, error and warning rows with their values and
   issues), keyset-paged, stored in `catalog.import_job_rows` until the job is applied (CAT-03).
 
+- `?sort=` on the paginated lists (products, sales, customer sales, stock, stock movements, adjustments, alerts, discrepancies, users,
+  audit and backups), documented per endpoint in the OpenAPI `sort` parameter.
+
 ### Changed
 
+- Every paginated list answers a malformed cursor, or one used with a different sort, with `400 VALIDATION_FAILED` on `cursor` and code
+  `invalid_cursor` (before, the catalog, inventory and identity lists ignored it and the audit and backup lists used the code `invalid`).
+  Cursors issued by earlier builds are no longer accepted.
 - The sales search filter `reference_last4` also matches the `last4` of a card payment.
 - The role test asserts the exact Annex A permission set of the supervisor and the full permission list of the admin by content.
 

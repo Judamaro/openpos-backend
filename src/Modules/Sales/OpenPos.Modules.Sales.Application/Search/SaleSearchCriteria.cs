@@ -14,6 +14,7 @@ namespace OpenPos.Modules.Sales.Application.Search;
 /// <param name="CashierId">Restricts the search to the sales of one cashier.</param>
 /// <param name="Limit">The page size (up to 200).</param>
 /// <param name="Cursor">The opaque cursor of the next page.</param>
+/// <param name="Sort">The sort (<c>completed_at</c>, <c>total</c>, <c>ticket_number</c>; <c>-</c> for descending), or null for newest first.</param>
 public sealed record SaleSearchCriteria(
     string? TicketNumber,
     DateTimeOffset? From,
@@ -25,4 +26,5 @@ public sealed record SaleSearchCriteria(
     Guid? BranchId,
     Guid? CashierId,
     int? Limit,
-    string? Cursor);
+    string? Cursor,
+    string? Sort = null);

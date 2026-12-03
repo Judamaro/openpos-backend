@@ -16,9 +16,10 @@ public interface IIdentityReadModel
     /// <param name="status">Restricts the result to one status, or null.</param>
     /// <param name="limit">The page size.</param>
     /// <param name="cursor">The cursor of the previous page, or null.</param>
+    /// <param name="sort">The sort (<c>username</c>, <c>full_name</c>, <c>created_at</c>; <c>-</c> for descending), or null for the username.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
-    /// <returns>A page of users.</returns>
-    Task<CursorPage<UserDto>> SearchUsersAsync(string? query, UserStatus? status, int limit, string? cursor, CancellationToken cancellationToken);
+    /// <returns>A page of users, or <c>VALIDATION_FAILED</c> for an invalid <c>sort</c> or <c>cursor</c>.</returns>
+    Task<Result<CursorPage<UserDto>>> SearchUsersAsync(string? query, UserStatus? status, int limit, string? cursor, string? sort, CancellationToken cancellationToken);
 
     /// <summary>Active, non-service users with a PIN who work in the branch, ordered by name. Never exposes hashes.</summary>
     /// <param name="branchId">The branch identifier.</param>

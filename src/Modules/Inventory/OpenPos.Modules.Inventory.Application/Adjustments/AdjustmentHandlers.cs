@@ -38,7 +38,7 @@ internal sealed class AdjustmentHandlers(
             return branch.Error;
         }
 
-        return await queries.ListAdjustmentsAsync(branch.Value, query.Status, PageLimits.Normalize(query.Limit), query.Cursor, cancellationToken);
+        return await queries.ListAdjustmentsAsync(branch.Value, query.Status, PageLimits.Normalize(query.Limit), query.Cursor, query.Sort, cancellationToken);
     }
 
     /// <inheritdoc />

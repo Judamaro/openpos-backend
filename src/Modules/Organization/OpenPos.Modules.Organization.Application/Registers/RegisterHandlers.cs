@@ -30,6 +30,8 @@ internal sealed class RegisterHandlers(
     /// <inheritdoc />
     public async Task<Result<RegisterDto>> Handle(CreateRegisterCommand command, CancellationToken cancellationToken)
     {
+        // Shared lock on the branch row: a concurrent branch deactivation waits for this register (and then refuses with BRANCH_HAS_ACTIVE_REGISTERS).
+        await branches.LockAsync(command.BranchId, exclusive: false, cancellationToken);
         var branch = await branches.GetAsync(command.BranchId, cancellationToken);
         if (branch is null)
         {
@@ -162,6 +164,7 @@ internal sealed class RegisterHandlers(
         }
 
         var register = loaded.Value;
+        await branches.LockAsync(register.BranchId, exclusive: false, cancellationToken);
         var branch = await branches.GetAsync(register.BranchId, cancellationToken);
         var activated = register.Activate(branch!);
         if (activated.IsFailure)

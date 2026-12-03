@@ -24,4 +24,10 @@ internal sealed class BranchRepository(OrganizationDbContext db) : IBranchReposi
     /// <inheritdoc />
     public Task<Branch?> GetMainAsync(CancellationToken cancellationToken) =>
         db.Branches.SingleOrDefaultAsync(branch => branch.IsMain, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task LockAsync(Guid id, bool exclusive, CancellationToken cancellationToken) =>
+        _ = await (exclusive
+            ? db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM organization.branches WHERE id = {id} FOR UPDATE")
+            : db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM organization.branches WHERE id = {id} FOR SHARE")).ToListAsync(cancellationToken);
 }

@@ -82,6 +82,9 @@ internal sealed class BranchHandlers(
     /// <inheritdoc />
     public async Task<Result<BranchDto>> Handle(DeactivateBranchCommand command, CancellationToken cancellationToken)
     {
+        // Serializes with the creation and reactivation of registers of the branch (they take the same row FOR SHARE): either the check below
+        // sees the new active register or the register sees the branch inactive; an inactive branch never keeps an active register.
+        await branches.LockAsync(command.Id, exclusive: true, cancellationToken);
         var loaded = await LoadAsync(command.Id, command.ExpectedVersion, cancellationToken);
         if (loaded.IsFailure)
         {

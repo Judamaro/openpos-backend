@@ -639,4 +639,26 @@ public sealed class BranchRegisterManagementTests(OpenPosFixture fixture) : Cash
                 "SELECT count(*) FROM cash.cash_sessions s JOIN organization.registers r ON r.id = s.register_id WHERE r.status = 'INACTIVE' AND s.status IN ('OPEN', 'CLOSING')"));
         }
     }
+
+    // ----- branch deactivation versus register creation ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Deactivating_a_branch_while_a_register_is_created_never_leaves_an_inactive_branch_with_an_active_register()
+    {
+        var admin = await CreateAdminClientAsync();
+        for (var round = 0; round < 12; round++)
+        {
+            var branch = await CreateBranchAsync(admin, $"RC{round}");
+            var create = Task.Run(() => PostAsync(admin, "/api/v1/registers", new { branch_id = IdOf(branch), code = "NEW", name = "Caja nueva", ticket_prefix = $"RC{round}-" }));
+            var deactivate = Task.Run(() => WithIfMatchAsync(admin, HttpMethod.Post, $"/api/v1/branches/{IdOf(branch)}/deactivate", Version(branch)));
+            await Task.WhenAll(create, deactivate);
+
+            var created = (await create).StatusCode == HttpStatusCode.Created;
+            var deactivated = (await deactivate).StatusCode == HttpStatusCode.OK;
+            Assert.True(created || deactivated, $"round {round}: neither succeeded");
+            Assert.False(created && deactivated, $"round {round}: both succeeded");
+            Assert.Equal(0, await ScalarAsync<long>(
+                "SELECT count(*) FROM organization.registers r JOIN organization.branches b ON b.id = r.branch_id WHERE b.status = 'INACTIVE' AND r.status = 'ACTIVE'"));
+        }
+    }
 }

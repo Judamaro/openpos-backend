@@ -31,4 +31,14 @@ public interface IBranchRepository
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The main branch, or null before the setup.</returns>
     Task<Branch?> GetMainAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Takes a row lock on the branch until the transaction ends: exclusive for the commands that need the branch to have no active register
+    /// (deactivation), shared for the ones that need it to stay active while they add or reactivate a register.
+    /// </summary>
+    /// <param name="id">Identifier of the branch.</param>
+    /// <param name="exclusive">True for FOR UPDATE, false for FOR SHARE.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the lock is held.</returns>
+    Task LockAsync(Guid id, bool exclusive, CancellationToken cancellationToken);
 }

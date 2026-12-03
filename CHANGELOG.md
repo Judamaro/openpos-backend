@@ -7,7 +7,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
 First MVP of the OpenPOS backend (.NET 10, PostgreSQL 17, modular monolith, REST API under `/api/v1`).
+
+Breaking changes: none (first release). Migrations: the initial schema of every module, applied by `pos migrate` (the one-shot
+`migrate` service of the Docker Compose stack runs it on every `docker compose up`). Migrations are forward-only.
 
 ### Added
 
@@ -52,4 +57,5 @@ First MVP of the OpenPOS backend (.NET 10, PostgreSQL 17, modular monolith, REST
   libgssapi_krb5.so.2" on every connection, and the command line ships its own `appsettings.json` that keeps EF Core SQL logs at
   Warning.
 
-[Unreleased]: https://github.com/openpos-dev/openpos-backend/commits/main
+[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/openpos-dev/openpos-backend/releases/tag/v0.1.0

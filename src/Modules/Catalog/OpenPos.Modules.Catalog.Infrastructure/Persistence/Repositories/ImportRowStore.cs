@@ -64,9 +64,15 @@ internal sealed class ImportRowStore(IDbSession session) : IImportRowStore
                 row.Status,
                 row.Action,
                 row.Sku,
-                JsonDocument.Parse(row.Values).RootElement.Clone(),
+                ParseValues(row.Values),
                 JsonSerializer.Deserialize<List<ImportRowIssueDto>>(row.Issues, ImportRowRecords.Json) ?? [])),
         ];
+    }
+
+    private static JsonElement ParseValues(string values)
+    {
+        using var document = JsonDocument.Parse(values);
+        return document.RootElement.Clone();
     }
 
     private sealed class DbRow

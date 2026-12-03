@@ -56,6 +56,13 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The API and worker images include `libgssapi-krb5-2`, so the `pos` command line no longer logs "Cannot load library
   libgssapi_krb5.so.2" on every connection, and the command line ships its own `appsettings.json` that keeps EF Core SQL logs at
   Warning.
+- `pos import-full` is atomic: the load, the administrator, the audit entry, the setup flag and the event commit in one transaction, the asset
+  files are staged and verified first and published only after the commit, and the import takes the same lock as the setup wizard and re-checks that
+  the installation is fresh under it. Asset paths in a bundle manifest that are rooted, contain `..`, backslashes or empty segments are refused
+  during validation, a manifest without `core_version`, `counts` or `files` is refused, and the decrypted temporary copy is readable by its owner only.
+- `pos export-all` no longer exports `platform.rate_limit_counters`.
+- The rate limiter stops writing to the database once a client has used its requests of the minute, and the in-memory store keys its counters by window.
+- A card brand of a payment must be exactly one brand name (`VISA,AMEX` and `1` are rejected).
 
 [Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/openpos-dev/openpos-backend/releases/tag/v0.1.0

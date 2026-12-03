@@ -9,6 +9,7 @@ internal static class Entry
     {
         var config = ManualConfig.CreateEmpty()
             .AddJob(Job.Default
+                .WithOutlierMode(Perfolizer.Mathematics.OutlierDetection.OutlierMode.DontRemove)
                 .WithToolchain(InProcessNoEmitToolchain.Instance)
                 .WithInvocationCount(1)
                 .WithUnrollFactor(1)
@@ -34,18 +35,33 @@ internal static class Entry
         Console.WriteLine();
         Console.WriteLine("Benchmark                      p95 (ms)   target (ms)  result");
         var allMet = true;
+        var reported = new HashSet<string>(StringComparer.Ordinal);
         foreach (var report in summary.Reports)
         {
             var name = report.BenchmarkCase.Descriptor.WorkloadMethod.Name;
-            var p95 = report.ResultStatistics?.Percentiles.P95 / 1_000_000;
-            if (p95 is null || !targets.TryGetValue(name, out var target))
+            if (!targets.TryGetValue(name, out var target))
             {
                 continue;
             }
 
+            reported.Add(name);
+            if (!report.Success || report.ResultStatistics is null)
+            {
+                allMet = false;
+                Console.WriteLine($"{name,-30} {"-",8}   {target,11:F0}  FAILED");
+                continue;
+            }
+
+            var p95 = report.ResultStatistics.Percentiles.P95 / 1_000_000;
             var met = p95 <= target;
             allMet &= met;
             Console.WriteLine($"{name,-30} {p95,8:F1}   {target,11:F0}  {(met ? "OK" : "MISSED")}");
+        }
+
+        foreach (var (name, target) in targets.Where(pair => !reported.Contains(pair.Key)))
+        {
+            allMet = false;
+            Console.WriteLine($"{name,-30} {"-",8}   {target,11:F0}  MISSING");
         }
 
         return allMet ? 0 : 1;

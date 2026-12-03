@@ -6,28 +6,40 @@ namespace OpenPos.IntegrationTests.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class DistributedRateLimitTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 {
-    private static async Task AvoidTheMinuteBoundaryAsync()
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
-        var seconds = DateTimeOffset.UtcNow.Second;
-        if (seconds > 50)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(61 - seconds));
-        }
+        public override DateTimeOffset GetUtcNow() => now;
     }
+
+    private static readonly DateTimeOffset FixedNow = new(2026, 12, 3, 10, 0, 30, TimeSpan.Zero);
+
+    private static void FreezeTime(IWebHostBuilder builder) =>
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(new FixedTime(FixedNow));
+        });
 
     private sealed class FailingRateLimitStore : IRateLimitStore
     {
-        public Task<int> IncrementAsync(string partition, DateTimeOffset windowStart, CancellationToken cancellationToken = default) =>
+        public Task<int> IncrementAsync(string partition, DateTimeOffset windowStart, int limit, CancellationToken cancellationToken = default) =>
             throw new NpgsqlException("the rate limit store is down");
     }
 
     [Fact]
     public async Task TwoReplicasOnTheSameDatabase_ShareTheLimit()
     {
-        await AvoidTheMinuteBoundaryAsync();
         await SetSetupCompletedAsync();
-        using var replicaA = Fixture.Factory.WithWebHostBuilder(builder => builder.UseSetting("RateLimiting:PublicPerMinute", "4"));
-        using var replicaB = Fixture.Factory.WithWebHostBuilder(builder => builder.UseSetting("RateLimiting:PublicPerMinute", "4"));
+        using var replicaA = Fixture.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("RateLimiting:PublicPerMinute", "4");
+            FreezeTime(builder);
+        });
+        using var replicaB = Fixture.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("RateLimiting:PublicPerMinute", "4");
+            FreezeTime(builder);
+        });
         using var clientA = replicaA.CreateClient();
         using var clientB = replicaB.CreateClient();
 
@@ -38,18 +50,18 @@ public sealed class DistributedRateLimitTests(OpenPosFixture fixture) : ApiTestB
         }
 
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests], statuses.ToArray());
-        Assert.Equal(6, await ScalarAsync<int>("SELECT count FROM platform.rate_limit_counters"));
+        Assert.Equal(4, await ScalarAsync<int>("SELECT count FROM platform.rate_limit_counters"));
     }
 
     [Fact]
     public async Task MemoryStore_KeepsTheCountPerReplica()
     {
-        await AvoidTheMinuteBoundaryAsync();
         await SetSetupCompletedAsync();
         Action<IWebHostBuilder> memory = builder =>
         {
             builder.UseSetting("RateLimiting:PublicPerMinute", "2");
             builder.UseSetting("RateLimiting:Store", "Memory");
+            FreezeTime(builder);
         };
         using var replicaA = Fixture.Factory.WithWebHostBuilder(memory);
         using var replicaB = Fixture.Factory.WithWebHostBuilder(memory);
@@ -58,13 +70,15 @@ public sealed class DistributedRateLimitTests(OpenPosFixture fixture) : ApiTestB
         foreach (var replica in new[] { replicaA, replicaB })
         {
             using var client = replica.CreateClient();
-            for (var call = 0; call < 2; call++)
+            for (var call = 0; call < 3; call++)
             {
                 statuses.Add((await client.GetAsync("/api/v1/_probe/public")).StatusCode);
             }
         }
 
-        Assert.All(statuses, status => Assert.Equal(HttpStatusCode.OK, status));
+        Assert.Equal(
+            [HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests],
+            statuses.ToArray());
         Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM platform.rate_limit_counters"));
     }
 

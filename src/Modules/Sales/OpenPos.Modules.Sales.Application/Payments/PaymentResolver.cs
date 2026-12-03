@@ -106,8 +106,19 @@ internal sealed class PaymentResolver(IPaymentMethodCatalog methods, ISaleReposi
     /// <returns>True when the text names a brand.</returns>
     public static bool TryParseBrand(string value, out CardBrand brand)
     {
+        // Exactly one defined name: Enum.TryParse would also take "VISA,AMEX" or "1" (combined and numeric values).
         brand = default;
-        return value.Length > 0 && char.IsAsciiLetter(value[0]) && Enum.TryParse(value.Trim(), true, out brand) && Enum.IsDefined(brand);
+        var name = value.Trim();
+        foreach (var candidate in Enum.GetNames<CardBrand>())
+        {
+            if (string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase))
+            {
+                brand = Enum.Parse<CardBrand>(candidate);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static CardBrand ParseBrand(string value) => TryParseBrand(value, out var brand) ? brand : CardBrand.Other;

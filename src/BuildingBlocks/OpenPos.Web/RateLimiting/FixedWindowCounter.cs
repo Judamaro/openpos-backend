@@ -26,7 +26,7 @@ public sealed class FixedWindowCounter(IRateLimitStore store, TimeProvider timeP
         var resetSeconds = Math.Max((int)(((windowIndex + 1) * WindowSeconds) - seconds), 1);
         try
         {
-            var count = await store.IncrementAsync(partition, DateTimeOffset.FromUnixTimeSeconds(windowIndex * WindowSeconds), cancellationToken);
+            var count = await store.IncrementAsync(partition, DateTimeOffset.FromUnixTimeSeconds(windowIndex * WindowSeconds), limit, cancellationToken);
             return count > limit
                 ? new RateLimitDecision(false, limit, 0, resetSeconds)
                 : new RateLimitDecision(true, limit, limit - count, resetSeconds);

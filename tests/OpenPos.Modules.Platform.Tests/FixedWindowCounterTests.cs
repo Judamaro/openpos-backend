@@ -15,7 +15,7 @@ public sealed class FixedWindowCounterTests
 
     private sealed class FailingStore : IRateLimitStore
     {
-        public Task<int> IncrementAsync(string partition, DateTimeOffset windowStart, CancellationToken cancellationToken = default) =>
+        public Task<int> IncrementAsync(string partition, DateTimeOffset windowStart, int limit, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("down");
     }
 
@@ -62,6 +62,36 @@ public sealed class FixedWindowCounterTests
 
         Assert.False((await counter.HitAsync("key:a", 1)).Allowed);
         Assert.True((await counter.HitAsync("key:b", 1)).Allowed);
+    }
+
+    [Fact]
+    public async Task Increment_BeyondTheLimit_StopsCountingAtLimitPlusOne()
+    {
+        var store = new MemoryRateLimitStore();
+        var windowStart = new DateTimeOffset(2026, 11, 28, 10, 0, 0, TimeSpan.Zero);
+        var counts = new List<int>();
+
+        for (var call = 0; call < 5; call++)
+        {
+            counts.Add(await store.IncrementAsync("key:a", windowStart, 2));
+        }
+
+        Assert.Equal([1, 2, 3, 3, 3], counts.ToArray());
+    }
+
+    [Fact]
+    public async Task Increment_ForAnOlderWindow_DoesNotTouchTheCurrentWindow()
+    {
+        var store = new MemoryRateLimitStore();
+        var current = new DateTimeOffset(2026, 11, 28, 10, 1, 0, TimeSpan.Zero);
+        await store.IncrementAsync("key:a", current, 5);
+        await store.IncrementAsync("key:a", current, 5);
+
+        var delayed = await store.IncrementAsync("key:a", current.AddMinutes(-1), 5);
+        var next = await store.IncrementAsync("key:a", current, 5);
+
+        Assert.Equal(1, delayed);
+        Assert.Equal(3, next);
     }
 
     [Fact]

@@ -15,10 +15,11 @@ namespace OpenPos.Modules.Platform.Infrastructure.Export;
 /// <param name="clock">The clock.</param>
 internal sealed class ExportAllBundleDefinition(NpgsqlDataSource dataSource, IOptions<AssetStoreOptions> assetOptions, IClock clock) : IExportBundleDefinition
 {
-    /// <summary>Tables that are never exported (sessions, tokens, attempts, idempotency, outbox, inbox, the audit chain and system state); an import never loads them either.</summary>
+    /// <summary>Tables that are never exported (sessions, tokens, attempts, idempotency, rate limit counters, outbox, inbox, the audit chain and system state); an import never loads them either.</summary>
     internal static readonly IReadOnlySet<string> SkippedTables = new HashSet<string>(StringComparer.Ordinal)
     {
         "platform.idempotency_keys",
+        "platform.rate_limit_counters",
         "platform.outbox",
         "platform.inbox",
         "platform.audit_log",

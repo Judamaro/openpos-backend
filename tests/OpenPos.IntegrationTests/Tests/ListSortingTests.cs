@@ -106,7 +106,7 @@ public sealed class ListSortingTests(OpenPosFixture fixture) : PlatformTestBase(
             await CreateProductAsync(admin, name, price);
         }
 
-        var items = await AllPagesAsync(admin, "/api/v1/products?sort=-price,name", limit: 4);
+        var items = await AllPagesAsync(admin, "/api/v1/products?sort=-price,name", limit: 3);
 
         Assert.Equal(["Bravo", "Echo", "Charlie", "Delta", "Alpha", "Foxtrot"], items.Select(item => item["name"]!.GetValue<string>()));
         Assert.Equal(6, items.Select(item => item["id"]!.GetValue<Guid>()).Distinct().Count());
@@ -148,6 +148,10 @@ public sealed class ListSortingTests(OpenPosFixture fixture) : PlatformTestBase(
         Assert.Equal(["A-00000005", "A-00000004", "A-00000003", "A-00000002", "A-00000001"], byDefault.Select(item => item["ticket_number"]!.GetValue<string>()));
         Assert.Equal(5, ascending.Select(item => item["id"]!.GetValue<Guid>()).Distinct().Count());
         Assert.Equal(5, descending.Select(item => item["id"]!.GetValue<Guid>()).Distinct().Count());
+
+        // The tie-breaker follows the direction of the last key, so the ids of equal totals come out in the order the database sorts them.
+        Assert.Equal(await ScalarListAsync("SELECT id::text FROM sales.sales ORDER BY total, id"), ascending.Select(item => item["id"]!.GetValue<Guid>().ToString()));
+        Assert.Equal(await ScalarListAsync("SELECT id::text FROM sales.sales ORDER BY total DESC, id DESC"), descending.Select(item => item["id"]!.GetValue<Guid>().ToString()));
     }
 
     [Fact]

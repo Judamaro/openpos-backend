@@ -81,20 +81,34 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
     {
         var tsquery = CatalogSql.PrefixTsQuery(query);
         var textMatch = tsquery is null
-            ? "false"
-            : "to_tsvector('simple', catalog.immutable_unaccent(lower(p.name || ' ' || coalesce(p.brand, '')))) @@ to_tsquery('simple', catalog.immutable_unaccent(@tsq))";
+            ? string.Empty
+            : "to_tsvector('simple', catalog.immutable_unaccent(lower(m.name || ' ' || coalesce(m.brand, '')))) @@ to_tsquery('simple', catalog.immutable_unaccent(@tsq)) OR";
         var category = categoryId is null ? string.Empty : $"AND p.category_id IN {CatalogSql.CategorySubtree}";
 
+        // The three predicates live in two tables (name and brand on products, sku on variants). Written as one OR in the
+        // WHERE clause they cannot use any index and PostgreSQL evaluates unaccent over the whole joined catalog (F9f). Each
+        // branch is therefore resolved on its own table with its own index into a small candidate set (a CTE the planner
+        // may not inline), which is then joined, filtered for sellability and ranked exactly as before.
         var rows = await session.QueryAsync<PosVariantRow>(
             $"""
+            WITH candidates AS MATERIALIZED (
+                SELECT sv.id
+                  FROM catalog.product_variants sv
+                 WHERE sv.deleted_at IS NULL AND lower(sv.sku) LIKE @skuPrefix ESCAPE ''
+                UNION
+                SELECT cv.id
+                  FROM catalog.products m
+                  JOIN catalog.product_variants cv ON cv.product_id = m.id
+                 WHERE m.deleted_at IS NULL
+                   AND ({textMatch} catalog.immutable_unaccent(lower(m.name)) LIKE @contains ESCAPE '')
+            )
             SELECT {Columns}
-              {From}
+              FROM candidates c
+              JOIN catalog.product_variants v ON v.id = c.id
+              JOIN catalog.products p ON p.id = v.product_id
               LEFT JOIN catalog.variant_sales_stats s ON s.variant_id = v.id
              WHERE v.deleted_at IS NULL AND p.deleted_at IS NULL AND v.status = 'ACTIVE' AND p.status = 'ACTIVE'
                {category}
-               AND ({textMatch}
-                    OR lower(v.sku) LIKE @skuPrefix ESCAPE '\'
-                    OR catalog.immutable_unaccent(lower(p.name)) LIKE @contains ESCAPE '\')
              ORDER BY (lower(v.sku) = lower(@q) OR catalog.immutable_unaccent(lower(p.name)) = catalog.immutable_unaccent(lower(@q))) DESC,
                       coalesce(s.units_30d, 0) DESC, p.name, v.id
              LIMIT @limit

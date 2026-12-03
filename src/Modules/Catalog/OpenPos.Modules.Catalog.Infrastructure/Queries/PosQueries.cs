@@ -94,13 +94,13 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
             WITH candidates AS MATERIALIZED (
                 SELECT sv.id
                   FROM catalog.product_variants sv
-                 WHERE sv.deleted_at IS NULL AND lower(sv.sku) LIKE @skuPrefix ESCAPE ''
+                 WHERE sv.deleted_at IS NULL AND lower(sv.sku) LIKE @skuPrefix ESCAPE '\'
                 UNION
                 SELECT cv.id
                   FROM catalog.products m
                   JOIN catalog.product_variants cv ON cv.product_id = m.id
                  WHERE m.deleted_at IS NULL
-                   AND ({textMatch} catalog.immutable_unaccent(lower(m.name)) LIKE @contains ESCAPE '')
+                   AND ({textMatch} catalog.immutable_unaccent(lower(m.name)) LIKE @contains ESCAPE '\')
             )
             SELECT {Columns}
               FROM candidates c

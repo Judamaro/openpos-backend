@@ -142,6 +142,20 @@ public sealed class PosCatalogTests(OpenPosFixture fixture) : CatalogTestBase(fi
     }
 
     [Fact]
+    public async Task Queries_with_like_wildcards_match_them_literally()
+    {
+        var admin = await CreateAdminClientAsync();
+        var response = await admin.PostAsJsonAsync("/api/v1/products", new { name = "Gaseosa 50% extra", variant = new { sku = "PROMO_01", price = "3000" } }, Json);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        response = await admin.PostAsJsonAsync("/api/v1/products", new { name = "Gaseosa 500 ml", variant = new { sku = "PROMOX01", price = "2500" } }, Json);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var cashier = await CashierAsync();
+
+        // "_" in the SKU prefix and the name substring is a literal underscore, not a one-character wildcard (PROMOX01 must not match).
+        Assert.Equal(new[] { "Gaseosa 50% extra" }, (await ReadAsync(await cashier.GetAsync("/api/v1/pos/search?q=promo_"))).Pipe(Names));
+    }
+
+    [Fact]
     public async Task Exact_matches_come_first_then_the_thirty_day_sales_frequency()
     {
         var admin = await CreateAdminClientAsync();

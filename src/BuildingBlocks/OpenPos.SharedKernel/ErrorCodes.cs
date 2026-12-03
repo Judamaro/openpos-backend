@@ -374,6 +374,15 @@ public static class ErrorCodes
     /// <summary>Error code <c>TRANSFER_NOT_EDITABLE</c> (the transfer status does not allow the action); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string TransferNotEditable = "TRANSFER_NOT_EDITABLE";
 
+    /// <summary>Error code <c>PARKED_LIMIT_EXCEEDED</c> (the register already holds the maximum of parked sales); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string ParkedLimitExceeded = "PARKED_LIMIT_EXCEEDED";
+
+    /// <summary>Error code <c>SALE_REGISTER_MISMATCH</c> (a parked sale can only be resumed from its own register); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SaleRegisterMismatch = "SALE_REGISTER_MISMATCH";
+
+    /// <summary>Error code <c>SPLIT_INCOMPLETE</c> (the parts of a split do not assign every line quantity exactly); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string SplitIncomplete = "SPLIT_INCOMPLETE";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -502,6 +511,9 @@ public static class ErrorCodes
         [TransferSameBranch] = ErrorType.Validation,
         [TransferOverReceipt] = ErrorType.Validation,
         [TransferNotEditable] = ErrorType.Conflict,
+        [ParkedLimitExceeded] = ErrorType.Validation,
+        [SaleRegisterMismatch] = ErrorType.Conflict,
+        [SplitIncomplete] = ErrorType.Validation,
         [InternalError] = ErrorType.Failure,
     };
 

@@ -25,11 +25,17 @@ internal sealed class SalesStore(SalesDbContext db, IDbSession session) : ISaleR
 
     public void Remove(Sale sale) => db.Sales.Remove(sale);
 
+    public Task LockRegisterParkingAsync(Guid registerId, CancellationToken cancellationToken) =>
+        session.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", new { key = $"sales.parking:{registerId}" }, cancellationToken);
+
+    public async Task<int> CountParkedAsync(Guid registerId, CancellationToken cancellationToken) =>
+        await session.ExecuteScalarAsync<int>("SELECT count(*)::int FROM sales.sales WHERE register_id = @registerId AND status = 'PARKED'", new { registerId }, cancellationToken);
+
     public async Task<IReadOnlyList<Guid>> ClaimStaleDraftIdsAsync(DateTimeOffset cutoff, int limit, CancellationToken cancellationToken) =>
         [.. await session.QueryAsync<Guid>(
             """
             SELECT id FROM sales.sales
-             WHERE status = 'DRAFT' AND last_activity_at < @cutoff
+             WHERE status IN ('DRAFT', 'PARKED') AND last_activity_at < @cutoff
              ORDER BY last_activity_at, id
              LIMIT @limit
              FOR UPDATE SKIP LOCKED

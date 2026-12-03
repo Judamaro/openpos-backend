@@ -2,8 +2,8 @@
 namespace OpenPos.Modules.Sales.Domain;
 
 /// <summary>
-/// State of a sale (spec section 4). Reachable in the MVP: DRAFT, COMPLETED, DISCARDED, VOIDED and VOID_PENDING_FISCAL (reserved for the
-/// fiscal plugin of Fase 3). PARKED, SPLIT and PARTIALLY_PAID are declared for Fase 2 and no transition leads to them.
+/// State of a sale (spec section 4). Reachable: DRAFT, PARKED (POS-02), SPLIT (POS-05), COMPLETED, DISCARDED, VOIDED and VOID_PENDING_FISCAL
+/// (reserved for the fiscal plugin of Fase 3). PARTIALLY_PAID is declared for Fase 3 and no transition leads to it.
 /// </summary>
 public enum SaleStatus
 {
@@ -31,6 +31,9 @@ public static class SaleStatusRules
     /// <summary>Only DRAFT sales accept edits (SALE_NOT_EDITABLE otherwise).</summary>
     public static bool IsEditable(SaleStatus status) => status == SaleStatus.Draft;
 
+    /// <summary>The states the purge job of POS-01 RN-7 / POS-02 RN-5 discards when they have no activity for 24 hours.</summary>
+    public static bool IsPurgeable(SaleStatus status) => status is SaleStatus.Draft or SaleStatus.Parked;
+
     /// <summary>The states that block the closing of a cash session (CAJ-02 RN-3).</summary>
     public static bool BlocksSessionClosing(SaleStatus status) => status is SaleStatus.Draft or SaleStatus.Parked;
 
@@ -42,6 +45,10 @@ public static class SaleStatusRules
     {
         (SaleStatus.Draft, SaleStatus.Completed) => true,
         (SaleStatus.Draft, SaleStatus.Discarded) => true,
+        (SaleStatus.Draft, SaleStatus.Parked) => true,
+        (SaleStatus.Draft, SaleStatus.Split) => true,
+        (SaleStatus.Parked, SaleStatus.Draft) => true,
+        (SaleStatus.Parked, SaleStatus.Discarded) => true,
         (SaleStatus.Completed, SaleStatus.Voided) => true,
         (SaleStatus.Completed, SaleStatus.VoidPendingFiscal) => true,
         (SaleStatus.VoidPendingFiscal, SaleStatus.Voided) => true,

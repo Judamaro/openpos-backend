@@ -144,4 +144,7 @@
   <data name="TRANSFER_SAME_BRANCH" xml:space="preserve"><value>El origen y el destino de la transferencia son la misma sucursal</value></data>
   <data name="TRANSFER_OVER_RECEIPT" xml:space="preserve"><value>No se puede recibir más de lo enviado</value></data>
   <data name="TRANSFER_NOT_EDITABLE" xml:space="preserve"><value>El estado de la transferencia no admite esta acción</value></data>
+  <data name="PARKED_LIMIT_EXCEEDED" xml:space="preserve"><value>La caja ya tiene el máximo de ventas pausadas</value></data>
+  <data name="SALE_REGISTER_MISMATCH" xml:space="preserve"><value>La venta pertenece a otra caja</value></data>
+  <data name="SPLIT_INCOMPLETE" xml:space="preserve"><value>Las partes no reparten exactamente toda la cantidad de la venta</value></data>
 </root>

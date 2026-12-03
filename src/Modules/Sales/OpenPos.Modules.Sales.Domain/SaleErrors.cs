@@ -31,6 +31,46 @@ public static class SaleErrors
     public static Error NotEditable(SaleStatus status) =>
         Error.From(ErrorCodes.SaleNotEditable, detail: $"The sale is {status.ToString().ToUpperInvariant()}");
 
+    /// <summary>The sale is not PARKED, so it cannot be resumed.</summary>
+    /// <param name="status">The current status.</param>
+    /// <returns>SALE_NOT_EDITABLE.</returns>
+    public static Error NotParked(SaleStatus status) =>
+        Error.From(ErrorCodes.SaleNotEditable, detail: $"The sale is {status.ToString().ToUpperInvariant()}, not PARKED");
+
+    /// <summary>The parking label is longer than allowed.</summary>
+    /// <param name="max">The maximum length.</param>
+    /// <returns>VALIDATION_FAILED on <c>label</c>.</returns>
+    public static Error LabelTooLong(int max) => Error.Validation("label", $"at most {max} characters", "too_long");
+
+    /// <summary>The register already holds the maximum of parked sales.</summary>
+    /// <param name="max">The limit.</param>
+    /// <returns>PARKED_LIMIT_EXCEEDED.</returns>
+    public static Error ParkedLimitExceeded(int max) => Error.From(ErrorCodes.ParkedLimitExceeded, detail: $"A register holds at most {max} parked sales");
+
+    /// <summary>A parked sale is resumed from another register.</summary>
+    /// <returns>SALE_REGISTER_MISMATCH.</returns>
+    public static Error RegisterMismatch() => Error.From(ErrorCodes.SaleRegisterMismatch, detail: "A parked sale can only be resumed from a terminal of its own register");
+
+    /// <summary>The split request is malformed (part count, empty part, unknown or repeated line).</summary>
+    /// <param name="field">The offending field.</param>
+    /// <param name="message">What is wrong.</param>
+    /// <returns>VALIDATION_FAILED.</returns>
+    public static Error InvalidSplit(string field, string message) => Error.Validation(field, message, "invalid");
+
+    /// <summary>The parts do not assign the exact quantity of every line.</summary>
+    /// <param name="lines">One entry per line that does not add up (<c>line_id</c>, <c>quantity</c>, <c>assigned</c>).</param>
+    /// <returns>SPLIT_INCOMPLETE with the <c>lines</c> extension.</returns>
+    public static Error SplitIncomplete(IReadOnlyList<SplitShortfall> lines) =>
+        Error.From(ErrorCodes.SplitIncomplete, detail: $"{lines.Count} line(s) are not assigned exactly")
+            .WithExtension(
+                "lines",
+                lines.Select(line => new
+                {
+                    line_id = line.LineId,
+                    quantity = line.Quantity.ToString("F3", CultureInfo.InvariantCulture),
+                    assigned = line.Assigned.ToString("F3", CultureInfo.InvariantCulture),
+                }).ToList());
+
     /// <summary>The sale cannot be voided from its current status.</summary>
     /// <param name="status">The current status.</param>
     /// <returns>SALE_NOT_VOIDABLE.</returns>

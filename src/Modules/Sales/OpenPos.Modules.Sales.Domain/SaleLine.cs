@@ -137,6 +137,37 @@ public sealed class SaleLine : VersionedEntity<Guid>
         return line;
     }
 
+    /// <summary>
+    /// A portion of this line for a child sale of a split (POS-05 RN-4): same variant snapshot, price, override, note, tax profile and discount
+    /// reason and authorizer; <paramref name="discount"/> is the (possibly prorated) line discount of the portion. The engine prices it afterwards.
+    /// </summary>
+    internal SaleLine CreatePortion(Guid saleId, int lineNo, decimal quantity, DiscountInput? discount)
+    {
+        var portion = new SaleLine
+        {
+            Id = Guid.CreateVersion7(),
+            SaleId = saleId,
+            LineNo = lineNo,
+            VariantId = VariantId,
+            Sku = Sku,
+            Name = Name,
+            SellBy = SellBy,
+            Uom = Uom,
+            NoDiscount = NoDiscount,
+            Quantity = quantity,
+            UnitPrice = UnitPrice,
+            UnitPriceOverridden = UnitPriceOverridden,
+            Note = Note,
+            TaxProfile = TaxProfile,
+        };
+        if (discount is not null)
+        {
+            portion.SetDiscount(discount, DiscountReasonCode, DiscountAuthorizedBy);
+        }
+
+        return portion;
+    }
+
     internal bool CanMergeWith(LineSpec spec) =>
         VariantId == spec.VariantId && UnitPrice == spec.UnitPrice && UnitPriceOverridden == spec.PriceOverridden && !HasLineDiscount && Note is null;
 

@@ -12,8 +12,8 @@ public sealed record PurgeResult(int Discarded, int Deleted)
 }
 
 /// <summary>
-/// POS-01 RN-7: a DRAFT with no activity for more than 24 hours becomes DISCARDED (with its lines, publishing <c>sale.discarded</c> with
-/// reason EXPIRED) or, when it has no lines, is deleted. Handles one batch; the job calls it until a batch comes back empty.
+/// POS-01 RN-7 and POS-02 RN-5: a DRAFT or PARKED sale with no activity for more than 24 hours becomes DISCARDED (with its lines, publishing <c>sale.discarded</c> with
+/// reason EXPIRED) or, when it has no lines (only a DRAFT can), is deleted. Handles one batch; the job calls it until a batch comes back empty.
 /// </summary>
 /// <param name="BatchSize">The batch size.</param>
 public sealed record PurgeStaleDraftsCommand(int BatchSize = 200) : ICommand<PurgeResult>;
@@ -34,7 +34,7 @@ internal sealed class PurgeStaleDraftsHandler(ISaleRepository sales, ISalesUnitO
         foreach (var id in ids)
         {
             var sale = await sales.GetAsync(id, cancellationToken);
-            if (sale is null || sale.Status != SaleStatus.Draft)
+            if (sale is null || !SaleStatusRules.IsPurgeable(sale.Status))
             {
                 continue;
             }
@@ -46,7 +46,7 @@ internal sealed class PurgeStaleDraftsHandler(ISaleRepository sales, ISalesUnitO
                 continue;
             }
 
-            if (sale.Discard(now).IsSuccess)
+            if (sale.DiscardStale(now).IsSuccess)
             {
                 discarded++;
                 await events.PublishAsync(

@@ -149,6 +149,11 @@ public sealed record TaxBreakdownDto(
 /// <param name="VoidNote">The void note.</param>
 /// <param name="VoidedBy">Who voided the sale.</param>
 /// <param name="AuthorizedBy">The supervisor of the void override.</param>
+/// <param name="ParkedAt">When the sale was parked (POS-02); kept after it is resumed.</param>
+/// <param name="ParkedBy">Who parked it.</param>
+/// <param name="ParkedLabel">The label of the parked sale.</param>
+/// <param name="SplitFromId">The sale this one was split from (POS-05).</param>
+/// <param name="SplitInto">The children of a SPLIT sale.</param>
 /// <param name="Version">The version.</param>
 public sealed record SaleDto(
     Guid Id,
@@ -188,6 +193,11 @@ public sealed record SaleDto(
     string? VoidNote,
     Guid? VoidedBy,
     Guid? AuthorizedBy,
+    DateTimeOffset? ParkedAt,
+    Guid? ParkedBy,
+    string? ParkedLabel,
+    Guid? SplitFromId,
+    IReadOnlyList<Guid> SplitInto,
     int Version) : IVersioned;
 
 /// <summary>Response model: discount reason.</summary>
@@ -239,6 +249,11 @@ internal static class SaleDtoMapper
         sale.VoidNote,
         sale.VoidedBy,
         sale.AuthorizedBy,
+        sale.ParkedAt,
+        sale.ParkedBy,
+        sale.ParkedLabel,
+        sale.SplitFromId,
+        sale.SplitInto,
         sale.Version);
 
     private static SalePaymentDto ToDto(Payment payment) => new(

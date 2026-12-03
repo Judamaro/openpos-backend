@@ -45,6 +45,18 @@ public sealed class Sale : AggregateRoot<Guid>
     /// <summary>A DRAFT without activity for longer than this is purged (POS-01 RN-7).</summary>
     public static readonly TimeSpan DraftExpiry = TimeSpan.FromHours(24);
 
+    /// <summary>A register holds at most this many PARKED sales (POS-02 RN-3).</summary>
+    public const int MaxParkedPerRegister = 20;
+
+    /// <summary>Longest label of a parked sale (POS-02 RN-1).</summary>
+    public const int MaxParkLabelLength = 40;
+
+    /// <summary>A sale is split into at least this many parts (POS-05 RN-1).</summary>
+    public const int MinSplitParts = 2;
+
+    /// <summary>A sale is split into at most this many parts (POS-05 RN-1).</summary>
+    public const int MaxSplitParts = 10;
+
     private readonly List<SaleLine> _lines = [];
     private readonly List<Payment> _payments = [];
 
@@ -169,6 +181,21 @@ public sealed class Sale : AggregateRoot<Guid>
 
     /// <summary>The part of the document discount that the engine distributed (sum of the line shares).</summary>
     public decimal DocDiscountAmount { get; private set; }
+
+    /// <summary>When the sale was last parked (POS-02); kept after it is resumed.</summary>
+    public DateTimeOffset? ParkedAt { get; private set; }
+
+    /// <summary>Who parked the sale; kept when another cashier resumes it.</summary>
+    public Guid? ParkedBy { get; private set; }
+
+    /// <summary>Free label of the parked sale ("Mesa 4").</summary>
+    public string? ParkedLabel { get; private set; }
+
+    /// <summary>The sale this one was split from (POS-05), null for ordinary sales.</summary>
+    public Guid? SplitFromId { get; private set; }
+
+    /// <summary>The child sales of a SPLIT sale (POS-05), empty otherwise.</summary>
+    public IReadOnlyList<Guid> SplitInto { get; private set; } = [];
 
     /// <summary>Gets the lines.</summary>
     public IReadOnlyList<SaleLine> Lines => _lines;
@@ -538,6 +565,284 @@ public sealed class Sale : AggregateRoot<Guid>
         Status = SaleStatus.Discarded;
         LastActivityAt = now;
         return Result.Success();
+    }
+
+    /// <summary>
+    /// A sale without activity for longer than <see cref="DraftExpiry"/> becomes DISCARDED: a DRAFT (POS-01 RN-7) or a PARKED one (POS-02 RN-5).
+    /// The lines stay for the record.
+    /// </summary>
+    public Result DiscardStale(DateTimeOffset now)
+    {
+        if (!SaleStatusRules.IsPurgeable(Status))
+        {
+            return SaleErrors.NotEditable(Status);
+        }
+
+        Status = SaleStatus.Discarded;
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    // ----- parking (POS-02) -------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// DRAFT to PARKED (POS-02 RN-1/RN-3). Needs at least one line (EMPTY_SALE) and a label of at most 40 characters; the register may hold at
+    /// most 20 parked sales (PARKED_LIMIT_EXCEEDED). The caller counts them under the lock of the register so the limit holds under concurrency.
+    /// </summary>
+    /// <param name="label">The optional label.</param>
+    /// <param name="parkedBy">Who parks the sale.</param>
+    /// <param name="parkedInRegister">How many sales of the register are PARKED right now.</param>
+    /// <param name="now">The instant.</param>
+    /// <returns>The result.</returns>
+    public Result Park(string? label, Guid parkedBy, int parkedInRegister, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        if (_lines.Count == 0)
+        {
+            return SaleErrors.Empty();
+        }
+
+        var trimmed = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+        if (trimmed is { Length: > MaxParkLabelLength })
+        {
+            return SaleErrors.LabelTooLong(MaxParkLabelLength);
+        }
+
+        if (parkedInRegister >= MaxParkedPerRegister)
+        {
+            return SaleErrors.ParkedLimitExceeded(MaxParkedPerRegister);
+        }
+
+        Status = SaleStatus.Parked;
+        ParkedAt = now;
+        ParkedBy = parkedBy;
+        ParkedLabel = trimmed;
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>Whether the sale can be resumed from a terminal of <paramref name="registerId"/>: it is PARKED and the register is its own (POS-02 RN-2).</summary>
+    /// <param name="registerId">The register of the terminal that resumes.</param>
+    /// <returns>Success, SALE_NOT_EDITABLE or SALE_REGISTER_MISMATCH.</returns>
+    public Result EnsureResumableFrom(Guid registerId)
+    {
+        if (Status != SaleStatus.Parked)
+        {
+            return SaleErrors.NotParked(Status);
+        }
+
+        return registerId == RegisterId
+            ? Result.Success()
+            : SaleErrors.RegisterMismatch();
+    }
+
+    /// <summary>PARKED to DRAFT; the resuming cashier becomes the cashier of the sale and <see cref="ParkedBy"/> is kept (POS-02 RN-2).</summary>
+    /// <param name="registerId">The register of the terminal that resumes.</param>
+    /// <param name="cashierId">The resuming cashier.</param>
+    /// <param name="now">The instant.</param>
+    /// <returns>The result.</returns>
+    public Result Resume(Guid registerId, Guid cashierId, DateTimeOffset now)
+    {
+        var resumable = EnsureResumableFrom(registerId);
+        if (resumable.IsFailure)
+        {
+            return resumable;
+        }
+
+        Status = SaleStatus.Draft;
+        CashierId = cashierId;
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    // ----- split (POS-05) ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// DRAFT to SPLIT (POS-05): every quantity of every line is assigned exactly to 2-10 parts and each part becomes a DRAFT child sale with the same
+    /// register, terminal, cash session, customer and note. Portions keep price, override, note, discount reason and authorizer; a PERCENT line
+    /// discount is copied, an AMOUNT one is prorated by quantity; a PERCENT document discount is copied, an AMOUNT one is prorated by the net of each
+    /// child (the rounding residue goes to the largest). The engine prices every child.
+    /// </summary>
+    /// <param name="parts">The parts.</param>
+    /// <param name="cashierId">The cashier that splits, owner of the children.</param>
+    /// <param name="now">The instant.</param>
+    /// <returns>The children in the order of the parts, or VALIDATION_FAILED, INVALID_QUANTITY, SPLIT_INCOMPLETE or SALE_NOT_EDITABLE.</returns>
+    public Result<IReadOnlyList<Sale>> Split(IReadOnlyList<SplitPart> parts, Guid cashierId, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        var checkedParts = ValidateSplit(parts);
+        if (checkedParts.IsFailure)
+        {
+            return checkedParts.Error;
+        }
+
+        var children = new List<Sale>([.. parts.Select(_ => NewChild(cashierId, now))]);
+
+        // The AMOUNT discount of a line is prorated by quantity over the parts that hold a portion of it.
+        var lineShares = new Dictionary<(Guid LineId, int Part), decimal>();
+        foreach (var line in _lines.Where(line => line.DiscountType == DiscountKind.Amount && line.DiscountValue is not null))
+        {
+            var holders = Enumerable.Range(0, parts.Count).Where(index => parts[index].Lines.Any(item => item.LineId == line.Id)).ToList();
+            var shares = DiscountProration.Prorate(
+                line.DiscountValue!.Value,
+                [.. holders.Select(index => parts[index].Lines.Single(item => item.LineId == line.Id).Quantity)],
+                MinorUnits,
+                RoundingModeSnapshot);
+            for (var i = 0; i < holders.Count; i++)
+            {
+                lineShares[(line.Id, holders[i])] = shares[i];
+            }
+        }
+
+        for (var index = 0; index < parts.Count; index++)
+        {
+            var child = children[index];
+            foreach (var item in parts[index].Lines.OrderBy(item => _lines.First(line => line.Id == item.LineId).LineNo))
+            {
+                var source = _lines.First(line => line.Id == item.LineId);
+                DiscountInput? discount = source.DiscountType switch
+                {
+                    DiscountKind.Percent when source.DiscountValue is { } percent => new DiscountInput(DiscountKind.Percent, percent),
+                    DiscountKind.Amount when lineShares.TryGetValue((source.Id, index), out var share) && share > 0 => new DiscountInput(DiscountKind.Amount, share),
+                    _ => null,
+                };
+                child._lines.Add(source.CreatePortion(child.Id, child._lines.Count + 1, item.Quantity, discount));
+            }
+
+            child.Recalculate();
+        }
+
+        CopyDocumentDiscount(children);
+
+        foreach (var child in children)
+        {
+            child.LastActivityAt = now;
+        }
+
+        Status = SaleStatus.Split;
+        SplitInto = [.. children.Select(child => child.Id)];
+        LastActivityAt = now;
+        return children;
+    }
+
+    private Result ValidateSplit(IReadOnlyList<SplitPart> parts)
+    {
+        if (parts.Count is < MinSplitParts or > MaxSplitParts)
+        {
+            return SaleErrors.InvalidSplit("parts", $"between {MinSplitParts} and {MaxSplitParts} parts are needed");
+        }
+
+        var assigned = _lines.ToDictionary(line => line.Id, _ => 0m);
+        for (var index = 0; index < parts.Count; index++)
+        {
+            var items = parts[index].Lines;
+            if (items.Count == 0)
+            {
+                return SaleErrors.InvalidSplit($"parts[{index}].lines", "each part needs at least one line");
+            }
+
+            if (items.Select(item => item.LineId).Distinct().Count() != items.Count)
+            {
+                return SaleErrors.InvalidSplit($"parts[{index}].lines", "a line appears more than once in the part");
+            }
+
+            foreach (var item in items)
+            {
+                var line = _lines.FirstOrDefault(candidate => candidate.Id == item.LineId);
+                if (line is null)
+                {
+                    return SaleErrors.InvalidSplit($"parts[{index}].lines", $"line {item.LineId} does not belong to the sale");
+                }
+
+                var valid = QuantityRules.Validate(item.Quantity, line.SellBy);
+                if (valid.IsFailure)
+                {
+                    return valid;
+                }
+
+                assigned[line.Id] += item.Quantity;
+            }
+        }
+
+        var shortfalls = _lines
+            .Where(line => assigned[line.Id] != line.Quantity)
+            .OrderBy(line => line.LineNo)
+            .Select(line => new SplitShortfall(line.Id, line.Quantity, assigned[line.Id]))
+            .ToList();
+        return shortfalls.Count == 0
+            ? Result.Success()
+            : SaleErrors.SplitIncomplete(shortfalls);
+    }
+
+    private Sale NewChild(Guid cashierId, DateTimeOffset now) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            BranchId = BranchId,
+            RegisterId = RegisterId,
+            TerminalId = TerminalId,
+            CashSessionId = CashSessionId,
+            CashierId = cashierId,
+            CustomerId = CustomerId,
+            Status = SaleStatus.Draft,
+            Currency = Currency,
+            MinorUnits = MinorUnits,
+            RoundingModeSnapshot = RoundingModeSnapshot,
+            PricesIncludeTaxSnapshot = PricesIncludeTaxSnapshot,
+            Note = Note,
+            SplitFromId = Id,
+            IssuedAt = now,
+            LastActivityAt = now,
+            EngineVersion = PricingEngine.EngineVersion,
+        };
+
+    /// <summary>
+    /// Copies the document discount to the children: PERCENT as it is, AMOUNT prorated by the amount each child has left after its line discounts
+    /// (the base the engine distributes the discount over). Reason and authorization are copied, no permission is asked again.
+    /// </summary>
+    private void CopyDocumentDiscount(List<Sale> children)
+    {
+        if (DocDiscountType is not { } kind || DocDiscountValue is not { } value)
+        {
+            return;
+        }
+
+        var amounts = new decimal[children.Count];
+        if (kind == DiscountKind.Amount)
+        {
+            var bases = children.Select(child => child._lines.Where(line => !line.NoDiscount).Sum(line => line.GrossAmount - line.DiscountAmount)).ToList();
+            var shares = DiscountProration.Prorate(value, bases, MinorUnits, RoundingModeSnapshot);
+            for (var i = 0; i < amounts.Length; i++)
+            {
+                amounts[i] = Math.Min(shares[i], bases[i]);
+            }
+        }
+
+        for (var i = 0; i < children.Count; i++)
+        {
+            var carries = kind == DiscountKind.Percent || amounts[i] > 0;
+            if (!carries)
+            {
+                continue;
+            }
+
+            var child = children[i];
+            child.DocDiscountType = kind;
+            child.DocDiscountValue = kind == DiscountKind.Percent ? value : amounts[i];
+            child.DocDiscountReason = DocDiscountReason;
+            child.DocDiscountAuthorizedBy = DocDiscountAuthorizedBy;
+            child.Recalculate();
+        }
     }
 
     // ----- hooks of the payment phase (F5b) -----------------------------------------------------------------------------------------

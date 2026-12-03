@@ -144,4 +144,7 @@
   <data name="TRANSFER_SAME_BRANCH" xml:space="preserve"><value>The origin and destination of the transfer are the same branch</value></data>
   <data name="TRANSFER_OVER_RECEIPT" xml:space="preserve"><value>Cannot receive more than was sent</value></data>
   <data name="TRANSFER_NOT_EDITABLE" xml:space="preserve"><value>The transfer status does not allow this action</value></data>
+  <data name="PARKED_LIMIT_EXCEEDED" xml:space="preserve"><value>The register already holds the maximum of parked sales</value></data>
+  <data name="SALE_REGISTER_MISMATCH" xml:space="preserve"><value>The sale belongs to another register</value></data>
+  <data name="SPLIT_INCOMPLETE" xml:space="preserve"><value>The parts do not assign every quantity of the sale exactly</value></data>
 </root>

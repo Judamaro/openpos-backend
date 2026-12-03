@@ -15,6 +15,9 @@ namespace OpenPos.Modules.Sales.Application.Search;
 /// <param name="CompletedAt">When it was completed.</param>
 /// <param name="VoidedAt">When it was voided.</param>
 /// <param name="ReprintCount">How many reprints it has.</param>
+/// <param name="ParkedLabel">The label of a parked sale (POS-02).</param>
+/// <param name="ParkedAt">When the sale was parked.</param>
+/// <param name="ParkedBy">Who parked the sale.</param>
 public sealed record SaleSummaryDto(
     Guid Id,
     string? TicketNumber,
@@ -27,4 +30,7 @@ public sealed record SaleSummaryDto(
     Guid CashSessionId,
     DateTimeOffset? CompletedAt,
     DateTimeOffset? VoidedAt,
-    int ReprintCount);
+    int ReprintCount,
+    string? ParkedLabel = null,
+    DateTimeOffset? ParkedAt = null,
+    Guid? ParkedBy = null);

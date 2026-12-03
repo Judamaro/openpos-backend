@@ -9,6 +9,23 @@ namespace OpenPos.Modules.Sales.Infrastructure.Endpoints;
 /// <param name="ClientCreatedAt">The client created at.</param>
 public sealed record CreateSaleRequest(Guid? Id, Guid? CustomerId, bool? OfflineOrigin, DateTimeOffset? ClientCreatedAt);
 
+/// <summary>Request body: park sale.</summary>
+/// <param name="Label">The optional label (at most 40 characters).</param>
+public sealed record ParkSaleRequest(string? Label);
+
+/// <summary>Request body: one portion of a line in a part of a split.</summary>
+/// <param name="LineId">The line of the sale.</param>
+/// <param name="Quantity">The quantity assigned to the part.</param>
+public sealed record SplitLineRequest(Guid? LineId, [property: QuantityString] decimal? Quantity);
+
+/// <summary>Request body: one part of a split.</summary>
+/// <param name="Lines">The portions.</param>
+public sealed record SplitPartRequest(IReadOnlyList<SplitLineRequest>? Lines);
+
+/// <summary>Request body: split sale.</summary>
+/// <param name="Parts">The 2 to 10 parts.</param>
+public sealed record SplitSaleRequest(IReadOnlyList<SplitPartRequest>? Parts);
+
 /// <summary>Request body: add line.</summary>
 /// <param name="VariantId">The variant identifier.</param>
 /// <param name="Code">The code.</param>
@@ -108,6 +125,34 @@ internal static class SalesEndpoints
             .WithSummary("DRAFT to DISCARDED (event sale.discarded); requires If-Match")
             .RequirePermission(PermissionCodes.SalesCreate)
             .WithIfMatch();
+
+        sales.MapPost("/{id:guid}/park", async (Guid id, ParkSaleRequest? body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ParkSaleCommand(id, version.Value, body?.Label), ct)).ToHttpResult())
+            .WithSummary("DRAFT to PARKED with an optional label (at most 40 characters); needs at least one line (EMPTY_SALE) and at most 20 parked sales per register (PARKED_LIMIT_EXCEEDED); a parked sale cannot be edited; requires If-Match")
+            .WithErrorCodes(ErrorCodes.EmptySale, ErrorCodes.ParkedLimitExceeded, ErrorCodes.SaleNotEditable)
+            .RequirePermission(PermissionCodes.SalesCreate)
+            .WithIfMatch();
+
+        sales.MapPost("/{id:guid}/resume", async (Guid id, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ResumeSaleCommand(id, version.Value), ct)).ToHttpResult())
+            .WithSummary("PARKED to DRAFT from a terminal of the same register (SALE_REGISTER_MISMATCH) while its cash session is open (CASH_SESSION_CLOSED); the resuming cashier becomes the cashier of the sale; prices are not recalculated; requires If-Match")
+            .WithErrorCodes(ErrorCodes.SaleRegisterMismatch, ErrorCodes.CashSessionClosed, ErrorCodes.SaleNotEditable)
+            .RequirePermission(PermissionCodes.SalesCreate)
+            .WithIfMatch();
+
+        sales.MapPost("/{id:guid}/split", async (Guid id, SplitSaleRequest body, ExpectedVersion version, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(
+                    new SplitSaleCommand(
+                        id,
+                        version.Value,
+                        [.. (body.Parts ?? []).Select(part => new SplitPartInput([.. (part.Lines ?? []).Select(line => new SplitLineInput(line.LineId ?? Guid.Empty, line.Quantity ?? 0m))]))],
+                        key.Value),
+                    ct)).ToHttpResult(children => Results.Created($"/api/v1/sales/{id}", new { data = children })))
+            .WithSummary("Splits a DRAFT into 2 to 10 child DRAFT sales (same register, terminal, session, customer and note) that are charged separately; every quantity of every line must be assigned exactly (SPLIT_INCOMPLETE lists the lines, INVALID_QUANTITY); line and document discounts are carried over (AMOUNT prorated, residue to the largest); the original becomes SPLIT; requires If-Match and Idempotency-Key")
+            .WithErrorCodes(ErrorCodes.SplitIncomplete, ErrorCodes.InvalidQuantity, ErrorCodes.SaleNotEditable, ErrorCodes.CashSessionClosed)
+            .RequirePermission(PermissionCodes.SalesCreate)
+            .WithIfMatch()
+            .WithIdempotencyKey();
 
         endpoints.MapGet("/discount-reasons", async (IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Query(new ListDiscountReasonsQuery(true), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))

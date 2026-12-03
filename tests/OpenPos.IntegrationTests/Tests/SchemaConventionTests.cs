@@ -52,6 +52,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("platform.idempotency_keys", [], Infrastructure),
         ("platform.inbox", [], Infrastructure),
         ("platform.outbox", [], Infrastructure),
+        ("platform.rate_limit_counters", [], "rate limit window counters, upserted per request and purged after an hour by the worker"),
         ("platform.system_state", [], Infrastructure),
         ("reporting.export_jobs", [], Infrastructure),
         ("reporting.payments_daily_facts", [], Projection),

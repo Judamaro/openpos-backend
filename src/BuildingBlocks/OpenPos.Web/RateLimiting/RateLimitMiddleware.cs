@@ -27,7 +27,7 @@ internal sealed class RateLimitMiddleware(RequestDelegate next)
             return;
         }
 
-        var decision = counter.Hit(partition, limit);
+        var decision = await counter.HitAsync(partition, limit, context.RequestAborted);
         context.Response.OnStarting(() =>
         {
             var headers = context.Response.Headers;

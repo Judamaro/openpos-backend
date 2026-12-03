@@ -13,14 +13,23 @@ public sealed class FixedWindowCounterTests
         public void Advance(TimeSpan by) => _now += by;
     }
 
-    [Fact]
-    public void Hit_UpToTheLimit_AllowsAndCountsDownTheRemainingRequests()
+    private sealed class FailingStore : IRateLimitStore
     {
-        var counter = new FixedWindowCounter(new ManualTime(new DateTimeOffset(2026, 11, 28, 10, 0, 20, TimeSpan.Zero)));
+        public Task<int> IncrementAsync(string partition, DateTimeOffset windowStart, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("down");
+    }
 
-        var first = counter.Hit("key:a", 3);
-        var second = counter.Hit("key:a", 3);
-        var third = counter.Hit("key:a", 3);
+    private static FixedWindowCounter CounterAt(TimeProvider time) =>
+        new(new MemoryRateLimitStore(), time, NullLogger<FixedWindowCounter>.Instance);
+
+    [Fact]
+    public async Task Hit_UpToTheLimit_AllowsAndCountsDownTheRemainingRequests()
+    {
+        var counter = CounterAt(new ManualTime(new DateTimeOffset(2026, 11, 28, 10, 0, 20, TimeSpan.Zero)));
+
+        var first = await counter.HitAsync("key:a", 3);
+        var second = await counter.HitAsync("key:a", 3);
+        var third = await counter.HitAsync("key:a", 3);
 
         Assert.All(new[] { first, second, third }, decision => Assert.True(decision.Allowed));
         Assert.Equal([2, 1, 0], new[] { first.Remaining, second.Remaining, third.Remaining });
@@ -29,15 +38,15 @@ public sealed class FixedWindowCounterTests
     }
 
     [Fact]
-    public void Hit_BeyondTheLimit_RejectsUntilTheWindowResets()
+    public async Task Hit_BeyondTheLimit_RejectsUntilTheWindowResets()
     {
         var time = new ManualTime(new DateTimeOffset(2026, 11, 28, 10, 0, 50, TimeSpan.Zero));
-        var counter = new FixedWindowCounter(time);
-        counter.Hit("ip:1.1.1.1", 1);
+        var counter = CounterAt(time);
+        await counter.HitAsync("ip:1.1.1.1", 1);
 
-        var rejected = counter.Hit("ip:1.1.1.1", 1);
+        var rejected = await counter.HitAsync("ip:1.1.1.1", 1);
         time.Advance(TimeSpan.FromSeconds(11));
-        var afterReset = counter.Hit("ip:1.1.1.1", 1);
+        var afterReset = await counter.HitAsync("ip:1.1.1.1", 1);
 
         Assert.False(rejected.Allowed);
         Assert.Equal(0, rejected.Remaining);
@@ -46,12 +55,23 @@ public sealed class FixedWindowCounterTests
     }
 
     [Fact]
-    public void Hit_WithDifferentPartitions_CountsThemSeparately()
+    public async Task Hit_WithDifferentPartitions_CountsThemSeparately()
     {
-        var counter = new FixedWindowCounter(new ManualTime(new DateTimeOffset(2026, 11, 28, 10, 0, 0, TimeSpan.Zero)));
-        counter.Hit("key:a", 1);
+        var counter = CounterAt(new ManualTime(new DateTimeOffset(2026, 11, 28, 10, 0, 0, TimeSpan.Zero)));
+        await counter.HitAsync("key:a", 1);
 
-        Assert.False(counter.Hit("key:a", 1).Allowed);
-        Assert.True(counter.Hit("key:b", 1).Allowed);
+        Assert.False((await counter.HitAsync("key:a", 1)).Allowed);
+        Assert.True((await counter.HitAsync("key:b", 1)).Allowed);
+    }
+
+    [Fact]
+    public async Task Hit_WhenTheStoreFails_AllowsTheRequest()
+    {
+        var counter = new FixedWindowCounter(new FailingStore(), new ManualTime(new DateTimeOffset(2026, 11, 28, 10, 0, 20, TimeSpan.Zero)), NullLogger<FixedWindowCounter>.Instance);
+
+        var decision = await counter.HitAsync("key:a", 3);
+
+        Assert.True(decision.Allowed);
+        Assert.Equal(40, decision.ResetSeconds);
     }
 }

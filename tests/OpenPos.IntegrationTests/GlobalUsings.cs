@@ -69,6 +69,7 @@ global using OpenPos.SharedKernel.ValueObjects;
 global using OpenPos.Web.Http;
 global using OpenPos.Web.Json;
 global using OpenPos.Web.Modules;
+global using OpenPos.Web.RateLimiting;
 global using OpenPos.Web.Security;
 global using OpenPos.Modules.Platform.Application.Backups;
 global using OpenPos.Modules.Platform.Application.Export;

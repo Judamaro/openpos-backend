@@ -51,7 +51,7 @@ public sealed class WorkerServicesTests(OpenPosFixture fixture) : ApiTestBase(fi
         await WithScopeAsync(async sp =>
         {
             var jobs = sp.GetServices<IScheduledJob>().ToList();
-            Assert.Equivalent(new[] { "platform.audit-chain-verification", "platform.audit-partitions", "catalog.import-jobs", "sales.draft-purge" }, jobs.Select(job => job.Name));
+            Assert.Equivalent(new[] { "platform.audit-chain-verification", "platform.audit-partitions", "platform.rate-limit-purge", "catalog.import-jobs", "sales.draft-purge" }, jobs.Select(job => job.Name));
             foreach (var job in jobs)
             {
                 await job.ExecuteAsync(CancellationToken.None);

@@ -482,6 +482,26 @@ namespace OpenPos.Modules.Platform.Infrastructure.Persistence.Migrations
                     b.ToTable("outbox", "platform");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Platform.Domain.RateLimitCounter", b =>
+                {
+                    b.Property<string>("Partition")
+                        .HasColumnType("text")
+                        .HasColumnName("partition");
+
+                    b.Property<DateTimeOffset>("WindowStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_start");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer")
+                        .HasColumnName("count");
+
+                    b.HasKey("Partition", "WindowStart")
+                        .HasName("pk_rate_limit_counters");
+
+                    b.ToTable("rate_limit_counters", "platform");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Platform.Domain.SystemStateEntry", b =>
                 {
                     b.Property<string>("Key")

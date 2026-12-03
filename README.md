@@ -510,7 +510,9 @@ stored, so they can be retried with the same key. Without the header the command
   used with another sort, is `400 VALIDATION_FAILED` with field `cursor` and code `invalid_cursor` on every paginated list.
 * **`X-Request-Id`**: accepted when it is 1 to 64 letters, digits, `-`, `_` or `.`; otherwise generated. Always returned and written in the logs and the audit trail.
 * **Rate limits**: public endpoints 120 requests per minute per IP and API keys 600 per minute per key (`RateLimiting:*`). Every limited response
-  carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`; a rejected request is `429 RATE_LIMITED` with `Retry-After`.
+  carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`; a rejected request is `429 RATE_LIMITED` with `Retry-After`. The counters live
+  in PostgreSQL by default (`RateLimiting__Store=Postgres`), so several API replicas share one limit; if the database cannot be reached the request is
+  let through and a warning is logged. The worker purges counters older than an hour.
   Failed sign-ins also lock accounts, PINs per terminal and IPs (`ACCOUNT_LOCKED`, `PIN_LOCKED_ON_TERMINAL`).
 * **Supervisor override**: a cashier asks `POST /auth/override` for a single-use token (60 seconds) for one sensitive permission and sends it as
   `X-Override-Token` on the protected call (for example a discount above the role limit or a void). The use is audited with the supervisor as `authorized_by`.
@@ -1316,6 +1318,7 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `Assets__Path` | Folder of the asset store (logo, pictures, import files, exports); default `assets`, compose: the `assets` volume at `/data/assets` |
 | `Cors__AllowedOrigins__0` ... | Allowed browser origins (no origin is allowed when the list is empty) |
 | `RateLimiting__PublicPerMinute`, `RateLimiting__ApiKeyPerMinute` | Per-IP limit of public endpoints (120) and per-API-key limit (600) |
+| `RateLimiting__Store` | `Postgres` (default): counters in `platform.rate_limit_counters`, shared by every API replica; `Memory`: per process (single replica) |
 | `Backups__EncryptionKey` | AES-256 key of the backups, base64 of 32 bytes (`openssl rand -base64 32`). Never stored in the database; without it backups refuse to run |
 | `Backups__Path` | Backup folder, default `backups` (compose: the `backups` volume at `/data/backups`) |
 | `Backups__RestartAfterRestore` | Stops the API 2 seconds after a restore through the API so the orchestrator restarts it (default `false`) |
@@ -1487,6 +1490,27 @@ dotnet test --solution OpenPos.slnx
 from the specification plus generated ones computed by an independent exact-fraction reference), run next to random property tests; the ESC/POS receipts have
 byte-exact snapshots. Regenerate them after changing the generator with `OPENPOS_REGENERATE_GOLDEN=1 dotnet test --project tests/OpenPos.Modules.Sales.Tests`.
 The integration host runs as the restricted `openpos_app` role, like the compose file. [tests/README.md](tests/README.md) documents the fixtures and helpers.
+
+## Benchmarks
+
+`tests/OpenPos.Benchmarks` (BenchmarkDotNet, not a test project, so `dotnet test` skips it) starts a PostgreSQL container, boots the API in process, runs the
+setup wizard, seeds 50,000 products with one variant and one barcode each (so the search indexes are populated), pairs a terminal and creates a cashier with a
+PIN. Each request is measured on its own and the p95 is compared with the targets of the spec:
+
+| Benchmark | Target (p95) |
+| --- | --- |
+| `POST /auth/login` (password) and `POST /auth/pin-login` (paired terminal) | under 2 s |
+| `GET /pos/search` (name substring and accented query) | under 150 ms |
+| `GET /pos/lookup` (exact barcode and SKU) | under 50 ms |
+
+```bash
+# Under podman (rootless) the container runtime needs these two variables; with Docker they are not needed.
+export DOCKER_HOST=unix:///run/user/1000/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
+dotnet run -c Release --project tests/OpenPos.Benchmarks
+```
+
+It takes about two minutes and prints the BenchmarkDotNet table (with `P95` and `Max` columns) followed by a p95 versus target summary; the exit code is 1 when a
+target is missed. Results go to `BenchmarkDotNet.Artifacts/` (ignored by git).
 
 ## Migrations
 

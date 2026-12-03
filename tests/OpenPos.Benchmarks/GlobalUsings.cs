@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+global using System.Globalization;
+global using System.Net.Http.Headers;
+global using System.Net.Http.Json;
+global using System.Text.Json;
+global using System.Text.Json.Nodes;
+global using BenchmarkDotNet.Attributes;
+global using BenchmarkDotNet.Columns;
+global using BenchmarkDotNet.Configs;
+global using BenchmarkDotNet.Jobs;
+global using BenchmarkDotNet.Reports;
+global using BenchmarkDotNet.Running;
+global using BenchmarkDotNet.Toolchains.InProcess.NoEmit;
+global using Microsoft.AspNetCore.Hosting;
+global using Microsoft.AspNetCore.Mvc.Testing;
+global using Npgsql;
+global using Testcontainers.PostgreSql;

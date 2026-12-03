@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Platform.Infrastructure;
 
-/// <summary>Installer of the Platform module (schema <c>platform</c>): outbox, idempotency, audit trail and its API, assets, backups and restores, the full export. Migrations of this module run first (order 0).</summary>
+/// <summary>Installer of the Platform module (schema <c>platform</c>): outbox, idempotency, rate limit counters, audit trail and its API, assets, backups and restores, the full export. Migrations of this module run first (order 0).</summary>
 public sealed class PlatformModuleInstaller : IModuleInstaller
 {
     /// <inheritdoc />
@@ -19,6 +19,14 @@ public sealed class PlatformModuleInstaller : IModuleInstaller
         services.AddSingleton<ISetupStatusProvider, SystemStateSetupStatusProvider>();
         services.AddScheduledJob<AuditChainVerificationJob>();
         services.AddScheduledJob<AuditPartitionMaintenanceJob>();
+
+        // API-01 RN-3: rate limit counters shared by every API replica (the in-memory store stays available for a single replica).
+        if (configuration.GetValue($"{RateLimitOptions.Section}:Store", RateLimitStoreKind.Postgres) == RateLimitStoreKind.Postgres)
+        {
+            services.Replace(ServiceDescriptor.Singleton<IRateLimitStore, PostgresRateLimitStore>());
+        }
+
+        services.AddScheduledJob<RateLimitCounterPurgeJob>();
 
         // SEG-01: audit queries, retention and archives.
         services.AddOptions<AuditOptions>().Bind(configuration.GetSection(AuditOptions.Section)).ValidateDataAnnotations();

@@ -3,52 +3,38 @@
 namespace OpenPos.Web.RateLimiting;
 
 /// <summary>
-/// Fixed one-minute window counters keyed by partition (an API key id or an IP address). Windows are aligned to the minute so the
-/// <c>RateLimit-Reset</c> header is exact. Expired partitions are dropped lazily.
+/// Fixed one-minute window limiter over an <see cref="IRateLimitStore"/>. Windows are aligned to the minute so the <c>RateLimit-Reset</c> header
+/// is exact. If the store fails the request is allowed (fail-open) and a warning is logged: a broken counter must not take the API down.
 /// </summary>
+/// <param name="store">The shared counters.</param>
 /// <param name="timeProvider">The time source.</param>
-public sealed class FixedWindowCounter(TimeProvider timeProvider)
+/// <param name="logger">The logger that reports store failures.</param>
+public sealed class FixedWindowCounter(IRateLimitStore store, TimeProvider timeProvider, ILogger<FixedWindowCounter> logger)
 {
-    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
-    private readonly Dictionary<string, (long WindowIndex, int Count)> _windows = [];
-    private readonly Lock _gate = new();
-    private long _lastSweep;
+    private const int WindowSeconds = 60;
 
     /// <summary>Counts one request and reports the state of the window.</summary>
     /// <param name="partition">The partition key.</param>
     /// <param name="limit">Requests allowed per window.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>Whether the request is allowed, how many requests remain and the seconds until the window resets.</returns>
-    public RateLimitDecision Hit(string partition, int limit)
+    public async Task<RateLimitDecision> HitAsync(string partition, int limit, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow();
-        var windowIndex = now.ToUnixTimeSeconds() / (long)Window.TotalSeconds;
-        var resetSeconds = (int)(((windowIndex + 1) * (long)Window.TotalSeconds) - now.ToUnixTimeSeconds());
-        lock (_gate)
+        var seconds = now.ToUnixTimeSeconds();
+        var windowIndex = seconds / WindowSeconds;
+        var resetSeconds = Math.Max((int)(((windowIndex + 1) * WindowSeconds) - seconds), 1);
+        try
         {
-            Sweep(windowIndex);
-            var count = _windows.TryGetValue(partition, out var current) && current.WindowIndex == windowIndex ? current.Count : 0;
-            if (count >= limit)
-            {
-                return new RateLimitDecision(false, limit, 0, Math.Max(resetSeconds, 1));
-            }
-
-            count++;
-            _windows[partition] = (windowIndex, count);
-            return new RateLimitDecision(true, limit, limit - count, Math.Max(resetSeconds, 1));
+            var count = await store.IncrementAsync(partition, DateTimeOffset.FromUnixTimeSeconds(windowIndex * WindowSeconds), cancellationToken);
+            return count > limit
+                ? new RateLimitDecision(false, limit, 0, resetSeconds)
+                : new RateLimitDecision(true, limit, limit - count, resetSeconds);
         }
-    }
-
-    private void Sweep(long windowIndex)
-    {
-        if (windowIndex == _lastSweep)
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return;
-        }
-
-        _lastSweep = windowIndex;
-        foreach (var expired in _windows.Where(entry => entry.Value.WindowIndex < windowIndex).Select(entry => entry.Key).ToList())
-        {
-            _windows.Remove(expired);
+            logger.LogWarning(exception, "The rate limit store failed; letting the request through");
+            return new RateLimitDecision(true, limit, limit, resetSeconds);
         }
     }
 }

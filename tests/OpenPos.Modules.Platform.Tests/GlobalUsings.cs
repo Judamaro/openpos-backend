@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 global using System.Security.Cryptography;
 global using System.Text;
+global using Microsoft.Extensions.Logging.Abstractions;
 global using Xunit;
 global using OpenPos.Modules.Platform.Application.Export;
 global using OpenPos.Modules.Platform.Domain;

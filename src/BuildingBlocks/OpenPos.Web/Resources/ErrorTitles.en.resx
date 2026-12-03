@@ -129,4 +129,13 @@
   <data name="PROVIDER_UNAVAILABLE" xml:space="preserve"><value>The provider is unavailable</value></data>
   <data name="PLUGIN_HOOK_TIMEOUT" xml:space="preserve"><value>The plugin hook timed out</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Internal server error</value></data>
+  <data name="BRANCH_CODE_TAKEN" xml:space="preserve"><value>The branch code is already in use</value></data>
+  <data name="REGISTER_CODE_TAKEN" xml:space="preserve"><value>The register code is already in use in the branch</value></data>
+  <data name="TICKET_PREFIX_TAKEN" xml:space="preserve"><value>The ticket prefix is already used by another register</value></data>
+  <data name="BRANCH_IS_MAIN" xml:space="preserve"><value>The main branch cannot be deactivated</value></data>
+  <data name="BRANCH_HAS_ACTIVE_REGISTERS" xml:space="preserve"><value>The branch still has active registers</value></data>
+  <data name="BRANCH_INACTIVE" xml:space="preserve"><value>The branch is inactive</value></data>
+  <data name="REGISTER_INACTIVE" xml:space="preserve"><value>The register is inactive</value></data>
+  <data name="REGISTER_HAS_OPEN_SESSION" xml:space="preserve"><value>The register has an open cash session</value></data>
+  <data name="TICKET_NUMBER_DECREASE" xml:space="preserve"><value>The ticket number can only increase</value></data>
 </root>

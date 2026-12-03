@@ -14,6 +14,14 @@ internal sealed class BranchRepository(OrganizationDbContext db) : IBranchReposi
         db.Branches.SingleOrDefaultAsync(branch => branch.Id == id, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Branch>> ListAsync(CancellationToken cancellationToken) =>
-        await db.Branches.AsNoTracking().OrderBy(branch => branch.Name).ToListAsync(cancellationToken);
+    public async Task<IReadOnlyList<Branch>> ListAsync(BranchStatus? status, CancellationToken cancellationToken) =>
+        await db.Branches.AsNoTracking().Where(branch => status == null || branch.Status == status).OrderBy(branch => branch.Name).ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> CodeExistsAsync(string code, CancellationToken cancellationToken) =>
+        db.Branches.AnyAsync(branch => branch.Code.ToLower() == code.ToLower(), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Branch?> GetMainAsync(CancellationToken cancellationToken) =>
+        db.Branches.SingleOrDefaultAsync(branch => branch.IsMain, cancellationToken);
 }

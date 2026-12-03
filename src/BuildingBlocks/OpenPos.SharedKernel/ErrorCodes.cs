@@ -329,6 +329,33 @@ public static class ErrorCodes
     /// <summary>Error code <c>MAINTENANCE_MODE</c> (a restore is running); maps to <see cref="ErrorType.Unavailable"/>.</summary>
     public const string MaintenanceMode = "MAINTENANCE_MODE";
 
+    /// <summary>Error code <c>BRANCH_CODE_TAKEN</c> (the branch code is already used); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BranchCodeTaken = "BRANCH_CODE_TAKEN";
+
+    /// <summary>Error code <c>REGISTER_CODE_TAKEN</c> (the register code is already used in the branch); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string RegisterCodeTaken = "REGISTER_CODE_TAKEN";
+
+    /// <summary>Error code <c>TICKET_PREFIX_TAKEN</c> (the ticket prefix is already used by another register); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string TicketPrefixTaken = "TICKET_PREFIX_TAKEN";
+
+    /// <summary>Error code <c>BRANCH_IS_MAIN</c> (the main branch cannot be deactivated); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BranchIsMain = "BRANCH_IS_MAIN";
+
+    /// <summary>Error code <c>BRANCH_HAS_ACTIVE_REGISTERS</c> (the branch still has active registers); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BranchHasActiveRegisters = "BRANCH_HAS_ACTIVE_REGISTERS";
+
+    /// <summary>Error code <c>BRANCH_INACTIVE</c> (the branch is inactive); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BranchInactive = "BRANCH_INACTIVE";
+
+    /// <summary>Error code <c>REGISTER_INACTIVE</c> (the register is inactive); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string RegisterInactive = "REGISTER_INACTIVE";
+
+    /// <summary>Error code <c>REGISTER_HAS_OPEN_SESSION</c> (the register has an OPEN or CLOSING cash session); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string RegisterHasOpenSession = "REGISTER_HAS_OPEN_SESSION";
+
+    /// <summary>Error code <c>TICKET_NUMBER_DECREASE</c> (the next ticket number can only increase); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string TicketNumberDecrease = "TICKET_NUMBER_DECREASE";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -442,6 +469,15 @@ public static class ErrorCodes
         [ProviderUnavailable] = ErrorType.Unavailable,
         [MaintenanceMode] = ErrorType.Unavailable,
         [PluginHookTimeout] = ErrorType.GatewayTimeout,
+        [BranchCodeTaken] = ErrorType.Conflict,
+        [RegisterCodeTaken] = ErrorType.Conflict,
+        [TicketPrefixTaken] = ErrorType.Conflict,
+        [BranchIsMain] = ErrorType.Conflict,
+        [BranchHasActiveRegisters] = ErrorType.Conflict,
+        [BranchInactive] = ErrorType.Conflict,
+        [RegisterInactive] = ErrorType.Conflict,
+        [RegisterHasOpenSession] = ErrorType.Conflict,
+        [TicketNumberDecrease] = ErrorType.Validation,
         [InternalError] = ErrorType.Failure,
     };
 

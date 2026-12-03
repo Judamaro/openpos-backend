@@ -3,7 +3,8 @@
 namespace OpenPos.Modules.Organization.Application.Terminals;
 
 /// <summary>Lists the branches ordered by name.</summary>
-public sealed record ListBranchesQuery : IQuery<IReadOnlyList<BranchDto>>;
+/// <param name="Status">Optional status filter: ACTIVE or INACTIVE.</param>
+public sealed record ListBranchesQuery(string? Status = null) : IQuery<IReadOnlyList<BranchDto>>;
 
 /// <summary>Gets one branch.</summary>
 /// <param name="Id">Identifier of the branch.</param>
@@ -11,7 +12,8 @@ public sealed record GetBranchQuery(Guid Id) : IQuery<BranchDto>;
 
 /// <summary>Lists the registers ordered by name.</summary>
 /// <param name="BranchId">Optional branch filter.</param>
-public sealed record ListRegistersQuery(Guid? BranchId) : IQuery<IReadOnlyList<RegisterDto>>;
+/// <param name="Status">Optional status filter: ACTIVE or INACTIVE.</param>
+public sealed record ListRegistersQuery(Guid? BranchId, string? Status = null) : IQuery<IReadOnlyList<RegisterDto>>;
 
 /// <summary>Gets one register.</summary>
 /// <param name="Id">Identifier of the register.</param>
@@ -50,3 +52,10 @@ public sealed record RevokeTerminalCommand(Guid TerminalId) : ICommand<TerminalD
 /// <param name="DeviceToken">The plain device token from the <c>X-Device-Token</c> header.</param>
 /// <param name="AppVersion">App version of the device, if reported.</param>
 public sealed record TerminalHeartbeatCommand(string? DeviceToken, string? AppVersion) : ICommand<HeartbeatDto>;
+
+/// <summary>Renames a terminal (CFG-04 RN-9); <c>ExpectedVersion</c> comes from <c>If-Match</c>.</summary>
+/// <param name="TerminalId">The terminal to rename.</param>
+/// <param name="ExpectedVersion">The version the client read.</param>
+/// <param name="Name">The new display name, 1 to 60 characters.</param>
+[Audited(PermissionCodes.SettingsBranchesManage)]
+public sealed record RenameTerminalCommand(Guid TerminalId, int ExpectedVersion, string? Name) : ICommand<TerminalDto>;

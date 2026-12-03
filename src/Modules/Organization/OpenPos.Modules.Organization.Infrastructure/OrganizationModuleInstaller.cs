@@ -15,6 +15,8 @@ public sealed class OrganizationModuleInstaller : IModuleInstaller
         services.AddHandlersFromAssembly(typeof(CompleteSetupCommand).Assembly);
 
         services.AddScoped<IOrganizationUnitOfWork, OrganizationUnitOfWork>();
+        services.AddScoped<TerminalRevoker>();
+        services.AddSingleton<IExceptionMapper, OrganizationUniqueViolationMapper>();
         services.AddScoped<IBusinessSettingsRepository, BusinessSettingsRepository>();
         services.AddScoped<IBranchRepository, BranchRepository>();
         services.AddScoped<IRegisterRepository, RegisterRepository>();
@@ -46,5 +48,6 @@ public sealed class OrganizationModuleInstaller : IModuleInstaller
         endpoints.MapSetupEndpoints();
         endpoints.MapSettingsEndpoints();
         endpoints.MapTerminalEndpoints();
+        endpoints.MapBranchAdminEndpoints();
     }
 }

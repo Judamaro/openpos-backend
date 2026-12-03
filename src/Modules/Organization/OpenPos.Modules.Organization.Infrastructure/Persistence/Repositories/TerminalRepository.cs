@@ -18,6 +18,10 @@ internal sealed class TerminalRepository(OrganizationDbContext db) : ITerminalRe
         db.Terminals.SingleOrDefaultAsync(terminal => terminal.DeviceTokenHash == deviceTokenHash, cancellationToken);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Terminal>> ListActiveOfRegisterAsync(Guid registerId, CancellationToken cancellationToken) =>
+        await db.Terminals.Where(terminal => terminal.RegisterId == registerId && terminal.Status == TerminalStatus.Active).ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Terminal>> ListAsync(Guid? registerId, CancellationToken cancellationToken) =>
         await db.Terminals.AsNoTracking().Where(terminal => registerId == null || terminal.RegisterId == registerId).OrderBy(terminal => terminal.Name).ToListAsync(cancellationToken);
 }

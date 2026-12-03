@@ -61,7 +61,7 @@ public sealed record BranchInfo(Guid Id, string Code, string Name, string? Timez
 /// <param name="Code">Code of the register.</param>
 /// <param name="Name">Display name.</param>
 /// <param name="TicketPrefix">Prefix of its ticket numbers.</param>
-/// <param name="IsActive">Whether the register can be used.</param>
+/// <param name="IsActive">Whether the register can be used: it is active and so is its branch.</param>
 public sealed record RegisterInfo(Guid Id, Guid BranchId, string Code, string Name, string TicketPrefix, bool IsActive);
 
 /// <summary>Resolves branches and registers for the other modules.</summary>

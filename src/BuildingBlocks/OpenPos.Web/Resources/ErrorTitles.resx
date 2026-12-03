@@ -129,4 +129,13 @@
   <data name="PROVIDER_UNAVAILABLE" xml:space="preserve"><value>El proveedor no está disponible</value></data>
   <data name="PLUGIN_HOOK_TIMEOUT" xml:space="preserve"><value>El plugin excedió el tiempo de espera</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Error interno del servidor</value></data>
+  <data name="BRANCH_CODE_TAKEN" xml:space="preserve"><value>El código de sucursal ya está en uso</value></data>
+  <data name="REGISTER_CODE_TAKEN" xml:space="preserve"><value>El código de caja ya está en uso en la sucursal</value></data>
+  <data name="TICKET_PREFIX_TAKEN" xml:space="preserve"><value>El prefijo de ticket ya lo usa otra caja</value></data>
+  <data name="BRANCH_IS_MAIN" xml:space="preserve"><value>La sucursal principal no se puede desactivar</value></data>
+  <data name="BRANCH_HAS_ACTIVE_REGISTERS" xml:space="preserve"><value>La sucursal tiene cajas activas</value></data>
+  <data name="BRANCH_INACTIVE" xml:space="preserve"><value>La sucursal está inactiva</value></data>
+  <data name="REGISTER_INACTIVE" xml:space="preserve"><value>La caja está inactiva</value></data>
+  <data name="REGISTER_HAS_OPEN_SESSION" xml:space="preserve"><value>La caja tiene una sesión de caja abierta</value></data>
+  <data name="TICKET_NUMBER_DECREASE" xml:space="preserve"><value>El consecutivo de tickets solo puede subir</value></data>
 </root>

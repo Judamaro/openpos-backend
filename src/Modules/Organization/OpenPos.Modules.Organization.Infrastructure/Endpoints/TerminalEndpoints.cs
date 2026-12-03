@@ -12,9 +12,9 @@ internal static class TerminalEndpoints
     /// <param name="endpoints">The route builder.</param>
     public static void MapTerminalEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/branches", async (IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Query(new ListBranchesQuery(), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
-            .WithTags("Branches").WithSummary("Branches")
+        endpoints.MapGet("/branches", async ([FromQuery(Name = "status")] string? status, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new ListBranchesQuery(status), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
+            .WithTags("Branches").WithSummary("Branches; status=ACTIVE|INACTIVE filters them")
             .RequirePermission(PermissionCodes.SettingsBranchesManage);
 
         endpoints.MapGet("/branches/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
@@ -22,9 +22,9 @@ internal static class TerminalEndpoints
             .WithTags("Branches").WithSummary("A branch")
             .RequirePermission(PermissionCodes.SettingsBranchesManage);
 
-        endpoints.MapGet("/registers", async ([FromQuery(Name = "branch_id")] Guid? branchId, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Query(new ListRegistersQuery(branchId), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
-            .WithTags("Registers").WithSummary("Registers")
+        endpoints.MapGet("/registers", async ([FromQuery(Name = "branch_id")] Guid? branchId, [FromQuery(Name = "status")] string? status, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new ListRegistersQuery(branchId, status), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
+            .WithTags("Registers").WithSummary("Registers; branch_id and status=ACTIVE|INACTIVE filter them")
             .RequirePermission(PermissionCodes.SettingsBranchesManage);
 
         endpoints.MapGet("/registers/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
@@ -34,7 +34,7 @@ internal static class TerminalEndpoints
 
         endpoints.MapPost("/registers/{id:guid}/pairing-codes", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new CreatePairingCodeCommand(id), ct)).ToHttpResult())
-            .WithTags("Registers").WithSummary("Issues an 8-character pairing code valid for 10 minutes")
+            .WithTags("Registers").WithSummary("Issues an 8-character pairing code valid for 10 minutes (REGISTER_INACTIVE when the register or its branch is inactive)")
             .RequirePermission(PermissionCodes.SettingsBranchesManage);
 
         endpoints.MapGet("/terminals", async ([FromQuery(Name = "register_id")] Guid? registerId, IDispatcher dispatcher, CancellationToken ct) =>
@@ -51,6 +51,12 @@ internal static class TerminalEndpoints
                 (await dispatcher.Send(new PairTerminalCommand(body.Code, body.Name, body.Platform), ct)).ToHttpResult())
             .WithTags("Terminals").WithSummary("Exchanges a pairing code for a terminal identity; the device token is shown once")
             .AllowAnonymousPublic();
+
+        endpoints.MapPatch("/terminals/{id:guid}", async (Guid id, RenameTerminalRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new RenameTerminalCommand(id, version.Value, body.Name), ct)).ToHttpResult())
+            .WithTags("Terminals").WithSummary("Renames a terminal; requires If-Match")
+            .RequirePermission(PermissionCodes.SettingsBranchesManage)
+            .WithIfMatch();
 
         endpoints.MapPost("/terminals/{id:guid}/revoke", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new RevokeTerminalCommand(id), ct)).ToHttpResult())

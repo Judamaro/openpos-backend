@@ -4,6 +4,7 @@ namespace OpenPos.Modules.Organization.Application.Terminals;
 
 /// <summary>Handler of <see cref="CreatePairingCodeCommand"/>.</summary>
 /// <param name="registers">Register repository.</param>
+/// <param name="branches">Branch repository.</param>
 /// <param name="codes">Pairing code repository.</param>
 /// <param name="unitOfWork">Persists the changes.</param>
 /// <param name="generator">Generates the random code.</param>
@@ -13,6 +14,7 @@ namespace OpenPos.Modules.Organization.Application.Terminals;
 /// <param name="audit">Audit log.</param>
 internal sealed class CreatePairingCodeCommandHandler(
     IRegisterRepository registers,
+    IBranchRepository branches,
     IPairingCodeRepository codes,
     IOrganizationUnitOfWork unitOfWork,
     ISecureTokenGenerator generator,
@@ -28,9 +30,15 @@ internal sealed class CreatePairingCodeCommandHandler(
     public async Task<Result<PairingCodeDto>> Handle(CreatePairingCodeCommand command, CancellationToken cancellationToken)
     {
         var register = await registers.GetAsync(command.RegisterId, cancellationToken);
-        if (register is null || register.Status != RegisterStatus.Active)
+        if (register is null)
         {
             return RegisterErrors.NotFound();
+        }
+
+        var branch = await branches.GetAsync(register.BranchId, cancellationToken);
+        if (register.Status != RegisterStatus.Active || branch?.Status != BranchStatus.Active)
+        {
+            return RegisterErrors.Inactive();
         }
 
         var code = generator.GenerateCode(CodeLength);
@@ -45,6 +53,7 @@ internal sealed class CreatePairingCodeCommandHandler(
 /// <summary>Handler of <see cref="PairTerminalCommand"/>.</summary>
 /// <param name="codes">Pairing code repository.</param>
 /// <param name="registers">Register repository.</param>
+/// <param name="branches">Branch repository.</param>
 /// <param name="terminals">Terminal repository.</param>
 /// <param name="unitOfWork">Persists the changes.</param>
 /// <param name="generator">Generates the device token.</param>
@@ -55,6 +64,7 @@ internal sealed class CreatePairingCodeCommandHandler(
 internal sealed class PairTerminalCommandHandler(
     IPairingCodeRepository codes,
     IRegisterRepository registers,
+    IBranchRepository branches,
     ITerminalRepository terminals,
     IOrganizationUnitOfWork unitOfWork,
     ISecureTokenGenerator generator,
@@ -69,7 +79,8 @@ internal sealed class PairTerminalCommandHandler(
         var now = clock.UtcNow;
         var registerId = await codes.TryConsumeAsync(hasher.Hash(PairTerminalCommand.NormalizeCode(command.Code)), now, cancellationToken);
         var register = registerId is null ? null : await registers.GetAsync(registerId.Value, cancellationToken);
-        if (register is null || register.Status != RegisterStatus.Active)
+        var branch = register is null ? null : await branches.GetAsync(register.BranchId, cancellationToken);
+        if (register is null || register.Status != RegisterStatus.Active || branch?.Status != BranchStatus.Active)
         {
             return TerminalErrors.PairingCodeInvalid();
         }
@@ -98,19 +109,11 @@ internal sealed class PairTerminalCommandHandler(
 /// <summary>Handler of <see cref="RevokeTerminalCommand"/>.</summary>
 /// <param name="terminals">Terminal repository.</param>
 /// <param name="registers">Register repository.</param>
-/// <param name="unitOfWork">Persists the changes.</param>
-/// <param name="sessions">Revokes the auth sessions of the terminal.</param>
-/// <param name="clock">Source of the current instant.</param>
-/// <param name="audit">Audit log.</param>
-/// <param name="events">Outbox publisher.</param>
+/// <param name="revoker">Revokes the terminal with its side effects.</param>
 internal sealed class RevokeTerminalCommandHandler(
     ITerminalRepository terminals,
     IRegisterRepository registers,
-    IOrganizationUnitOfWork unitOfWork,
-    ISessionRevocation sessions,
-    IClock clock,
-    IAuditLog audit,
-    IEventBus events) : ICommandHandler<RevokeTerminalCommand, TerminalDto>
+    TerminalRevoker revoker) : ICommandHandler<RevokeTerminalCommand, TerminalDto>
 {
     /// <inheritdoc />
     public async Task<Result<TerminalDto>> Handle(RevokeTerminalCommand command, CancellationToken cancellationToken)
@@ -122,16 +125,58 @@ internal sealed class RevokeTerminalCommandHandler(
         }
 
         var register = await registers.GetAsync(terminal.RegisterId, cancellationToken);
-        if (terminal.Revoke(clock.UtcNow))
+        await revoker.RevokeAsync([terminal], register?.BranchId ?? Guid.Empty, cancellationToken);
+        return TerminalDto.From(terminal);
+    }
+}
+
+/// <summary>Handler of <see cref="RenameTerminalCommand"/>.</summary>
+/// <param name="terminals">Terminal repository.</param>
+/// <param name="registers">Register repository.</param>
+/// <param name="unitOfWork">Persists the changes.</param>
+/// <param name="audit">Audit log.</param>
+internal sealed class RenameTerminalCommandHandler(
+    ITerminalRepository terminals,
+    IRegisterRepository registers,
+    IOrganizationUnitOfWork unitOfWork,
+    IAuditLog audit) : ICommandHandler<RenameTerminalCommand, TerminalDto>
+{
+    /// <inheritdoc />
+    public async Task<Result<TerminalDto>> Handle(RenameTerminalCommand command, CancellationToken cancellationToken)
+    {
+        var terminal = await terminals.GetAsync(command.TerminalId, cancellationToken);
+        if (terminal is null)
         {
+            return TerminalErrors.NotFound();
+        }
+
+        var versionCheck = terminal.EnsureVersion(command.ExpectedVersion);
+        if (versionCheck.IsFailure)
+        {
+            return versionCheck.Error;
+        }
+
+        var previous = terminal.Name;
+        var renamed = terminal.Rename(command.Name);
+        if (renamed.IsFailure)
+        {
+            return renamed.Error;
+        }
+
+        if (renamed.Value)
+        {
+            unitOfWork.SetExpectedVersion(terminal, command.ExpectedVersion);
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            var revoked = await sessions.RevokeTerminalSessionsAsync(terminal.Id, cancellationToken);
+            var register = await registers.GetAsync(terminal.RegisterId, cancellationToken);
             await audit.RecordAsync(
-                new AuditEntry("terminal.revoked", "terminal", terminal.Id.ToString(), After: new { terminal.Name, sessions_revoked = revoked }, TerminalId: terminal.Id),
-                cancellationToken);
-            await events.PublishAsync(
-                new TerminalRevoked(terminal.Id, terminal.RegisterId, register?.BranchId ?? Guid.Empty, terminal.Name, revoked),
-                register?.BranchId,
+                new AuditEntry(
+                    "terminal.renamed",
+                    "terminal",
+                    terminal.Id.ToString(),
+                    Before: new { name = previous },
+                    After: new { name = terminal.Name },
+                    TerminalId: terminal.Id,
+                    BranchId: register?.BranchId),
                 cancellationToken);
         }
 

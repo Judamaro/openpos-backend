@@ -567,4 +567,76 @@ public sealed class BranchRegisterManagementTests(OpenPosFixture fixture) : Cash
         Assert.Equal(1, await AuditCountAsync("terminal.renamed"));
         Assert.False(body.AsObject().ContainsKey("device_token_hash"));
     }
+
+    // ----- retired ticket prefixes ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_prefix_a_register_stopped_using_cannot_be_taken_by_another_register_but_it_can_take_it_back()
+    {
+        var admin = await CreateAdminClientAsync();
+        var branch = await CreateBranchAsync(admin, "SUR");
+        var first = await CreateRegisterAsync(admin, IdOf(branch), "C1", "S1-");
+        var second = await CreateRegisterAsync(admin, IdOf(branch), "C2", "S2-");
+        var firstUrl = $"/api/v1/registers/{IdOf(first)}";
+
+        var renamed = await OkAsync(await WithIfMatchAsync(admin, HttpMethod.Patch, firstUrl, Version(first), new { ticket_prefix = "N1-" }));
+        var onPatch = await WithIfMatchAsync(admin, HttpMethod.Patch, $"/api/v1/registers/{IdOf(second)}", Version(second), new { ticket_prefix = "s1-" });
+        var onCreate = await PostAsync(admin, "/api/v1/registers", new { branch_id = IdOf(branch), code = "C3", name = "Caja 3", ticket_prefix = "S1-" });
+        var back = await OkAsync(await WithIfMatchAsync(admin, HttpMethod.Patch, firstUrl, Version(renamed), new { ticket_prefix = "S1-" }));
+
+        Assert.Equal((HttpStatusCode.Conflict, "TICKET_PREFIX_TAKEN"), await FailureAsync(onPatch));
+        Assert.Equal((HttpStatusCode.Conflict, "TICKET_PREFIX_TAKEN"), await FailureAsync(onCreate));
+        Assert.Equal("S1-", back["ticket_prefix"]!.GetValue<string>());
+        Assert.Equal(["N1-"], await RetiredPrefixesAsync(IdOf(first)));
+    }
+
+    [Fact]
+    public async Task Retired_prefixes_are_unique_ignoring_case_and_follow_every_change()
+    {
+        var admin = await CreateAdminClientAsync();
+        var branch = await CreateBranchAsync(admin, "SUR");
+        var register = await CreateRegisterAsync(admin, IdOf(branch), "C1", "S1-");
+        var url = $"/api/v1/registers/{IdOf(register)}";
+
+        var second = await OkAsync(await WithIfMatchAsync(admin, HttpMethod.Patch, url, Version(register), new { ticket_prefix = "S2-" }));
+        await OkAsync(await WithIfMatchAsync(admin, HttpMethod.Patch, url, Version(second), new { ticket_prefix = "S3-" }));
+
+        Assert.Equal(["S1-", "S2-"], await RetiredPrefixesAsync(IdOf(register)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM organization.retired_ticket_prefixes WHERE prefix = 'S3-'"));
+    }
+
+    private async Task<string[]> RetiredPrefixesAsync(Guid registerId)
+    {
+        var count = await ScalarAsync<long>("SELECT count(*) FROM organization.retired_ticket_prefixes WHERE register_id = @r", ("r", registerId));
+        var prefixes = new List<string>();
+        for (var index = 0; index < count; index++)
+        {
+            prefixes.Add((await ScalarAsync<string>("SELECT prefix FROM organization.retired_ticket_prefixes WHERE register_id = @r ORDER BY prefix OFFSET @o LIMIT 1", ("r", registerId), ("o", index)))!);
+        }
+
+        return [.. prefixes];
+    }
+
+    // ----- deactivation versus opening a session ---------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Deactivating_a_register_while_a_session_opens_never_leaves_an_inactive_register_with_an_open_session()
+    {
+        var admin = await CreateAdminClientAsync();
+        var branch = await CreateBranchAsync(admin, "SUR");
+        for (var round = 0; round < 12; round++)
+        {
+            var register = await CreateRegisterAsync(admin, IdOf(branch), $"R{round}", $"R{round}-");
+            var open = Task.Run(() => TryOpenAsync(admin, IdOf(register)));
+            var deactivate = Task.Run(() => WithIfMatchAsync(admin, HttpMethod.Post, $"/api/v1/registers/{IdOf(register)}/deactivate", Version(register)));
+            await Task.WhenAll(open, deactivate);
+
+            var opened = (await open).StatusCode == HttpStatusCode.Created;
+            var deactivated = (await deactivate).StatusCode == HttpStatusCode.OK;
+            Assert.True(opened || deactivated, $"round {round}: neither succeeded");
+            Assert.False(opened && deactivated, $"round {round}: both succeeded");
+            Assert.Equal(0, await ScalarAsync<long>(
+                "SELECT count(*) FROM cash.cash_sessions s JOIN organization.registers r ON r.id = s.register_id WHERE r.status = 'INACTIVE' AND s.status IN ('OPEN', 'CLOSING')"));
+        }
+    }
 }

@@ -18,7 +18,7 @@ internal sealed class OrganizationUniqueViolationMapper : IExceptionMapper
             "ix_branches_code" => BranchErrors.CodeTaken(),
             "ix_branches_is_main" => BranchErrors.MainConflict(),
             "ix_registers_branch_id_code" => RegisterErrors.CodeTaken(),
-            "ix_registers_ticket_prefix" => RegisterErrors.TicketPrefixTaken(),
+            "ix_registers_ticket_prefix" or "ix_retired_ticket_prefixes_prefix" => RegisterErrors.TicketPrefixTaken(),
             _ => null,
         };
     }

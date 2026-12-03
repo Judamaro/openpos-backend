@@ -9,6 +9,7 @@ namespace OpenPos.Modules.Organization.Application.Registers;
 /// <param name="revoker">Revokes the terminals of a deactivated register.</param>
 /// <param name="probe">Tells whether the register has an open cash session.</param>
 /// <param name="unitOfWork">Persists the changes.</param>
+/// <param name="clock">Source of the current instant.</param>
 /// <param name="audit">Audit log.</param>
 /// <param name="events">Outbox publisher.</param>
 internal sealed class RegisterHandlers(
@@ -18,6 +19,7 @@ internal sealed class RegisterHandlers(
     TerminalRevoker revoker,
     ICashSessionProbe probe,
     IOrganizationUnitOfWork unitOfWork,
+    IClock clock,
     IAuditLog audit,
     IEventBus events) :
     ICommandHandler<CreateRegisterCommand, RegisterDto>,
@@ -72,6 +74,7 @@ internal sealed class RegisterHandlers(
         }
 
         var register = loaded.Value;
+        var previousPrefix = register.TicketPrefix;
         var changes = register.Update(command.Patch);
         if (changes.IsFailure)
         {
@@ -86,6 +89,11 @@ internal sealed class RegisterHandlers(
         if (changes.Value.Any(change => change.Field == "ticket_prefix") && await registers.TicketPrefixExistsAsync(register.TicketPrefix, register.Id, cancellationToken))
         {
             return RegisterErrors.TicketPrefixTaken();
+        }
+
+        if (!string.Equals(previousPrefix, register.TicketPrefix, StringComparison.Ordinal))
+        {
+            await registers.RetirePrefixAsync(register.Id, previousPrefix, register.TicketPrefix, clock.UtcNow, cancellationToken);
         }
 
         unitOfWork.SetExpectedVersion(register, command.ExpectedVersion);
@@ -108,6 +116,9 @@ internal sealed class RegisterHandlers(
     /// <inheritdoc />
     public async Task<Result<RegisterDto>> Handle(DeactivateRegisterCommand command, CancellationToken cancellationToken)
     {
+        // Serializes with the opening of a cash session on the register: the opener takes FOR SHARE on the same row, so either the
+        // probe below sees its session or the opener sees the register inactive.
+        await registers.LockAsync(command.Id, cancellationToken);
         var loaded = await LoadAsync(command.Id, command.ExpectedVersion, cancellationToken);
         if (loaded.IsFailure)
         {

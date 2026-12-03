@@ -24,7 +24,7 @@ public sealed class RegisterHandlersTests
         _registers.GetAsync(_register.Id, Arg.Any<CancellationToken>()).Returns(_register);
         _branches.GetAsync(_branch.Id, Arg.Any<CancellationToken>()).Returns(_branch);
         var revoker = new TerminalRevoker(_unitOfWork, _sessions, _clock, _audit, _events);
-        _handlers = new RegisterHandlers(_registers, _branches, _terminals, revoker, _probe, _unitOfWork, _audit, _events);
+        _handlers = new RegisterHandlers(_registers, _branches, _terminals, revoker, _probe, _unitOfWork, _clock, _audit, _events);
     }
 
     [Fact]
@@ -106,5 +106,46 @@ public sealed class RegisterHandlersTests
         var result = await _handlers.Handle(new CreateRegisterCommand(_branch.Id, "c3", "Caja 3", null, null, null), CancellationToken.None);
 
         Assert.Equal(ErrorCodes.RegisterCodeTaken, result.Error.Code);
+    }
+
+    [Fact]
+    public async Task Update_ChangingThePrefix_RetiresTheOldOneAndLocksNothing()
+    {
+        var result = await _handlers.Handle(new UpdateRegisterCommand(_register.Id, _register.Version, new RegisterPatch(TicketPrefix: "c-")), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        await _registers.Received(1).RetirePrefixAsync(_register.Id, "B-", "C-", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Update_WithoutChangingThePrefix_RetiresNothing()
+    {
+        await _handlers.Handle(new UpdateRegisterCommand(_register.Id, _register.Version, new RegisterPatch(Name: "Otra")), CancellationToken.None);
+
+        await _registers.DidNotReceiveWithAnyArgs().RetirePrefixAsync(default, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task Update_TakingAPrefixRetiredByAnotherRegister_ReturnsTicketPrefixTaken()
+    {
+        // The repository reports live and retired prefixes of other registers alike.
+        _registers.TicketPrefixExistsAsync("OLD-", _register.Id, Arg.Any<CancellationToken>()).Returns(true);
+
+        var result = await _handlers.Handle(new UpdateRegisterCommand(_register.Id, _register.Version, new RegisterPatch(TicketPrefix: "OLD-")), CancellationToken.None);
+
+        Assert.Equal(ErrorCodes.TicketPrefixTaken, result.Error.Code);
+        await _registers.DidNotReceiveWithAnyArgs().RetirePrefixAsync(default, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task Deactivate_LocksTheRegisterRowBeforeProbingTheSessions()
+    {
+        await _handlers.Handle(new DeactivateRegisterCommand(_register.Id, _register.Version), CancellationToken.None);
+
+        Received.InOrder(() =>
+        {
+            _registers.LockAsync(_register.Id, Arg.Any<CancellationToken>());
+            _probe.HasActiveSessionAsync(_register.Id, Arg.Any<CancellationToken>());
+        });
     }
 }

@@ -88,4 +88,13 @@ public interface IBranchDirectory
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The register, or null when unknown.</returns>
     Task<RegisterInfo?> GetRegisterAsync(Guid registerId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Finds a register like <see cref="GetRegisterAsync"/> and keeps its row locked <c>FOR SHARE</c> until the caller's transaction ends, so the
+    /// register cannot be deactivated while the caller (for example opening a cash session) relies on it being active.
+    /// </summary>
+    /// <param name="registerId">Identifier of the register.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The register, or null when unknown.</returns>
+    Task<RegisterInfo?> GetRegisterSharedLockAsync(Guid registerId, CancellationToken cancellationToken = default);
 }

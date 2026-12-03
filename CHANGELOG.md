@@ -48,5 +48,8 @@ First MVP of the OpenPOS backend (.NET 10, PostgreSQL 17, modular monolith, REST
 - The role test asserts the exact Annex A permission set of the supervisor and the full permission list of the admin by content.
 - `GET /api/v1/pos/search` resolves the SKU, full-text and substring matches with their own indexes before ranking; p95 with 50,000
   variants drops from about 228 ms to about 30 ms (target 150 ms). Same results and ordering.
+- The API and worker images include `libgssapi-krb5-2`, so the `pos` command line no longer logs "Cannot load library
+  libgssapi_krb5.so.2" on every connection, and the command line ships its own `appsettings.json` that keeps EF Core SQL logs at
+  Warning.
 
 [Unreleased]: https://github.com/openpos-dev/openpos-backend/commits/main

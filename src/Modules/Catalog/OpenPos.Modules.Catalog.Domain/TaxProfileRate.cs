@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Catalog.Domain;
 
 /// <summary>A rate inside a profile, applied in <see cref="Sequence"/> order (compound rates build on the previous ones).</summary>
-public sealed class TaxProfileRate
+public sealed class TaxProfileRate : AuditedRow
 {
     /// <summary>Required by Entity Framework Core.</summary>
     private TaxProfileRate()

@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Inventory.Domain;
 
 /// <summary>A configurable reason for stock adjustments (INV-01 RN-2).</summary>
-public sealed class AdjustmentReason
+public sealed class AdjustmentReason : AuditedRow
 {
     /// <summary>Minimum length, once trimmed, of the note a reason that requires one.</summary>
     public const int MinNoteLength = 10;

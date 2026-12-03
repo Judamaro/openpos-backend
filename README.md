@@ -188,6 +188,11 @@ server; some commands accept a client-generated UUIDv7 `id` so offline clients c
 money is `numeric(19,4)` and quantities `numeric(19,3)`, and aggregates carry an integer `version` used as optimistic concurrency token
 and exposed as `ETag`. The tables below list the main columns only. Each schema also holds the EF Core `__ef_migrations_history`.
 
+Every business table also has the standard audit columns `created_at`, `updated_at` (both `timestamptz`, default `now()`), `created_by` (`uuid`,
+`NULL` means the system) and `version` (`integer`, default 1; incremented on every update), stamped by `ModuleDbContext`. Catalogs, join tables and
+singleton settings keep their natural key (no extra `id`). Ledgers, projections, counters and infrastructure tables are exempt; the reviewed list
+is in `SchemaConventionTests` (see ADR 0011, F9c), which fails when a table lacks the columns.
+
 **Append-only ledgers**: `inventory.stock_movements`, `cash.cash_session_entries`, `cash.cash_movements` and `platform.audit_log` are
 insert-only for the application role, and `sales.payments` only allows updating `status` and `updated_at`. A correction is a new reversing row.
 

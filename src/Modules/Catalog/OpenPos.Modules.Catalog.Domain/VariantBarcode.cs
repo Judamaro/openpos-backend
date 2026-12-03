@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Catalog.Domain;
 
 /// <summary>A barcode that identifies a variant.</summary>
-public sealed class VariantBarcode : Entity<Guid>
+public sealed class VariantBarcode : VersionedEntity<Guid>
 {
     /// <summary>Required by Entity Framework Core.</summary>
     private VariantBarcode()

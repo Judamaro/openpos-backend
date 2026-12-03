@@ -27,6 +27,9 @@ First MVP of the OpenPOS backend (.NET 10, PostgreSQL 17, modular monolith, REST
   payments, returned in the sale and receipt data (PAG-05).
 - `GET /api/v1/imports/{id}/rows`: row-by-row result of a CSV import validation (valid, error and warning rows with their values and
   issues), keyset-paged, stored in `catalog.import_job_rows` until the job is applied (CAT-03).
+- Standard audit columns (`created_at`, `updated_at`, `created_by`, `version`) on the remaining editable tables (catalogs, join tables,
+  settings, sale and adjustment lines), one migration per module, and a schema convention test that fails when a table lacks them
+  unless it is a reviewed exemption (ledgers, projections, counters, infrastructure).
 
 - `?sort=` on the paginated lists (products, sales, customer sales, stock, stock movements, adjustments, alerts, discrepancies, users,
   audit and backups), documented per endpoint in the OpenAPI `sort` parameter.

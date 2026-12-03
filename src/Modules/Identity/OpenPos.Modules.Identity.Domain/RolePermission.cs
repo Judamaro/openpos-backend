@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Identity.Domain;
 
 /// <summary>A permission granted to a role.</summary>
-public sealed class RolePermission
+public sealed class RolePermission : AuditedRow
 {
     /// <summary>Required by Entity Framework Core.</summary>
     private RolePermission()

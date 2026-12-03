@@ -3,15 +3,13 @@
 namespace OpenPos.Modules.Inventory.Domain;
 
 /// <summary>One variant and its signed change in an adjustment. The unit cost is the cost of an entry; it is filled with the actual cost when posted.</summary>
-public sealed class StockAdjustmentLine
+public sealed class StockAdjustmentLine : VersionedEntity<Guid>
 {
     /// <summary>Required by Entity Framework Core.</summary>
     private StockAdjustmentLine()
     {
     }
 
-    /// <summary>Gets the identifier of the line.</summary>
-    public Guid Id { get; private set; }
 
     /// <summary>Gets the adjustment the line belongs to.</summary>
     public Guid AdjustmentId { get; private set; }

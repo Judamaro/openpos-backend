@@ -7,7 +7,7 @@ namespace OpenPos.Modules.Inventory.Domain;
 /// <c>on_hand</c>. All rules are here and pure: weighted average cost, the D-05 negative rule and threshold crossings. The caller
 /// holds a row lock (<c>SELECT ... FOR UPDATE</c>) while it applies movements and persists the result in the same transaction.
 /// </summary>
-public sealed class StockLevel : IVersioned
+public sealed class StockLevel : AuditedRow
 {
     /// <summary>Required by Entity Framework Core.</summary>
     private StockLevel()
@@ -31,12 +31,6 @@ public sealed class StockLevel : IVersioned
 
     /// <summary>Gets the per-branch override of the variant's threshold. Null: use the variant's. 0: alerts disabled in this branch.</summary>
     public decimal? LowStockThreshold { get; private set; }
-
-    /// <summary>Gets the optimistic-concurrency version, incremented by the persistence layer on every update.</summary>
-    public int Version { get; private set; }
-
-    /// <summary>Gets the instant of the last change.</summary>
-    public DateTimeOffset UpdatedAt { get; private set; }
 
     /// <summary>Gets what can still be sold: on_hand minus what is reserved.</summary>
     public decimal Available => OnHand - Reserved;

@@ -30,7 +30,10 @@ internal static class IdentitySeeder
             await using var command = new NpgsqlCommand(
                 """
                 INSERT INTO identity.permissions (code, module, description, is_sensitive) VALUES (@code, @module, @description, @sensitive)
-                ON CONFLICT (code) DO UPDATE SET module = EXCLUDED.module, description = EXCLUDED.description, is_sensitive = EXCLUDED.is_sensitive
+                ON CONFLICT (code) DO UPDATE SET module = EXCLUDED.module, description = EXCLUDED.description, is_sensitive = EXCLUDED.is_sensitive,
+                    updated_at = now(), version = identity.permissions.version + 1
+                WHERE (identity.permissions.module, identity.permissions.description, identity.permissions.is_sensitive)
+                    IS DISTINCT FROM (EXCLUDED.module, EXCLUDED.description, EXCLUDED.is_sensitive)
                 RETURNING (xmax = 0)
                 """,
                 connection,
@@ -39,7 +42,7 @@ internal static class IdentitySeeder
             command.Parameters.AddWithValue("module", permission.Module);
             command.Parameters.AddWithValue("description", permission.Description);
             command.Parameters.AddWithValue("sensitive", permission.IsSensitive);
-            if ((bool)(await command.ExecuteScalarAsync(cancellationToken))!)
+            if (await command.ExecuteScalarAsync(cancellationToken) is true)
             {
                 newPermissions.Add(permission.Code);
             }

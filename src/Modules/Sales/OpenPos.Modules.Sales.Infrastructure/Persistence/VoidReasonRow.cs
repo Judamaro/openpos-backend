@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Sales.Infrastructure.Persistence;
 
 /// <summary>A row of the <c>void_reasons</c> catalog (POS-06).</summary>
-internal sealed class VoidReasonRow
+internal sealed class VoidReasonRow : AuditedRow
 {
     public string Code { get; set; } = string.Empty;
 

@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Organization.Domain;
 
 /// <summary>ISO 4217 currency (reference data).</summary>
-public sealed class CurrencyEntry
+public sealed class CurrencyEntry : AuditedRow
 {
     /// <summary>Gets or sets the ISO 4217 alphabetic code.</summary>
     public string Code { get; set; } = string.Empty;

@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Identity.Domain;
 
 /// <summary>A permission of the catalog (spec Annex A): <c>module.resource.action</c>.</summary>
-public sealed class Permission
+public sealed class Permission : AuditedRow
 {
     /// <summary>Gets or sets the permission code, for example <c>sales.void</c>.</summary>
     public string Code { get; set; } = string.Empty;

@@ -4,22 +4,23 @@ namespace OpenPos.Modules.Platform.Infrastructure.Import;
 
 /// <summary>
 /// <c>pos import-full</c> (OSS-05): loads an export-all bundle (plain ZIP or the password-encrypted envelope) into a fresh installation. Nothing is written
-/// before the bundle is validated (<see cref="ExportBundleValidator"/>) and the target is known to be fresh (<see cref="FreshInstallCheck"/>). The load is one
-/// transaction on the owner connection, like a restore: <c>TRUNCATE</c> of the entities of the bundle (reference data seeded by the migrations is reloaded from
-/// the bundle too), <c>COPY ... FROM STDIN (FORMAT csv, HEADER true)</c> in dependency order, sequences moved past the loaded values; maintenance mode is on
-/// meanwhile. The export carries no secrets, so imported users get a placeholder that no hash verifies (<see cref="ImportedCredentials"/>) and must have their
-/// password reset; API keys are not imported; the audit chain is not imported either (its hashes are not exported): the live chain gets one new entry,
-/// <c>system.data.imported</c>, so it keeps verifying. Finally the administrator of the command is created (or taken over) and the setup is marked completed.
+/// before the bundle is validated (<see cref="ExportBundleValidator"/>) and the target is known to be fresh (<see cref="FreshInstallCheck"/>). The whole import is
+/// ONE transaction on the owner connection, like a restore: it takes the setup lock (<see cref="SetupLock"/>, so it cannot interleave with the setup wizard) and
+/// checks freshness again, then <c>TRUNCATE</c>s the entities of the bundle (reference data seeded by the migrations is reloaded from the bundle too), runs
+/// <c>COPY ... FROM STDIN (FORMAT csv, HEADER true)</c> in dependency order, moves the sequences past the loaded values and, through a scope whose session adopts that
+/// same connection and transaction, creates (or takes over) the administrator of the command, appends the <c>system.data.imported</c> audit entry (the audit chain
+/// is not imported, its hashes are not exported; the live chain gets this one entry so it keeps verifying), marks the setup completed and writes the
+/// <see cref="SystemDataImported"/> event to the outbox. Either everything commits or nothing does. The asset files are staged and verified before the transaction
+/// and moved into place only after it committed (<see cref="StagedAssets"/>); maintenance mode is on from before the transaction until the assets are published.
+/// The export carries no secrets, so imported users get a placeholder that no hash verifies (<see cref="ImportedCredentials"/>) and must have their password
+/// reset; API keys are not imported.
 /// </summary>
 /// <param name="dataSource">Source of the lock connection.</param>
 /// <param name="settings">Connection strings; the load uses the one with DDL rights.</param>
 /// <param name="validator">Validates the bundle.</param>
 /// <param name="maintenance">The maintenance-mode switch.</param>
-/// <param name="identity">Creates the administrator.</param>
-/// <param name="unitOfWork">Short transactions.</param>
-/// <param name="audit">The audit trail.</param>
-/// <param name="events">The event bus.</param>
-/// <param name="systemState">The system state, to mark the setup completed.</param>
+/// <param name="identity">Validates the administrator before anything is touched.</param>
+/// <param name="scopes">Creates the scope whose session joins the import transaction.</param>
 /// <param name="assetOptions">The asset store options.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class FullImportService(
@@ -28,10 +29,7 @@ internal sealed class FullImportService(
     ExportBundleValidator validator,
     IMaintenanceSwitch maintenance,
     IIdentityProvisioning identity,
-    IUnitOfWork unitOfWork,
-    IAuditLog audit,
-    IEventBus events,
-    ISystemStateStore systemState,
+    IServiceScopeFactory scopes,
     IOptions<AssetStoreOptions> assetOptions,
     ILogger<FullImportService> logger)
 {
@@ -94,37 +92,84 @@ internal sealed class FullImportService(
             }
 
             var plan = planned.Value;
-            int assetFiles;
-            await maintenance.SetAsync(true, cancellationToken);
+            StagedAssets staged;
             try
             {
-                assetFiles = await WriteAssetsAsync(opened, plan, cancellationToken);
-                await LoadAsync(connection, catalog, opened, plan, cancellationToken);
+                staged = await StagedAssets.StageAsync(opened, plan, assetOptions.Value.Path, cancellationToken);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
             {
-                logger.LogError(exception, "Import of {File} failed; the database was left as it was", path);
-                return Error.From(ErrorCodes.InternalError, detail: "The import failed and the database was not changed: " + exception.Message);
-            }
-            finally
-            {
-                await maintenance.SetAsync(false, CancellationToken.None);
+                return PlatformErrors.BackupIncompatible("The assets of the bundle could not be staged: " + exception.Message);
             }
 
-            return await FinishAsync(opened.Manifest, plan, assetFiles, request, cancellationToken);
+            using (staged)
+            {
+                await maintenance.SetAsync(true, cancellationToken);
+                try
+                {
+                    var imported = await ImportInOneTransactionAsync(connection, catalog, opened, plan, staged.Count, request, cancellationToken);
+                    if (imported.IsFailure)
+                    {
+                        return imported;
+                    }
+
+                    try
+                    {
+                        staged.Publish();
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        logger.LogError(exception, "The data of {File} was imported but its asset files could not be published", path);
+                        return Error.From(ErrorCodes.InternalError, detail: "The data was imported but the asset files could not be published (they were not changed): " + exception.Message);
+                    }
+
+                    return imported;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger.LogError(exception, "Import of {File} failed; the database was left as it was", path);
+                    return Error.From(ErrorCodes.InternalError, detail: "The import failed and the database was not changed: " + exception.Message);
+                }
+                finally
+                {
+                    await maintenance.SetAsync(false, CancellationToken.None);
+                }
+            }
         }
     }
 
-    private async Task<Result<ImportFullSummary>> FinishAsync(ExportManifest manifest, ImportPlan plan, int assetFiles, UpsertAdministratorRequest request, CancellationToken cancellationToken)
+    private async Task<Result<ImportFullSummary>> ImportInOneTransactionAsync(
+        NpgsqlConnection connection,
+        DatabaseCatalog catalog,
+        OpenedExport opened,
+        ImportPlan plan,
+        int assetFiles,
+        UpsertAdministratorRequest request,
+        CancellationToken cancellationToken)
     {
-        await using var scope = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
-        var provisioned = await identity.UpsertAdministratorAsync(request, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // The setup wizard takes the same transaction-scoped lock before it reads the setup state: after it, the target can no longer change under the import.
+        await DatabaseRestorer.ExecuteAsync(connection, $"SELECT pg_advisory_xact_lock({SetupLock.Key})", cancellationToken);
+        var reasons = await FreshInstallCheck.FindReasonsAsync(connection, cancellationToken);
+        if (reasons.Count > 0)
+        {
+            return PlatformErrors.ImportTargetNotFresh(reasons);
+        }
+
+        await LoadAsync(connection, catalog, opened, plan, cancellationToken);
+
+        // A new scope, so nothing was bound to a connection yet: its session joins the load transaction and so do the DbContexts, audit and outbox resolved from it.
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IUnitOfWork>().Adopt(connection, transaction);
+        var provisioned = await scope.ServiceProvider.GetRequiredService<IIdentityProvisioning>().UpsertAdministratorAsync(request, cancellationToken);
         if (provisioned.IsFailure)
         {
             return provisioned.Error;
         }
 
-        await audit.RecordAsync(
+        var manifest = opened.Manifest;
+        await scope.ServiceProvider.GetRequiredService<IAuditLog>().RecordAsync(
             new AuditEntry(
                 "system.data.imported",
                 "system",
@@ -140,16 +185,15 @@ internal sealed class FullImportService(
                 },
                 ActorId: provisioned.Value.UserId),
             cancellationToken);
-        await systemState.SetAsync(SystemStateKeys.SetupCompleted, "true", cancellationToken);
-        await events.PublishAsync(new SystemDataImported(manifest.CoreVersion, manifest.GeneratedAt, plan.Tables.Count, plan.Rows, provisioned.Value.UserId), null, cancellationToken);
-        await scope.CommitAsync(cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<ISystemStateStore>().SetAsync(SystemStateKeys.SetupCompleted, "true", cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<IEventBus>()
+            .PublishAsync(new SystemDataImported(manifest.CoreVersion, manifest.GeneratedAt, plan.Tables.Count, plan.Rows, provisioned.Value.UserId), null, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return new ImportFullSummary(manifest.CoreVersion, manifest.GeneratedAt, plan.Tables.Count, plan.Rows, assetFiles, provisioned.Value.UserId, provisioned.Value.Username);
     }
 
     private static async Task LoadAsync(NpgsqlConnection connection, DatabaseCatalog catalog, OpenedExport opened, ImportPlan plan, CancellationToken cancellationToken)
     {
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-
         // The same session settings the export used, so every value parses back as it was written.
         await DatabaseRestorer.ExecuteAsync(connection, "SET LOCAL TIME ZONE 'UTC'", cancellationToken);
         await DatabaseRestorer.ExecuteAsync(connection, "SET LOCAL DateStyle = 'ISO, YMD'", cancellationToken);
@@ -160,7 +204,6 @@ internal sealed class FullImportService(
         }
 
         await DatabaseRestorer.ResetSequencesAsync(connection, catalog, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
     }
 
     private static async Task LoadTableAsync(NpgsqlConnection connection, ImportTable table, OpenedExport opened, CancellationToken cancellationToken)
@@ -190,40 +233,5 @@ internal sealed class FullImportService(
         {
             await DatabaseRestorer.ExecuteAsync(connection, $"ALTER TABLE {table.Table.Qualified} ALTER COLUMN {TableInfo.Quote(column)} DROP DEFAULT", cancellationToken);
         }
-    }
-
-    private async Task<int> WriteAssetsAsync(OpenedExport opened, ImportPlan plan, CancellationToken cancellationToken)
-    {
-        var root = Path.GetFullPath(assetOptions.Value.Path);
-        var written = 0;
-        foreach (var asset in plan.Assets)
-        {
-            var relative = asset.Path["assets/".Length..];
-            var full = Path.GetFullPath(Path.Combine(root, relative));
-            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            {
-                throw new InvalidDataException($"The asset path {asset.Path} escapes the asset store.");
-            }
-
-            var entry = opened.Zip.GetEntry(asset.Path) ?? throw new InvalidDataException($"The bundle has no asset {asset.Path}.");
-            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            var temporary = full + ".importing";
-            await using (var source = entry.Open())
-            await using (var target = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
-            {
-                await source.CopyToAsync(target, cancellationToken);
-            }
-
-            if (!string.Equals(await BackupHashes.Sha256FileAsync(temporary, cancellationToken), asset.Sha256, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(temporary);
-                throw new InvalidDataException($"The asset {asset.Path} does not match its checksum.");
-            }
-
-            File.Move(temporary, full, overwrite: true);
-            written++;
-        }
-
-        return written;
     }
 }

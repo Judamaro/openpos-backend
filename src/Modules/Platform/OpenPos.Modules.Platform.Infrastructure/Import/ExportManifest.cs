@@ -34,7 +34,13 @@ internal sealed record ExportManifest(
     {
         try
         {
-            return await JsonSerializer.DeserializeAsync<ExportManifest>(stream, Json, cancellationToken) ?? throw new InvalidDataException("Empty manifest.");
+            var manifest = await JsonSerializer.DeserializeAsync<ExportManifest>(stream, Json, cancellationToken) ?? throw new InvalidDataException("Empty manifest.");
+            if (manifest.CoreVersion is null || manifest.Counts is null || manifest.Files is null || manifest.Files.Any(file => file is null))
+            {
+                throw new InvalidDataException("The manifest lacks core_version, counts or files, or lists an empty file.");
+            }
+
+            return manifest;
         }
         catch (JsonException exception)
         {

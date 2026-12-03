@@ -281,6 +281,136 @@ public sealed class FullImportTests(OpenPosFixture fixture) : PlatformTestBase(f
         Assert.Equal(HttpStatusCode.OK, (await (await LoginOnAsync(target, existing, NewAdminPassword)).GetAsync("/api/v1/users")).StatusCode);
     }
 
+    /// <summary>An identity provisioning whose administrator upsert fails: the import has loaded everything by then, so the failure must roll all of it back.</summary>
+    private sealed class FailingUpsertProvisioning : IIdentityProvisioning
+    {
+        public Task<Result<ProvisionedUser>> CreateInitialAdminAsync(CreateInitialAdminRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Result> ValidateAdministratorAsync(UpsertAdministratorRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
+
+        public Task<Result<ProvisionedUser>> UpsertAdministratorAsync(UpsertAdministratorRequest request, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("injected failure after the load");
+    }
+
+    private static async Task AssertTargetUntouchedAsync(SecondInstallation target, string? assetFile = null)
+    {
+        Assert.Equal(0, await target.ScalarAsync<long>("SELECT count(*) FROM catalog.products"));
+        Assert.Equal(0, await target.ScalarAsync<long>("SELECT count(*) FROM identity.users"));
+        Assert.Equal(0, await target.ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'system.data.imported'"));
+        Assert.Equal(0, await target.ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'system.data_imported'"));
+        Assert.NotEqual("true", await target.ScalarAsync<string>("SELECT value FROM platform.system_state WHERE key = 'maintenance_mode'"));
+        Assert.Empty(Directory.Exists(target.Factory.AssetsPath) ? Directory.GetFileSystemEntries(target.Factory.AssetsPath, ".import-staging-*") : []);
+        if (assetFile is not null)
+        {
+            Assert.False(File.Exists(assetFile));
+        }
+    }
+
+    [Fact]
+    public async Task ImportFull_WhenTheFinishFailsAfterTheLoad_RollsEverythingBackAndPublishesNoAssets()
+    {
+        var (bundle, _, asset) = await BuildSourceAsync();
+        await using var target = await SecondInstallation.CreateAsync(Fixture);
+        var assetFile = Path.Combine(target.Factory.AssetsPath, asset.Sha256[..2], asset.Id.ToString("N"));
+        using var failing = target.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IIdentityProvisioning>();
+            services.AddScoped<IIdentityProvisioning, FailingUpsertProvisioning>();
+        }));
+
+        Result<ImportFullSummary> result;
+        await using (var scope = failing.Services.CreateAsyncScope())
+        {
+            result = await scope.ServiceProvider.GetRequiredService<PlatformOperations>().ImportFullAsync(bundle, null, "importadmin", NewAdminPassword, CancellationToken.None);
+        }
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("injected failure", result.Error.Detail);
+        await AssertTargetUntouchedAsync(target, assetFile);
+        Assert.NotEqual("true", await target.ScalarAsync<string>("SELECT value FROM platform.system_state WHERE key = 'setup_completed'"));
+
+        var retry = await ImportAsync(target, bundle);
+
+        Assert.True(retry.IsSuccess, retry.IsFailure ? retry.Error.Detail : null);
+        Assert.True(File.Exists(assetFile));
+        Assert.Empty(Directory.GetFileSystemEntries(target.Factory.AssetsPath, ".import-staging-*"));
+    }
+
+    [Fact]
+    public async Task ImportFull_WhenSetupCompletesWhileItWaitsForTheSetupLock_IsRefusedAfterTheRecheck()
+    {
+        var (bundle, _, asset) = await BuildSourceAsync();
+        await using var target = await SecondInstallation.CreateAsync(Fixture);
+        var assetFile = Path.Combine(target.Factory.AssetsPath, asset.Sha256[..2], asset.Id.ToString("N"));
+
+        // A setup wizard in flight: it holds the setup lock and completes the setup, but its transaction has not committed yet.
+        await using var wizard = new NpgsqlConnection(target.OwnerConnectionString);
+        await wizard.OpenAsync();
+        await using var transaction = await wizard.BeginTransactionAsync();
+        await using (var lockCommand = new NpgsqlCommand($"SELECT pg_advisory_xact_lock({SetupLock.Key})", wizard, transaction))
+        {
+            await lockCommand.ExecuteNonQueryAsync();
+        }
+
+        var importing = ImportAsync(target, bundle);
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Assert.False(importing.IsCompleted, "the import must wait for the setup lock");
+
+        await using (var complete = new NpgsqlCommand("INSERT INTO platform.system_state (key, value, updated_at) VALUES ('setup_completed', 'true', now()) ON CONFLICT (key) DO UPDATE SET value = 'true'", wizard, transaction))
+        {
+            await complete.ExecuteNonQueryAsync();
+        }
+
+        await transaction.CommitAsync();
+        var result = await importing;
+
+        Assert.Equal("IMPORT_TARGET_NOT_FRESH", result.Error.Code);
+        Assert.Equal(0, await target.ScalarAsync<long>("SELECT count(*) FROM catalog.products"));
+        Assert.Equal(0, await target.ScalarAsync<long>("SELECT count(*) FROM identity.users"));
+        Assert.Equal("true", await target.ScalarAsync<string>("SELECT value FROM platform.system_state WHERE key = 'setup_completed'"));
+        Assert.NotEqual("true", await target.ScalarAsync<string>("SELECT value FROM platform.system_state WHERE key = 'maintenance_mode'"));
+        Assert.False(File.Exists(assetFile));
+        Assert.Empty(Directory.Exists(target.Factory.AssetsPath) ? Directory.GetFileSystemEntries(target.Factory.AssetsPath, ".import-staging-*") : []);
+    }
+
+    [Theory]
+    [InlineData("assets/../escaped.bin")]
+    [InlineData("assets/a/../../escaped.bin")]
+    [InlineData("assets/ab//escaped.bin")]
+    [InlineData("assets/./escaped.bin")]
+    public async Task ImportFull_WithAnAssetPathThatLeavesTheAssetFolder_IsRefusedBeforeAnythingChanges(string assetPath)
+    {
+        var (bundle, _, _) = await BuildSourceAsync();
+        var content = "not an asset"u8.ToArray();
+        var tampered = Rewrite(bundle, (name, bytes) =>
+        {
+            if (name != "manifest.json")
+            {
+                return bytes;
+            }
+
+            var manifest = JsonNode.Parse(bytes)!;
+            manifest["files"]!.AsArray().Add(new JsonObject { ["path"] = assetPath, ["entity"] = null, ["rows"] = null, ["bytes"] = content.Length, ["sha256"] = Sha256Hex(content) });
+            return JsonSerializer.SerializeToUtf8Bytes(manifest);
+        });
+        using (var zip = ZipFile.Open(tampered, ZipArchiveMode.Update))
+        {
+            using var stream = zip.CreateEntry(assetPath).Open();
+            stream.Write(content);
+        }
+
+        await using var target = await SecondInstallation.CreateAsync(Fixture);
+
+        var result = await ImportAsync(target, tampered);
+
+        Assert.Equal("BACKUP_INCOMPATIBLE", result.Error.Code);
+        Assert.Contains(assetPath, result.Error.Detail);
+        Assert.Equal(0, await target.ScalarAsync<long>("SELECT count(*) FROM catalog.products"));
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(target.Factory.AssetsPath)!, "escaped.bin")));
+    }
+
     private static async Task<HttpClient> LoginOnAsync(SecondInstallation target, string username, string password)
     {
         var client = target.NewClient();

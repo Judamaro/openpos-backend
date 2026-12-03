@@ -45,6 +45,7 @@ global using OpenPos.Modules.Catalog.Contracts;
 global using OpenPos.Modules.Customers.Contracts;
 global using OpenPos.Modules.Customers.Infrastructure.Persistence;
 global using OpenPos.Modules.Customers.Infrastructure.Services;
+global using OpenPos.Modules.Identity.Contracts;
 global using OpenPos.Modules.Identity.Domain;
 global using OpenPos.Modules.Identity.Infrastructure.Seed;
 global using OpenPos.Modules.Inventory.Contracts;

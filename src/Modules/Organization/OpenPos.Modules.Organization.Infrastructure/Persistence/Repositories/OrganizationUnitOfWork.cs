@@ -7,13 +7,10 @@ namespace OpenPos.Modules.Organization.Infrastructure.Persistence.Repositories;
 /// <param name="session">The shared database session.</param>
 internal sealed class OrganizationUnitOfWork(OrganizationDbContext db, IDbSession session) : IOrganizationUnitOfWork
 {
-    /// <summary>"OPOSSETP" as a bigint: key of the setup-wizard lock.</summary>
-    private const long SetupLockKey = 0x4F504F5353455450;
-
     /// <inheritdoc />
     public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 
     /// <inheritdoc />
     public Task LockSetupAsync(CancellationToken cancellationToken) =>
-        session.ExecuteAsync("SELECT pg_advisory_xact_lock(@key)", new { key = SetupLockKey }, cancellationToken);
+        session.ExecuteAsync("SELECT pg_advisory_xact_lock(@key)", new { key = SetupLock.Key }, cancellationToken);
 }

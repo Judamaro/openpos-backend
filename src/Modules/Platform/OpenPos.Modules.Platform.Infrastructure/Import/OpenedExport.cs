@@ -32,7 +32,21 @@ internal sealed class OpenedExport : IAsyncDisposable
     {
         Directory.CreateDirectory(temporaryDirectory);
         var temporaryPath = Path.Combine(temporaryDirectory, $".import-{Guid.NewGuid():N}.zip.tmp");
-        var file = new FileStream(temporaryPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            BufferSize = 81920,
+            Options = FileOptions.Asynchronous | FileOptions.DeleteOnClose,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            // The decrypted bundle holds the whole business: readable by this user only.
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        var file = new FileStream(temporaryPath, options);
         try
         {
             await using (var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true))

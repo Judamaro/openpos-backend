@@ -43,4 +43,14 @@ public interface IUnitOfWork
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>The transaction scope.</returns>
     Task<ITransactionScope> BeginAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Makes the session use a connection and an open transaction that the caller owns (for example the owner-role connection of <c>pos import-full</c>), so
+    /// everything resolved from this scope afterwards (module DbContexts, Dapper, audit, outbox) enlists in it. The caller commits or rolls back and disposes
+    /// both; the session never does. Call it before anything else in the scope touches the database.
+    /// </summary>
+    /// <param name="connection">The open connection.</param>
+    /// <param name="transaction">The transaction open on <paramref name="connection"/>.</param>
+    /// <exception cref="InvalidOperationException">The session already opened a connection or a transaction of its own.</exception>
+    void Adopt(DbConnection connection, DbTransaction transaction);
 }

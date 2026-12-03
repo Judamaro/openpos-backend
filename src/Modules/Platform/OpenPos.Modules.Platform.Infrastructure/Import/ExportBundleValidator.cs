@@ -64,6 +64,11 @@ internal sealed class ExportBundleValidator(MigrationInventory migrations)
                 return PlatformErrors.BackupIncompatible($"Unexpected file {file.Path} in the manifest.");
             }
 
+            if (!isData && !IsSafeAssetPath(file.Path))
+            {
+                return PlatformErrors.BackupIncompatible($"The asset path {file.Path} is not a plain relative path inside assets/.");
+            }
+
             var entry = export.Zip.GetEntry(file.Path);
             if (entry is null)
             {
@@ -97,6 +102,19 @@ internal sealed class ExportBundleValidator(MigrationInventory migrations)
         var ordered = catalog.Tables.Where(table => loaded.ContainsKey(table.Key)).Select(table => loaded[table.Key]).ToList();
         var toEmpty = catalog.Tables.Where(table => loaded.ContainsKey(table.Key) || table.Key == "identity.api_keys").ToList();
         return new ImportPlan(ordered, toEmpty, assets, ordered.Sum(table => table.File.Rows ?? 0));
+    }
+
+    /// <summary>Whether an asset path of the manifest is <c>assets/</c> followed by one or more plain segments (no rooted path, <c>.</c>/<c>..</c>, backslash or empty segment).</summary>
+    private static bool IsSafeAssetPath(string path)
+    {
+        const string prefix = "assets/";
+        if (!path.StartsWith(prefix, StringComparison.Ordinal) || path.Contains('\\') || path.Contains('\0') || Path.IsPathRooted(path))
+        {
+            return false;
+        }
+
+        var segments = path[prefix.Length..].Split('/');
+        return segments.All(segment => segment.Length > 0 && segment is not ("." or "..") && !segment.Contains(':'));
     }
 
     private static Result<ImportTable?> PlanTable(

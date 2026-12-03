@@ -73,6 +73,12 @@ internal sealed class LoginCommandHandler(
             return AuthRecorder.AccountLockedError(user.LockedUntil!.Value, now);
         }
 
+        if (user is { IsServiceAccount: false, IsDisabled: false } && ImportedCredentials.IsPlaceholder(user.PasswordHash))
+        {
+            // Imported from another installation: no password can match, say what to do instead of a misleading "wrong password" (documented exception to SEG-03 RN-7).
+            return AuthErrors.PasswordResetRequired();
+        }
+
         var verified = false;
         if (user is null || user.IsServiceAccount)
         {

@@ -320,6 +320,12 @@ public static class ErrorCodes
     /// <summary>Error code <c>BACKUP_INCOMPATIBLE</c> (the backup does not fit the current database structure); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string BackupIncompatible = "BACKUP_INCOMPATIBLE";
 
+    /// <summary>Error code <c>PASSWORD_RESET_REQUIRED</c> (the account came from a data import and has no usable password until an administrator resets it); maps to <see cref="ErrorType.Unauthorized"/>.</summary>
+    public const string PasswordResetRequired = "PASSWORD_RESET_REQUIRED";
+
+    /// <summary>Error code <c>IMPORT_TARGET_NOT_FRESH</c> (<c>pos import-full</c> only loads into a fresh installation); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string ImportTargetNotFresh = "IMPORT_TARGET_NOT_FRESH";
+
     /// <summary>Error code <c>MAINTENANCE_MODE</c> (a restore is running); maps to <see cref="ErrorType.Unavailable"/>.</summary>
     public const string MaintenanceMode = "MAINTENANCE_MODE";
 
@@ -338,6 +344,7 @@ public static class ErrorCodes
         [OverrideInvalid] = ErrorType.Unauthorized,
         [ApiKeyInvalid] = ErrorType.Unauthorized,
         [ApiKeyRevoked] = ErrorType.Unauthorized,
+        [PasswordResetRequired] = ErrorType.Unauthorized,
         [Forbidden] = ErrorType.Forbidden,
         [LimitExceeded] = ErrorType.Forbidden,
         [DiscountLimitExceeded] = ErrorType.Forbidden,
@@ -382,6 +389,7 @@ public static class ErrorCodes
         [BackupInProgress] = ErrorType.Conflict,
         [BackupNewerThanCore] = ErrorType.Conflict,
         [BackupNotConfigured] = ErrorType.Conflict,
+        [ImportTargetNotFresh] = ErrorType.Conflict,
         [IdempotencyConflict] = ErrorType.Conflict,
         [ReceiptTokenExpired] = ErrorType.Gone,
         [ExportExpired] = ErrorType.Gone,

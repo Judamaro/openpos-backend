@@ -8,5 +8,6 @@ global using OpenPos.Modules.Platform.Domain;
 global using OpenPos.Modules.Platform.Infrastructure.Audit;
 global using OpenPos.Modules.Platform.Infrastructure.Backups;
 global using OpenPos.Modules.Platform.Infrastructure.Export;
+global using OpenPos.Modules.Platform.Infrastructure.Import;
 global using OpenPos.Modules.Platform.Infrastructure.Security;
 global using OpenPos.Web.RateLimiting;

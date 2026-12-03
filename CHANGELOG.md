@@ -34,6 +34,11 @@ First MVP of the OpenPOS backend (.NET 10, PostgreSQL 17, modular monolith, REST
 - `?sort=` on the paginated lists (products, sales, customer sales, stock, stock movements, adjustments, alerts, discrepancies, users,
   audit and backups), documented per endpoint in the OpenAPI `sort` parameter.
 
+- `pos import-full`: loads an export-all bundle (plain or password-encrypted) into a fresh installation after validating it (format, core
+  version, SHA-256 and row counts, columns), in one transaction with maintenance mode on; creates the administrator given on the command line,
+  leaves imported users to be reset by an administrator (new `PASSWORD_RESET_REQUIRED` login error), skips API keys and the audit log and records
+  `system.data.imported` (and the `system.data_imported` event). New error `IMPORT_TARGET_NOT_FRESH`. The export manifest gains `schema_version`.
+
 ### Changed
 
 - Every paginated list answers a malformed cursor, or one used with a different sort, with `400 VALIDATION_FAILED` on `cursor` and code

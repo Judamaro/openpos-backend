@@ -45,6 +45,8 @@ public sealed class PlatformModuleInstaller : IModuleInstaller
         services.AddScoped<DatabaseDumper>();
         services.AddScoped<DatabaseRestorer>();
         services.AddScoped<IBackupService, BackupService>();
+        services.AddSingleton<ExportBundleValidator>();
+        services.AddScoped<FullImportService>();
         services.AddScoped<PlatformOperations>();
         services.AddScoped<IBackupRepository, BackupRepository>();
         services.AddScoped<IBackupHealthReader, BackupHealthReader>();

@@ -87,5 +87,50 @@ exportAll.SetAction(async (parseResult, cancellationToken) =>
 });
 root.Subcommands.Add(exportAll);
 
-// `import-full` (RN-6 of OSS-05, loading an export into a fresh installation) is not implemented yet (planned follow-up).
+var importFull = new Command("import-full", "Loads an export-all bundle into a fresh installation: validates it, loads every entity, creates the administrator you give (OSS-05).");
+var importFile = new Option<string>("--file") { Description = "The export bundle (.zip, or .zip.enc when it was exported with a password).", Required = true };
+var importPassword = new Option<string?>("--password") { Description = "The password the bundle was encrypted with." };
+var importAdminUser = new Option<string>("--admin-user") { Description = "Username of the administrator to create (or take over) in this installation.", Required = true };
+var importAdminPassword = new Option<string>("--admin-password") { Description = "Password of that administrator.", Required = true };
+var importYes = new Option<bool>("--yes") { Description = "Skips the confirmation prompt." };
+importFull.Options.Add(importFile);
+importFull.Options.Add(importPassword);
+importFull.Options.Add(importAdminUser);
+importFull.Options.Add(importAdminPassword);
+importFull.Options.Add(importYes);
+importFull.SetAction(async (parseResult, cancellationToken) =>
+{
+    if (!parseResult.GetValue(importYes))
+    {
+        Console.Error.Write("This loads the bundle into this installation, which must be fresh (no products, sales or customers, setup not completed). Type IMPORTAR to continue: ");
+        if (!string.Equals(Console.ReadLine()?.Trim(), PlatformOperations.ImportConfirmationPhrase, StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine("Cancelled.");
+            return 1;
+        }
+    }
+
+    await using var provider = CliServices.Build(modules);
+
+    // A fresh database has no tables yet: bring the structure up to date first, then load the bundle into it.
+    await provider.GetRequiredService<MigrationRunner>().MigrateAsync(cancellationToken);
+    await using var scope = provider.CreateAsyncScope();
+    var result = await scope.ServiceProvider.GetRequiredService<PlatformOperations>().ImportFullAsync(
+        parseResult.GetValue(importFile)!,
+        parseResult.GetValue(importPassword),
+        parseResult.GetValue(importAdminUser)!,
+        parseResult.GetValue(importAdminPassword)!,
+        cancellationToken);
+    if (result.IsFailure)
+    {
+        Console.Error.WriteLine($"Import failed: {result.Error.Code} {result.Error.Detail}");
+        return 1;
+    }
+
+    var imported = result.Value;
+    Console.WriteLine($"Imported {imported.Tables} tables, {imported.Rows} rows, {imported.AssetFiles} asset files (exported by core {imported.SourceCoreVersion} at {imported.SourceGeneratedAt:u}). Administrator: {imported.AdministratorUsername}. Other users must have their password reset by an administrator; API keys and terminals must be created or paired again. Restart the API and the worker.");
+    return 0;
+});
+root.Subcommands.Add(importFull);
+
 return await root.Parse(args).InvokeAsync();

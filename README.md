@@ -58,7 +58,7 @@ openpos-backend
 │   └── Hosts/
 │       ├── OpenPos.Api/                      ASP.NET Core host: composes the modules, middleware, OpenAPI, health checks
 │       ├── OpenPos.Worker/                   Outbox dispatch loop and scheduled jobs
-│       └── OpenPos.Cli/                      `pos` command: migrate, backup, restore, export-all
+│       └── OpenPos.Cli/                      `pos` command: migrate, backup, restore, export-all, import-full
 └── tests/
     ├── OpenPos.SharedKernel.Tests/           Unit tests of the building blocks
     ├── OpenPos.Modules.<Module>.Tests/       Unit tests of the domain and application of each module
@@ -1438,13 +1438,31 @@ works without the API (it ships in the API image under `/app/cli`):
 docker compose exec api dotnet /app/cli/pos.dll backup
 docker compose exec api dotnet /app/cli/pos.dll restore --file /data/backups/openpos-....opbak --key "$BACKUPS__ENCRYPTIONKEY"
 docker compose exec api dotnet /app/cli/pos.dll export-all --output /data/backups/export.zip --password "a long passphrase"
-dotnet run --project src/Hosts/OpenPos.Cli -- backup      # from a source checkout: backup | restore --file --key [--yes] | export-all --output [--password] | migrate
+dotnet run --project src/Hosts/OpenPos.Cli -- backup      # from a source checkout: backup | restore --file --key [--yes] | export-all --output [--password] | import-full | migrate
 ```
 
 `POST /api/v1/backups/{id}/restore` needs the administrator's password and the phrase `RESTAURAR`; during a restore the API answers
 503 `MAINTENANCE_MODE` (health checks excepted). Restore connects with `ConnectionStrings__Migrations` when set (the hardened role cannot
 truncate the audit log). `POST /api/v1/system/export-all` queues a ZIP of CSV files without secrets (optional AES-256-GCM password) that is
 downloaded from `GET /api/v1/exports/{job_id}/download`.
+
+### Moving to another installation (`pos import-full`)
+
+An export-all bundle (the CLI command or the endpoint above) can be loaded into a **fresh** installation (no products, sales or customers, setup wizard
+not completed; the command refuses otherwise with `IMPORT_TARGET_NOT_FRESH`). Start the new stack so that its database exists, but do not run the wizard:
+
+```bash
+docker compose exec api dotnet /app/cli/pos.dll import-full --file /data/backups/export.zip.enc --password "a long passphrase" \
+  --admin-user owner --admin-password "a long administrator password" --yes
+```
+
+It migrates the database, validates the bundle before writing (format, core version not newer than this one, SHA-256, size and row count of every file,
+CSV columns against the live tables), then loads every entity and the assets in one transaction with maintenance mode on. A bad file, a wrong password or a
+tampered CSV changes nothing. Exports never contain secrets, so after an import: the administrator you passed is created (or taken over when the username
+exists in the bundle) and works at once; **every other user must have the password reset** by an administrator (`POST /api/v1/users/{id}/reset-password`;
+until then their login answers `401 PASSWORD_RESET_REQUIRED`), PINs are cleared, terminals must be paired again and API keys created again. The old audit
+log is not imported (its hash chain cannot be rebuilt); the new installation's chain gets a `system.data.imported` entry and verifies. Restart the API and
+the worker afterwards.
 
 ## Least-privilege database role
 

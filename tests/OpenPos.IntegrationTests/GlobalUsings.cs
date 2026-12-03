@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 global using System.IdentityModel.Tokens.Jwt;
+global using System.IO.Compression;
 global using System.Net;
 global using System.Net.Http.Headers;
 global using System.Net.Http.Json;
@@ -73,6 +74,7 @@ global using OpenPos.Web.RateLimiting;
 global using OpenPos.Web.Security;
 global using OpenPos.Modules.Platform.Application.Backups;
 global using OpenPos.Modules.Platform.Application.Export;
+global using OpenPos.Modules.Platform.Infrastructure;
 global using OpenPos.Modules.Platform.Infrastructure.Audit;
 global using OpenPos.Modules.Platform.Infrastructure.Backups;
 global using OpenPos.Modules.Platform.Infrastructure.Security;

@@ -5,7 +5,7 @@ namespace OpenPos.Modules.Platform.Infrastructure.Export;
 /// <summary>
 /// The full data export (OSS-05), built by the export worker. One consistent snapshot (<c>REPEATABLE READ</c>) yields a ZIP with:
 /// <c>data/{schema}.{table}.csv</c> for every business entity (the column names are the stable English headers, UUIDs stay as they are),
-/// <c>schema.json</c> (columns per entity), <c>manifest.json</c> (<c>format_version</c> 1, <c>generated_at</c>, <c>counts</c>, SHA-256 of every file) and
+/// <c>schema.json</c> (columns per entity), <c>manifest.json</c> (<c>format_version</c> 1, <c>generated_at</c>, <c>core_version</c>, <c>schema_version</c> (the applied migrations), <c>counts</c>, SHA-256 of every file) and
 /// <c>assets/</c>. Secrets never leave: tables of sessions, tokens, attempts, idempotency, outbox, inbox and the audit chain are skipped, and any column whose
 /// name contains <c>hash</c>, <c>secret</c>, <c>salt</c>, <c>password</c> or <c>token</c> is dropped. With a password the ZIP is encrypted with AES-256-GCM
 /// (<see cref="ChunkedAesGcm"/>; the key derives from the password with PBKDF2, the salt and iterations are in the file header).
@@ -15,7 +15,8 @@ namespace OpenPos.Modules.Platform.Infrastructure.Export;
 /// <param name="clock">The clock.</param>
 internal sealed class ExportAllBundleDefinition(NpgsqlDataSource dataSource, IOptions<AssetStoreOptions> assetOptions, IClock clock) : IExportBundleDefinition
 {
-    private static readonly HashSet<string> SkippedTables = new(StringComparer.Ordinal)
+    /// <summary>Tables that are never exported (sessions, tokens, attempts, idempotency, outbox, inbox, the audit chain and system state); an import never loads them either.</summary>
+    internal static readonly IReadOnlySet<string> SkippedTables = new HashSet<string>(StringComparer.Ordinal)
     {
         "platform.idempotency_keys",
         "platform.outbox",
@@ -78,6 +79,7 @@ internal sealed class ExportAllBundleDefinition(NpgsqlDataSource dataSource, IOp
         {
             var catalog = await DatabaseCatalog.LoadAsync(connection, cancellationToken);
             var nullability = await LoadNullabilityAsync(connection, catalog.Schemas, cancellationToken);
+            var schemaVersion = await MigrationInventory.AppliedAsync(connection, catalog.Schemas, cancellationToken);
             var files = new List<BundleFile>();
             var counts = new SortedDictionary<string, long>(StringComparer.Ordinal);
             var entities = new SortedDictionary<string, object>(StringComparer.Ordinal);
@@ -133,6 +135,7 @@ internal sealed class ExportAllBundleDefinition(NpgsqlDataSource dataSource, IOp
                     format_version = ExportAllBundle.FormatVersion,
                     generated_at = clock.UtcNow,
                     core_version = AppVersion.Informational,
+                    schema_version = schemaVersion,
                     counts,
                     files,
                 },

@@ -37,6 +37,12 @@ public static class PlatformErrors
     /// <returns>The <c>BACKUP_INCOMPATIBLE</c> error.</returns>
     public static Error BackupIncompatible(string detail) => Error.From(ErrorCodes.BackupIncompatible, detail: detail);
 
+    /// <summary>The installation already holds data, so an export bundle cannot be imported into it.</summary>
+    /// <param name="reasons">What makes the installation non-fresh.</param>
+    /// <returns>The <c>IMPORT_TARGET_NOT_FRESH</c> error.</returns>
+    public static Error ImportTargetNotFresh(IEnumerable<string> reasons) =>
+        Error.From(ErrorCodes.ImportTargetNotFresh, detail: $"pos import-full only loads into a fresh installation, but {string.Join(", ", reasons)}");
+
     /// <summary>The confirmation phrase is wrong.</summary>
     /// <returns>A validation error on <c>confirmation</c>.</returns>
     public static Error ConfirmationRequired() => Error.Validation("confirmation", "must be the phrase RESTAURAR", "invalid_confirmation");

@@ -7,6 +7,30 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- Export workers must be upgraded together with the API: the margin and inventory-valuation definitions only exist in the new version, so an older worker
+  marks those jobs `FAILED`. Stop the older workers before deploying; after a rollback, margin and inventory-valuation exports that ended `FAILED` must be
+  requested again.
+- An older API does not recheck access to margin and inventory-valuation exports. Before rolling back (or while an older API serves the same database),
+  retire those exports so the older version cannot deliver them:
+  `UPDATE reporting.export_jobs SET expires_at = now() WHERE report IN ('margin', 'inventory-valuation') AND status = 'COMPLETED';` (the expiry job then
+  deletes the files) and `UPDATE reporting.export_jobs SET status = 'FAILED', error = 'retired before rollback' WHERE report IN ('margin', 'inventory-valuation') AND status IN ('PENDING', 'PROCESSING');`.
+  A worker of this version only completes a job that is still `PROCESSING`, so a job retired while it was being built stays `FAILED` and its file is
+  deleted; the retirement can therefore run with the current workers still up.
+
+### Added
+
+- Margin report (REP-04): `GET /reports/margin` with the dimensions of the sales report (default `category`, at most two) and the metrics `units`,
+  `sales_count`, `net`, `cost`, `gross_margin` and `margin_pct` (two decimals, `null` when net is 0, computed from the totals for the totals row).
+  It needs `reports.margin.read`, honors `basis=sale_date|accounting_date` (voids subtract their cost too), is audited on every request, JSON or
+  export, and exports to CSV and PDF with `reports.export`. Lines without a cost snapshot (products that do not track stock) count cost 0.
+- Inventory valuation (REP-05): `GET /reports/inventory-valuation` values the current stock (on hand x average cost, the catalog cost when there is
+  no average; negative stock is valued 0 and counted in `negative_count`) by `variant`, `category` or `branch`, with the `branch_id`, `category_id`
+  and `include_zero` filters. It needs `reports.inventory.read` with branch scope and exports to CSV and PDF with `reports.export`; the asynchronous
+  export above 10,000 rows rebuilds the snapshot when the job runs. The new `IStockValuationQuery` contract of Inventory is internal-only (no HTTP
+  endpoint). No migrations.
+
 ## [0.2.0] - 2026-12-04
 
 Phase 2, store operations: branch and register administration, physical counts, transfers between branches, parking and splitting of sales, and

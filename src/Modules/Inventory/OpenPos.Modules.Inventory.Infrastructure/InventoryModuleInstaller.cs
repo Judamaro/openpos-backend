@@ -40,6 +40,7 @@ public sealed class InventoryModuleInstaller : IModuleInstaller
         services.RemoveAll<IStockAvailabilityQuery>();
         services.AddScoped<IStockAvailabilityQuery, StockAvailabilityQuery>();
         services.AddScoped<IStockAlertQuery, StockAlertQuery>();
+        services.AddScoped<IStockValuationQuery, StockValuationQuery>();
 
         services.AddSingleton<IExceptionMapper, InventoryUniqueViolationMapper>();
     }

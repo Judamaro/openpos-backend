@@ -138,16 +138,25 @@ internal sealed class ExportJobProcessor(IServiceScopeFactory scopes, ILogger<Ex
             var asset = await assets.SaveAsync(file.Content, file.ContentType, cancellationToken);
             var now = clock.UtcNow;
             var expiresAt = now.Add(ExportJob.Retention);
-            await session.ExecuteAsync(
+            // Only a job this worker still holds completes: one retired (or failed) while it ran keeps that state and its file is discarded.
+            var completed = await session.ExecuteAsync(
                 """
                 UPDATE reporting.export_jobs
                    SET status = 'COMPLETED', asset_id = @assetId, file_name = @fileName, content_type = @contentType, row_count = @rows,
                        completed_at = @now, expires_at = @expiresAt, error = NULL,
                        params = CASE WHEN @isBundle THEN '{}'::jsonb ELSE params END
-                 WHERE id = @id
+                 WHERE id = @id AND status = 'PROCESSING'
                 """,
                 new { id = claim.Id, assetId = asset.Id, fileName = file.FileName, contentType = file.ContentType, rows, isBundle = bundleDefinition is not null, now = now.UtcDateTime, expiresAt = expiresAt.UtcDateTime },
                 cancellationToken);
+            if (completed == 0)
+            {
+                logger.LogWarning("Export job {JobId} left PROCESSING while it was built; its file is discarded", claim.Id);
+                await assets.DeleteAsync(asset.Id, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return;
+            }
+
             await events.PublishAsync(new ExportCompleted(claim.Id, claim.Report, claim.Format, rows, claim.CreatedBy, expiresAt), null, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

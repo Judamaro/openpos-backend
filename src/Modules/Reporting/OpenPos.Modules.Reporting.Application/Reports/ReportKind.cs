@@ -10,4 +10,7 @@ public enum ReportKind
 
     /// <summary>Payments by method (REP-01 RN-3): <c>payments_daily_facts</c> and <c>payments_void_facts</c>.</summary>
     Payments,
+
+    /// <summary>Margin (REP-04): the sales facts with their cost, <c>sales_daily_facts</c> and <c>sales_void_facts</c>.</summary>
+    Margin,
 }

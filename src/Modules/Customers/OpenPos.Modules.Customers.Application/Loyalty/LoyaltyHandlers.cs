@@ -23,7 +23,7 @@ internal sealed class LoyaltyHandlers(
             return CustomerErrors.NotFound();
         }
 
-        Guid? after = null;
+        long? after = null;
         if (!string.IsNullOrWhiteSpace(query.Cursor))
         {
             if (!CursorCodec.TryDecode<CreditEntryPosition>(query.Cursor, out var position))
@@ -31,7 +31,7 @@ internal sealed class LoyaltyHandlers(
                 return Error.Validation("cursor", "is not valid", "invalid");
             }
 
-            after = position.Id;
+            after = position.Seq;
         }
 
         var limit = PageLimits.Normalize(query.Limit);
@@ -46,13 +46,13 @@ internal sealed class LoyaltyHandlers(
             LoyaltyRules.Value(Math.Max(balance, 0), settings.PointValue),
             settings.MinPointsToRedeem,
             [.. page.Select(LoyaltyEntryDto.From)],
-            rows.Count > limit ? CursorCodec.Encode(new CreditEntryPosition(page[^1].Id)) : null);
+            rows.Count > limit ? CursorCodec.Encode(new CreditEntryPosition(page[^1].Seq)) : null);
     }
 
     /// <inheritdoc />
     public async Task<Result<LoyaltyMovementDto>> Handle(AdjustCustomerLoyaltyCommand command, CancellationToken cancellationToken)
     {
-        if (command.Points == 0 || Math.Abs(command.Points) > LoyaltyRules.MaxPoints)
+        if (command.Points is 0 or < -LoyaltyRules.MaxPoints or > LoyaltyRules.MaxPoints)
         {
             return CustomerErrors.PointsAdjustmentInvalid();
         }
@@ -83,7 +83,13 @@ internal sealed class LoyaltyHandlers(
             return CustomerErrors.LoyaltyNotAllowed();
         }
 
-        var balanceAfter = account.Balance + command.Points;
+        var newBalance = (long)account.Balance + command.Points;
+        if (!LoyaltyRules.IsValidBalance(newBalance))
+        {
+            return CustomerErrors.PointsAdjustmentInvalid();
+        }
+
+        var balanceAfter = (int)newBalance;
         var entry = CustomerLoyaltyEntry.Adjustment(account.CustomerId, command.Points, balanceAfter, command.Reason);
         loyalty.Add(entry);
         await unitOfWork.SaveChangesAsync(cancellationToken);

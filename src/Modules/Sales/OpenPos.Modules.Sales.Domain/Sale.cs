@@ -562,7 +562,7 @@ public sealed class Sale : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Sets (replaces) the COUPON document discount (CLI-03 RN-6): a PERCENT as it is, an AMOUNT capped to what can be discounted; no reason and no role
+    /// Sets (replaces) the COUPON document discount (CLI-03 RN-6): a PERCENT or an AMOUNT as the coupon says (the pricing engine caps the applied amount to what can be discounted); no reason and no role
     /// limit. DOCUMENT_DISCOUNT_TAKEN when a manual or loyalty discount is there.
     /// </summary>
     /// <param name="coupon">The coupon, already validated against the sale.</param>
@@ -587,7 +587,7 @@ public sealed class Sale : AggregateRoot<Guid>
             return SaleErrors.NothingDiscountable();
         }
 
-        PutDocumentDiscount(CouponRules.DiscountFor(coupon, DiscountableBase), DocDiscountSource.Coupon, null, null, coupon.Id, coupon.Code);
+        PutDocumentDiscount(CouponRules.DiscountFor(coupon), DocDiscountSource.Coupon, null, null, coupon.Id, coupon.Code);
         Changed(now);
         return Result.Success();
     }

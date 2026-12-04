@@ -67,13 +67,13 @@ public interface ICustomerCreditRepository
     /// <returns>The line, or <c>null</c> when it is not a payment of the customer.</returns>
     Task<CustomerCreditEntry?> GetPaymentAsync(Guid customerId, Guid paymentId, CancellationToken cancellationToken);
 
-    /// <summary>The lines of the ledger, newest first, after the line with the given id.</summary>
+    /// <summary>The lines of the ledger, newest first, after the line with the given seq.</summary>
     /// <param name="customerId">The customer.</param>
-    /// <param name="afterId">The id of the last line of the previous page, or <c>null</c>.</param>
+    /// <param name="afterSeq">The seq of the last line of the previous page, or <c>null</c>.</param>
     /// <param name="limit">How many lines.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The lines.</returns>
-    Task<IReadOnlyList<CustomerCreditEntry>> ListEntriesAsync(Guid customerId, Guid? afterId, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CustomerCreditEntry>> ListEntriesAsync(Guid customerId, long? afterSeq, int limit, CancellationToken cancellationToken);
 
     /// <summary>The balance of the customer as it was before a payment: the <c>balance_after</c> of the line plus what it paid.</summary>
     /// <param name="customerId">The customer.</param>

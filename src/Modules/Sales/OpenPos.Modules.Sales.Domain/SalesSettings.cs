@@ -13,7 +13,7 @@ public sealed class SalesSettings : AuditedRow
     /// <summary>Gets the key of the single settings row (always 1).</summary>
     public short Id { get; private set; } = 1;
 
-    /// <summary>Gets the minimum deposit of a layaway, as a percentage of the total (0 to 100).</summary>
+    /// <summary>Gets the minimum deposit of a layaway, as a percentage of the total (0 up to, not including, 100).</summary>
     public decimal LayawayMinDepositPercent { get; private set; } = LayawayRules.DefaultMinDepositPercent;
 
     /// <summary>Gets the days a layaway lasts when the request gives no expiry (1 to 365).</summary>
@@ -36,7 +36,7 @@ public sealed class SalesSettings : AuditedRow
     {
         if (minDepositPercent is { } percent && !LayawayRules.IsValidPercent(percent))
         {
-            return Error.Validation("layaway_min_deposit_percent", "must be between 0 and 100 with at most 2 decimals", "invalid");
+            return Error.Validation("layaway_min_deposit_percent", "must be at least 0 and less than 100 with at most 2 decimals", "invalid");
         }
 
         if (days is { } value && !LayawayRules.IsValidDays(value))

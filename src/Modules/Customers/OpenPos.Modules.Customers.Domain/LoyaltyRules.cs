@@ -28,6 +28,22 @@ public static class LoyaltyRules
         return points >= MaxPoints ? MaxPoints : (int)points;
     }
 
+    /// <summary>Whether a balance of points is inside the allowed range, <c>-MaxPoints</c> to <c>MaxPoints</c>.</summary>
+    /// <param name="balance">The balance, computed in 64 bits so it cannot wrap.</param>
+    /// <returns><c>true</c> when inside the range.</returns>
+    public static bool IsValidBalance(long balance) => balance is >= -MaxPoints and <= MaxPoints;
+
+    /// <summary>Caps the points of an earn so the balance does not go over <see cref="MaxPoints"/>.</summary>
+    /// <param name="balance">The balance before the earn.</param>
+    /// <param name="earned">The points the sale earns.</param>
+    /// <returns>The points to credit: <c>max(0, min(earned, MaxPoints - balance))</c>.</returns>
+    public static int CapEarn(int balance, int earned) => (int)Math.Max(0L, Math.Min(earned, (long)MaxPoints - balance));
+
+    /// <summary>Clamps a balance computed in 64 bits to the allowed range so it never wraps.</summary>
+    /// <param name="balance">The balance.</param>
+    /// <returns>The balance inside <c>-MaxPoints</c> to <c>MaxPoints</c>.</returns>
+    public static int ClampBalance(long balance) => (int)Math.Clamp(balance, -MaxPoints, MaxPoints);
+
     /// <summary>The discount that redeeming points gives.</summary>
     /// <param name="points">The points.</param>
     /// <param name="pointValue">What a point is worth.</param>

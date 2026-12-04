@@ -44,6 +44,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   `loyalty.points_earned`, `loyalty.points_redeemed`, `coupon.created`, `coupon.updated` and `coupon.redeemed`; error codes `INSUFFICIENT_POINTS`,
   `COUPON_INVALID` (with a `reason`), `DOCUMENT_DISCOUNT_TAKEN` and `LOYALTY_DISABLED`. Migrations: Customers `LoyaltyPoints`, Sales `LoyaltyAndCoupons`
   (adds the loyalty block to the default receipt templates when they were never edited).
+  A layaway cannot start with a points or coupon discount (`LAYAWAY_DISCOUNT_NOT_ALLOWED`, 409): they are only redeemed at completion, where they could
+  have expired or been spent; remove them before starting the layaway. Both ledgers are ordered by a `seq` identity (Customers `LedgerSequence`), a
+  customer with a credit balance cannot be anonymized (`CREDIT_BALANCE_OUTSTANDING`, 409), and the loyalty balance stays within +/- 1,000,000,000.
 
 ### Changed
 
@@ -55,6 +58,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   a `firstSequence` so the installments of one sale have their own ledger entries.
 - `GET /customers/{id}` and the customer export add `credit_enabled` and `credit_limit`; the cash session `summary` adds `customer_credit_payments`; the
   receipt document adds `credit_balance`. A voided `STORE_CREDIT` payment no longer asks for a manual refund in `payment.refunded`.
+
+### Upgrade notes
+
+- Rolling back Sales `LayawayPartialPayments` or Inventory `StockReservations` is refused while layaways exist (the down migrations fail fast): complete or
+  cancel the layaways in progress first; cancelled sales must be removed, or the database kept on the new version.
 
 ## [0.3.0] - 2026-12-04
 

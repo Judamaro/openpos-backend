@@ -190,13 +190,31 @@ public sealed class CustomerCreditTests(OpenPosFixture fixture) : CheckoutTestBa
         var customer = await CustomerWithCreditAsync(admin, "500000.0000", "300000.0000");
         var sale = await SaleForAsync(till.Client, await PlainProductAsync("Mercado", "150000.0000"), customer);
         var done = await CompleteAsync(till.Client, sale, StoreCreditPayment(method, "150000.0000"));
-        await PayAsync(till.Client, customer, new { method_id = PaymentMethodIds.Cash, amount = "50000.0000" });
+        await OkAsync(await PayAsync(till.Client, customer, new { method_id = PaymentMethodIds.Cash, amount = "50000.0000" }), HttpStatusCode.Created);
+        Assert.Equal(400000m, await BalanceAsync(admin, customer));
 
         var receipt = await GetOkAsync(till.Client, $"/api/v1/sales/{IdOf(done)}/receipt");
 
         Assert.Equal(450000m, Dec(receipt["credit_balance"]));
         var plain = await CompleteAsync(till.Client, await SaleOfAsync(till.Client, await PlainProductAsync("Otro", "1000.0000")), CashPayment("1000.0000"));
         Assert.Null((await GetOkAsync(till.Client, $"/api/v1/sales/{IdOf(plain)}/receipt"))["credit_balance"]);
+    }
+
+    [Fact]
+    public async Task Anonymize_WithACreditBalance_IsRefusedUntilItIsSettled()
+    {
+        var till = await OpenTillAsync();
+        var admin = await CreateAdminClientAsync();
+        var customer = await CustomerWithCreditAsync(admin, "500000.0000", "1000.0000");
+
+        var refused = await admin.PostAsync($"/api/v1/customers/{customer}/anonymize", null);
+
+        Assert.Equal((HttpStatusCode.Conflict, "CREDIT_BALANCE_OUTSTANDING"), await FailureAsync(refused));
+        Assert.Equal("ACTIVE", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @i", ("i", customer)));
+        await OkAsync(await PayAsync(till.Client, customer, new { method_id = PaymentMethodIds.Cash, amount = "1000.0000" }), HttpStatusCode.Created);
+        Assert.Equal(0m, await BalanceAsync(admin, customer));
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/customers/{customer}/anonymize", null)).StatusCode);
+        Assert.Equal("ANONYMIZED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @i", ("i", customer)));
     }
 
     [Fact]

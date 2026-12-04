@@ -24,6 +24,29 @@ public sealed class LoyaltyTests
     public void Earned_IsCappedToTheMaximumOfPoints() =>
         Assert.Equal(LoyaltyRules.MaxPoints, LoyaltyRules.Earned(900_000_000_000m, 0.0001m));
 
+    [Theory]
+    [InlineData(0, 100, 100)]
+    [InlineData(999_999_950, 100, 50)]
+    [InlineData(LoyaltyRules.MaxPoints, 10, 0)]
+    [InlineData(-LoyaltyRules.MaxPoints, LoyaltyRules.MaxPoints, LoyaltyRules.MaxPoints)]
+    [InlineData(LoyaltyRules.MaxPoints, LoyaltyRules.MaxPoints, 0)]
+    public void CapEarn_KeepsTheBalanceWithinTheMaximum(int balance, int earned, int expected) => Assert.Equal(expected, LoyaltyRules.CapEarn(balance, earned));
+
+    [Theory]
+    [InlineData(0L, true)]
+    [InlineData(1_000_000_000L, true)]
+    [InlineData(-1_000_000_000L, true)]
+    [InlineData(1_000_000_001L, false)]
+    [InlineData(-1_000_000_001L, false)]
+    [InlineData(long.MaxValue, false)]
+    public void IsValidBalance_IsWithinPlusOrMinusTheMaximum(long balance, bool valid) => Assert.Equal(valid, LoyaltyRules.IsValidBalance(balance));
+
+    [Theory]
+    [InlineData(5L, 5)]
+    [InlineData(3_000_000_000L, LoyaltyRules.MaxPoints)]
+    [InlineData(-3_000_000_000L, -LoyaltyRules.MaxPoints)]
+    public void ClampBalance_NeverWraps(long balance, int expected) => Assert.Equal(expected, LoyaltyRules.ClampBalance(balance));
+
     [Fact]
     public void Value_IsPointsTimesTheValueOfAPoint() => Assert.Equal(2550m, LoyaltyRules.Value(255, 10m));
 

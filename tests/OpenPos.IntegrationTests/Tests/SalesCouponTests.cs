@@ -303,25 +303,22 @@ public sealed class SalesCouponTests(OpenPosFixture fixture) : MarketingTestBase
     }
 
     [Fact]
-    public async Task Layaway_ConsumesTheCouponAndEarnsPointsOnlyWhenTheLastPaymentCompletesTheSale()
+    public async Task Layaway_WithACouponDiscount_ReturnsLayawayDiscountNotAllowedAndWritesNothing()
     {
         var till = await OpenTillAsync();
-        var (product, _, admin) = await TrackedProductAsync("Nevera", "300000.0000", "1");
-        await EnableLoyaltyAsync(admin);
+        var (product, branchId, admin) = await TrackedProductAsync("Nevera", "300000.0000", "1");
         await CreateCouponAsync(admin, "SEPARA-10", extra: new { max_uses = 1 });
         var customer = await NewCustomerAsync(admin);
         var sale = await CouponAsync(till.Client, await SaleForAsync(till.Client, product, customer), "SEPARA-10");
-        var started = await OkAsync(await PostVersionedAsync(till.Client, $"/api/v1/sales/{IdOf(sale)}/layaway", sale, new { payments = new[] { CashPayment("60000.0000") } }));
 
-        Assert.Equal(270000m, Total(started));
-        Assert.Equal(0, await RedemptionsAsync("true"));
-        Assert.Equal(0, await PointsAsync(admin, customer));
+        var response = await PostVersionedAsync(till.Client, $"/api/v1/sales/{IdOf(sale)}/layaway", sale, new { payments = new[] { CashPayment("60000.0000") } });
 
-        var done = await OkAsync(await PostVersionedAsync(till.Client, $"/api/v1/sales/{IdOf(started)}/payments", started, new { payments = new[] { CashPayment("210000.0000") } }));
-
-        Assert.Equal("COMPLETED", done["status"]!.GetValue<string>());
-        Assert.Equal(1, await RedemptionsAsync());
-        Assert.Equal(270, await PointsAsync(admin, customer));
+        Assert.Equal((HttpStatusCode.Conflict, "LAYAWAY_DISCOUNT_NOT_ALLOWED"), await FailureAsync(response));
+        Assert.Equal(0, await CountAsync("sales.payments"));
+        Assert.Equal(0m, await ScalarAsync<decimal>("SELECT coalesce((SELECT reserved FROM inventory.stock_levels WHERE branch_id = @b AND variant_id = @v), 0)", ("b", branchId), ("v", product.VariantId)));
+        var cleared = await OkAsync(await SendVersionedAsync(till.Client, HttpMethod.Delete, $"/api/v1/sales/{IdOf(sale)}/coupon", VersionOf(sale)));
+        var started = await OkAsync(await PostVersionedAsync(till.Client, $"/api/v1/sales/{IdOf(cleared)}/layaway", cleared, new { payments = new[] { CashPayment("60000.0000") } }));
+        Assert.Equal("PARTIALLY_PAID", started["status"]!.GetValue<string>());
     }
 
     [Fact]

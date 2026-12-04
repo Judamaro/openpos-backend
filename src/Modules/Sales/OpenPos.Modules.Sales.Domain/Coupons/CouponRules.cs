@@ -86,12 +86,9 @@ public static class CouponRules
             _ => "CUSTOMER_EXHAUSTED",
         };
 
-    /// <summary>The discount input a coupon gives over a base: a percentage as it is, an amount capped to what can be discounted.</summary>
+    /// <summary>The discount input a coupon gives: a percentage or an amount as the coupon says; the pricing engine caps the amount to what can be discounted.</summary>
     /// <param name="coupon">The coupon.</param>
-    /// <param name="discountableBase">What the lines that accept a discount are worth after their own discounts.</param>
     /// <returns>The discount kind and value.</returns>
-    public static DiscountInput DiscountFor(Coupon coupon, decimal discountableBase) =>
-        coupon.Type == CouponType.Percent
-            ? new DiscountInput(DiscountKind.Percent, coupon.Value)
-            : new DiscountInput(DiscountKind.Amount, Math.Min(coupon.Value, discountableBase));
+    public static DiscountInput DiscountFor(Coupon coupon) =>
+        new(coupon.Type == CouponType.Percent ? DiscountKind.Percent : DiscountKind.Amount, coupon.Value);
 }

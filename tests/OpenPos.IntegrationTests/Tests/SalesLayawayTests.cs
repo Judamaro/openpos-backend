@@ -285,6 +285,48 @@ public sealed class SalesLayawayTests(OpenPosFixture fixture) : CheckoutTestBase
     }
 
     [Fact]
+    public async Task Cancel_FromARegisterOfAnotherBranch_ReturnsRegisterMismatchAndChangesNothing()
+    {
+        var till = await OpenTillAsync("supervisor");
+        var (product, branchId, admin) = await TrackedProductAsync("Nevera", "300000.0000", "1");
+        var method = await StoreCreditMethodAsync(admin);
+        var customer = await CreditCustomerAsync(admin);
+        var started = await StartedAsync(till.Client, await SaleForAsync(till.Client, product, customer));
+        var branch = await OkAsync(await admin.PostAsJsonAsync("/api/v1/branches", new { code = "sur-2", name = "Sucursal Sur", timezone = "America/Bogota" }, Json), HttpStatusCode.Created);
+        var register = await OkAsync(await admin.PostAsJsonAsync("/api/v1/registers", new { branch_id = IdOf(branch), code = "S1", name = "Caja S1" }, Json), HttpStatusCode.Created);
+        var (_, deviceToken) = await PairTerminalAsync(admin, IdOf(register));
+        var elsewhere = NewClient();
+        elsewhere.DefaultRequestHeaders.Add("X-Device-Token", deviceToken);
+        var login = await elsewhere.PostAsJsonAsync("/api/v1/auth/pin-login", new { username = till.User.Username, pin = till.User.Pin }, Json);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        elsewhere.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await ReadAsync(login))["access_token"]!.GetValue<string>());
+
+        var response = await TryCancelAsync(elsewhere, started, refundMethod: method);
+
+        Assert.Equal("SALE_REGISTER_MISMATCH", (await FailureAsync(response)).Code);
+        Assert.Equal("PARTIALLY_PAID", await StatusOfAsync(started));
+        Assert.Equal(1m, await ReservedAsync(branchId, product.VariantId));
+        Assert.Equal(0m, Dec((await GetOkAsync(admin, $"/api/v1/customers/{customer}/credit"))["balance"]));
+        Assert.Equal(0, await AuditCountAsync("sale.layaway.cancelled"));
+    }
+
+    [Fact]
+    public async Task Layaway_WithAnExpiryBeyondTheMaximum_IsRejectedBeforeReservingStock()
+    {
+        var till = await OpenTillAsync();
+        var (product, branchId, admin) = await TrackedProductAsync("Nevera", "300000.0000", "1");
+        var sale = await SaleForAsync(till.Client, product, await NewCustomerAsync(admin));
+
+        var response = await TryStartAsync(till.Client, sale, [CashPayment("60000.0000")], DateTimeOffset.UtcNow.AddDays(400));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("DRAFT", await StatusOfAsync(sale));
+        Assert.Equal(0m, await ReservedAsync(branchId, product.VariantId));
+        Assert.Equal(0, await CountAsync("sales.payments"));
+        Assert.Equal(HttpStatusCode.OK, (await TryStartAsync(till.Client, sale, [CashPayment("60000.0000")], DateTimeOffset.UtcNow.AddDays(300))).StatusCode);
+    }
+
+    [Fact]
     public async Task Cancel_WithoutThePermission_IsForbidden()
     {
         var till = await OpenTillAsync();

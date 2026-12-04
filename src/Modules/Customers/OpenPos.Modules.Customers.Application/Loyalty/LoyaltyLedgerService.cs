@@ -58,7 +58,7 @@ internal sealed class LoyaltyLedgerService(ILoyaltyRepository loyalty, ICustomer
             return allowed.Error;
         }
 
-        var balanceAfter = account.Balance - points;
+        var balanceAfter = LoyaltyRules.ClampBalance((long)account.Balance - points);
         var entry = CustomerLoyaltyEntry.Redeem(customerId, saleId, points, balanceAfter);
         loyalty.Add(entry);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -70,8 +70,8 @@ internal sealed class LoyaltyLedgerService(ILoyaltyRepository loyalty, ICustomer
     public async Task<LoyaltyEarned?> EarnAsync(Guid customerId, Guid saleId, decimal basis, CancellationToken cancellationToken = default)
     {
         var (settings, _) = await loyalty.GetSettingsAsync(cancellationToken);
-        var points = settings.Enabled ? LoyaltyRules.Earned(basis, settings.AmountPerPoint) : 0;
-        if (points == 0 || customerId == CustomerIds.ConsumidorFinal)
+        var asked = settings.Enabled ? LoyaltyRules.Earned(basis, settings.AmountPerPoint) : 0;
+        if (asked == 0 || customerId == CustomerIds.ConsumidorFinal)
         {
             return null;
         }
@@ -85,6 +85,13 @@ internal sealed class LoyaltyLedgerService(ILoyaltyRepository loyalty, ICustomer
         if (await loyalty.FindBySaleAsync(saleId, LoyaltyEntryType.Earn, cancellationToken) is { } existing)
         {
             return new LoyaltyEarned(existing.Points, existing.BalanceAfter);
+        }
+
+        // The balance never goes over MaxPoints: the points are capped, and a sale that would earn nothing is an earn of 0.
+        var points = LoyaltyRules.CapEarn(account.Balance, asked);
+        if (points == 0)
+        {
+            return null;
         }
 
         var balanceAfter = account.Balance + points;
@@ -112,13 +119,13 @@ internal sealed class LoyaltyLedgerService(ILoyaltyRepository loyalty, ICustomer
             return Result.Success();
         }
 
-        var balance = account.Balance;
+        long balance = account.Balance;
         var written = false;
         if (earned is not null && await loyalty.FindBySaleAsync(saleId, LoyaltyEntryType.Reversal, cancellationToken) is null)
         {
             // The balance can go negative when the customer already spent what the voided sale had earned: it is reported, not blocked (RN-2).
             balance -= earned.Points;
-            loyalty.Add(CustomerLoyaltyEntry.Reversal(id, saleId, earned.Points, balance));
+            loyalty.Add(CustomerLoyaltyEntry.Reversal(id, saleId, earned.Points, LoyaltyRules.ClampBalance(balance)));
             written = true;
         }
 
@@ -126,7 +133,7 @@ internal sealed class LoyaltyLedgerService(ILoyaltyRepository loyalty, ICustomer
         {
             var points = -redeemed.Points;
             balance += points;
-            loyalty.Add(CustomerLoyaltyEntry.Refund(id, saleId, points, balance));
+            loyalty.Add(CustomerLoyaltyEntry.Refund(id, saleId, points, LoyaltyRules.ClampBalance(balance)));
             written = true;
         }
 

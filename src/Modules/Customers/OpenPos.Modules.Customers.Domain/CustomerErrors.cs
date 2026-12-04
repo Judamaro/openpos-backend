@@ -60,6 +60,12 @@ public static class CustomerErrors
     /// <returns>CREDIT_NOT_ALLOWED.</returns>
     public static Error CreditNotAllowed(string detail) => Error.From(ErrorCodes.CreditNotAllowed, detail: detail);
 
+    /// <summary>The customer still owes (or is owed) money on its credit account, so it cannot be anonymized: the debt could not be settled afterwards.</summary>
+    /// <param name="balance">The balance of the credit account.</param>
+    /// <returns>CREDIT_BALANCE_OUTSTANDING.</returns>
+    public static Error CreditBalanceOutstanding(decimal balance) =>
+        Error.From(ErrorCodes.CreditBalanceOutstanding, detail: $"The customer has a credit balance of {Money(balance)}: settle it before anonymizing");
+
     /// <summary>A STORE_CREDIT payment needs an identified customer (not Consumidor final).</summary>
     /// <returns>CUSTOMER_REQUIRED.</returns>
     public static Error CreditCustomerRequired() => Error.From(ErrorCodes.CustomerRequired, detail: "Paying with store credit requires an identified customer: Consumidor final has no credit account");

@@ -186,7 +186,7 @@ internal sealed class CreditHandlers(
             return CustomerErrors.NotFound();
         }
 
-        Guid? after = null;
+        long? after = null;
         if (!string.IsNullOrWhiteSpace(query.Cursor))
         {
             if (!CursorCodec.TryDecode<CreditEntryPosition>(query.Cursor, out var position))
@@ -194,7 +194,7 @@ internal sealed class CreditHandlers(
                 return Error.Validation("cursor", "is not valid", "invalid");
             }
 
-            after = position.Id;
+            after = position.Seq;
         }
 
         var limit = PageLimits.Normalize(query.Limit);
@@ -207,7 +207,7 @@ internal sealed class CreditHandlers(
             balance,
             CreditRules.Available(customer.CreditEnabled, customer.CreditLimit, balance),
             [.. page.Select(CreditEntryDto.From)],
-            rows.Count > limit ? CursorCodec.Encode(new CreditEntryPosition(page[^1].Id)) : null);
+            rows.Count > limit ? CursorCodec.Encode(new CreditEntryPosition(page[^1].Seq)) : null);
     }
 
     /// <inheritdoc />

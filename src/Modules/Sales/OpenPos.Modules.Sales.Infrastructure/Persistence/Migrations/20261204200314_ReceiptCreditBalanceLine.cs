@@ -13,7 +13,7 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
         {
             // CLI-04 RN-7: the receipt prints "Saldo pendiente" after a STORE_CREDIT sale. The default templates are seeded at migration time from the
             // current code, so a fresh database already has the line (body contains has_credit_balance: untouched). A template of an earlier install is
-            // updated only while nobody edited it: version 2 or lower (an edit bumps it) and the seeded change block present.
+            // updated only while it still has the seeded change block and no credit line (the same check as the sibling migrations): an edited body that lost the block is left alone.
             AddSeededCreditBalanceLine(migrationBuilder, "0193a000-0000-7000-8000-000000000a80");
             AddSeededCreditBalanceLine(migrationBuilder, "0193a000-0000-7000-8000-000000000a58");
         }
@@ -30,7 +30,7 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
             const string credit = "{{#has_credit_balance}}\n{{#cols}}Saldo pendiente|{{credit_balance}}{{/cols}}\n{{/has_credit_balance}}\n";
             return
                 $"UPDATE sales.print_templates SET body = replace(body, $old${change}$old$, $new${change}{credit}$new$), version = version + 1, updated_at = now() " +
-                $"WHERE id = '{templateId}' AND version <= 2 AND position($old${change}$old$ IN body) > 0 AND position('has_credit_balance' IN body) = 0;";
+                $"WHERE id = '{templateId}' AND position($old${change}$old$ IN body) > 0 AND position('has_credit_balance' IN body) = 0;";
         }
 
         /// <inheritdoc />

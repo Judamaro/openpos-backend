@@ -171,6 +171,8 @@
   <data name="CREDIT_OVERPAYMENT" xml:space="preserve"><value>El abono supera el saldo del cliente</value></data>
   <data name="DEPOSIT_TOO_LOW" xml:space="preserve"><value>El abono inicial es menor que el mínimo del separado</value></data>
   <data name="METHOD_NOT_ALLOWED" xml:space="preserve"><value>El método de pago no se puede usar en esta operación</value></data>
+  <data name="CREDIT_BALANCE_OUTSTANDING" xml:space="preserve"><value>El cliente tiene saldo de crédito pendiente: se debe saldar antes de anonimizarlo</value></data>
+  <data name="LAYAWAY_DISCOUNT_NOT_ALLOWED" xml:space="preserve"><value>Un separado no puede tener un descuento de puntos o de cupón</value></data>
   <data name="SALE_NOT_PARTIALLY_PAID" xml:space="preserve"><value>La venta no es un separado en curso</value></data>
   <data name="INSUFFICIENT_POINTS" xml:space="preserve"><value>Los puntos del cliente no alcanzan para redimir</value></data>
   <data name="COUPON_INVALID" xml:space="preserve"><value>El cupón no se puede usar en esta venta</value></data>

@@ -101,6 +101,22 @@ public sealed class CustomerLoyaltyTests(OpenPosFixture fixture) : MarketingTest
         Assert.Equal(300, receipt["loyalty"]!["earned"]!.GetValue<int>());
     }
 
+    [Fact]
+    public async Task Layaway_WithALoyaltyDiscount_ReturnsLayawayDiscountNotAllowed()
+    {
+        var till = await OpenTillAsync();
+        var (product, _, admin) = await TrackedProductAsync("Nevera", "300000.0000", "1");
+        await EnableLoyaltyAsync(admin);
+        var customer = await NewCustomerAsync(admin);
+        await GrantPointsAsync(admin, customer, 200);
+        var redeemed = await RedeemAsync(till.Client, await SaleForAsync(till.Client, product, customer), 100);
+
+        var response = await PostVersionedAsync(till.Client, $"/api/v1/sales/{IdOf(redeemed)}/layaway", redeemed, new { payments = new[] { CashPayment("60000.0000") } });
+
+        Assert.Equal((HttpStatusCode.Conflict, "LAYAWAY_DISCOUNT_NOT_ALLOWED"), await FailureAsync(response));
+        Assert.Equal(0, await CountAsync("sales.payments"));
+    }
+
     // ----- redeeming ----------------------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -400,6 +416,22 @@ public sealed class CustomerLoyaltyTests(OpenPosFixture fixture) : MarketingTest
         Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(till.Client, $"/api/v1/customers/{customer}/loyalty/adjustments", new { points = 5, reason = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(admin, $"/api/v1/customers/{Guid.NewGuid()}/loyalty/adjustments", new { points = 5, reason = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(till.Client, $"/api/v1/customers/{customer}/loyalty")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Adjustment_WithTheSmallestIntegerOrOutsideTheBalanceRange_IsAValidationErrorNotAServerError()
+    {
+        var admin = await CreateAdminClientAsync();
+        var customer = await NewCustomerAsync(admin);
+        var url = $"/api/v1/customers/{customer}/loyalty/adjustments";
+
+        Assert.Equal("VALIDATION_FAILED", (await FailureAsync(await PostAsync(admin, url, new { points = int.MinValue, reason = "x" }))).Code);
+        await OkAsync(await PostAsync(admin, url, new { points = 1_000_000_000, reason = "Tope" }), HttpStatusCode.Created);
+        Assert.Equal("VALIDATION_FAILED", (await FailureAsync(await PostAsync(admin, url, new { points = 1, reason = "Sobra" }))).Code);
+        Assert.Equal(1_000_000_000, await PointsAsync(admin, customer));
+        await OkAsync(await PostAsync(admin, url, new { points = -1_000_000_000, reason = "Baja" }), HttpStatusCode.Created);
+        await OkAsync(await PostAsync(admin, url, new { points = -1_000_000_000, reason = "Piso" }), HttpStatusCode.Created);
+        Assert.Equal("VALIDATION_FAILED", (await FailureAsync(await PostAsync(admin, url, new { points = -1, reason = "Debajo" }))).Code);
     }
 
     [Fact]

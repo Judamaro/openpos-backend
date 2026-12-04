@@ -134,9 +134,12 @@ public static class PaymentPlanner
         }
 
         var sum = payments.Sum(payment => payment.Amount);
-        if (completion.Error.Code != ErrorCodes.PaymentInsufficient)
+        var nonCash = payments.Where(payment => payment.Kind != PaymentKind.Cash).Sum(payment => payment.Amount);
+        var roundedAway = completion.Error.Code == ErrorCodes.NonCashOverpayment && nonCash < pending && sum < pending;
+        if (completion.Error.Code != ErrorCodes.PaymentInsufficient && !roundedAway)
         {
-            // Another rule failed: non-cash overpayment, references...
+            // Another rule failed: non-cash overpayment, references... A NON_CASH_OVERPAYMENT of a request that does not reach the pending amount is only
+            // the cash remainder rounding to zero, so it is a partial installment (no rounding applies to it).
             return completion.Error;
         }
 

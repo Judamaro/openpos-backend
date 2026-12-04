@@ -55,5 +55,5 @@ public sealed record ListCustomersQuery(string? Q, bool WithBalance, string? Cur
 public sealed record CustomerListPosition(string Name, Guid Id);
 
 /// <summary>The keyset position of the ledger.</summary>
-/// <param name="Id">The id of the last line.</param>
-public sealed record CreditEntryPosition(Guid Id);
+/// <param name="Seq">The seq of the last line.</param>
+public sealed record CreditEntryPosition(long Seq);

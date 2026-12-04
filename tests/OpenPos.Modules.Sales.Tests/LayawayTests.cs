@@ -193,6 +193,29 @@ public sealed class LayawayTests
     }
 
     [Fact]
+    public void PlanInstallment_CashRemainderRoundingToZero_ButBelowThePending_IsPartial()
+    {
+        var result = PaymentPlanner.PlanInstallment(10020m, 0m, 50m, RoundingMode.HalfUp, [Card(10000m), Cash(10m)]);
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Code : string.Empty);
+        Assert.False(result.Value.CompletesSale);
+        Assert.Equal(10010m, result.Value.Plan.PaidTotal);
+    }
+
+    [Theory]
+    [InlineData(10020, 10)]
+    [InlineData(10030, 0)]
+    public void PlanInstallment_NonCashCoveringThePending_WithCashOrAbove_IsRejected(int card, int cash)
+    {
+        PaymentInput[] payments = cash > 0 ? [Card(card), Cash(cash)] : [Card(card)];
+
+        var result = PaymentPlanner.PlanInstallment(10020m, 0m, 50m, RoundingMode.HalfUp, payments);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorCodes.NonCashOverpayment, result.Error.Code);
+    }
+
+    [Fact]
     public void PlanInstallment_TenderedMoreThanThePendingButAmountsBelow_StaysPartial()
     {
         var result = PaymentPlanner.PlanInstallment(300000m, 0m, null, RoundingMode.HalfUp, [Cash(60000m, 400000m)]);
@@ -268,12 +291,13 @@ public sealed class LayawayTests
 
     [Theory]
     [InlineData(0, true)]
-    [InlineData(100, true)]
+    [InlineData(99.99, true)]
+    [InlineData(100, false)]
     [InlineData(12.5, true)]
     [InlineData(-1, false)]
     [InlineData(100.01, false)]
     [InlineData(10.123, false)]
-    public void Percent_MustBeBetween0And100WithTwoDecimals(decimal percent, bool valid) => Assert.Equal(valid, LayawayRules.IsValidPercent(percent));
+    public void Percent_MustBeFromZeroToLessThan100WithTwoDecimals(decimal percent, bool valid) => Assert.Equal(valid, LayawayRules.IsValidPercent(percent));
 
     [Theory]
     [InlineData(1, true)]

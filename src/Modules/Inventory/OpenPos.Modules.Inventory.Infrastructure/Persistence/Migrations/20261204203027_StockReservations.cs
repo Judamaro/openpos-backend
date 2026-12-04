@@ -39,6 +39,9 @@ namespace OpenPos.Modules.Inventory.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Dropping the table would silently forget the stock held for the layaways in progress: refuse while there are holds.
+            migrationBuilder.Sql("DO $$ BEGIN IF EXISTS (SELECT 1 FROM inventory.stock_reservations) THEN RAISE EXCEPTION 'stock_reservations has active holds: complete or cancel the layaways before rolling back'; END IF; END $$;");
+
             migrationBuilder.DropTable(
                 name: "stock_reservations",
                 schema: "inventory");

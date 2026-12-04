@@ -105,6 +105,9 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // The old status constraint has no CANCELLED and the old version cannot complete a layaway: refuse while any exist instead of corrupting them.
+            migrationBuilder.Sql("DO $$ BEGIN IF EXISTS (SELECT 1 FROM sales.sales WHERE status IN ('PARTIALLY_PAID', 'CANCELLED')) THEN RAISE EXCEPTION 'sales has layaways (PARTIALLY_PAID or CANCELLED): complete or cancel the layaways and remove the cancelled sales before rolling back'; END IF; END $$;");
+
             migrationBuilder.DropTable(
                 name: "sales_settings",
                 schema: "sales");

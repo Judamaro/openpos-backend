@@ -429,9 +429,19 @@ public static class SaleErrors
     public static Error LayawayCustomerRequired() =>
         Error.From(ErrorCodes.CustomerRequired, detail: "A layaway needs an identified customer: Consumidor final cannot hold a layaway");
 
+    /// <summary>LAYAWAY_DISCOUNT_NOT_ALLOWED: a layaway cannot start with a points or coupon discount, which would only be redeemed at completion.</summary>
+    /// <returns>LAYAWAY_DISCOUNT_NOT_ALLOWED.</returns>
+    public static Error LayawayDiscountNotAllowed() =>
+        Error.From(ErrorCodes.LayawayDiscountNotAllowed, detail: "A layaway cannot hold a points or coupon discount: remove the points or the coupon before starting a layaway");
+
     /// <summary>VALIDATION_FAILED: the expiry of a layaway is not in the future.</summary>
     /// <returns>VALIDATION_FAILED on <c>expires_at</c>.</returns>
     public static Error InvalidExpiry() => Error.Validation("expires_at", "must be in the future", "invalid");
+
+    /// <summary>VALIDATION_FAILED: the expiry of a layaway is too far away.</summary>
+    /// <param name="maxDays">The most days a layaway can last.</param>
+    /// <returns>VALIDATION_FAILED on <c>expires_at</c>.</returns>
+    public static Error ExpiryTooFar(int maxDays) => Error.Validation("expires_at", $"must be at most {maxDays} days from now", "out_of_range");
 
     /// <summary>VALIDATION_FAILED: a layaway cancelled needs a reason.</summary>
     /// <returns>VALIDATION_FAILED on <c>reason</c>.</returns>

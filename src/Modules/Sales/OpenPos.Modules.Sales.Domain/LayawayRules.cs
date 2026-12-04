@@ -16,7 +16,7 @@ public static class LayawayRules
 
     /// <summary>The smallest deposit that opens a layaway: <c>total x percent / 100</c>, rounded half away from zero to the minor units of the currency.</summary>
     /// <param name="total">The total of the sale.</param>
-    /// <param name="percent">The minimum deposit percentage (0 to 100).</param>
+    /// <param name="percent">The minimum deposit percentage (0 up to, not including, 100).</param>
     /// <param name="minorUnits">The decimals of the currency.</param>
     /// <returns>The smallest accepted deposit.</returns>
     public static decimal MinimumDeposit(decimal total, decimal percent, int minorUnits) =>
@@ -42,8 +42,8 @@ public static class LayawayRules
 
     /// <summary>Whether a percentage is valid for the settings.</summary>
     /// <param name="percent">The percentage.</param>
-    /// <returns>True within 0 to 100 with at most two decimals.</returns>
-    public static bool IsValidPercent(decimal percent) => percent is >= 0m and <= 100m && decimal.Round(percent, 2) == percent;
+    /// <returns>True from 0 up to, not including, 100 with at most two decimals (a deposit of 100 would be the whole sale, which is a complete, not a layaway).</returns>
+    public static bool IsValidPercent(decimal percent) => percent is >= 0m and < 100m && decimal.Round(percent, 2) == percent;
 
     /// <summary>Whether a number of days is valid for the settings.</summary>
     /// <param name="days">The days.</param>

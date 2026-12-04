@@ -63,17 +63,20 @@ public sealed class ReceiptCreditBalanceLineTests(OpenPosFixture fixture) : Chec
         await CompleteSetupAsync();
         var original = await BodyAsync(Template58);
         var earlier = original.Replace(CreditBlock, string.Empty, StringComparison.Ordinal);
-        var edited = earlier.Replace("Gracias por su compra!", "Vuelva pronto", StringComparison.Ordinal);
 
-        await ExecuteSqlAsync($"UPDATE sales.print_templates SET body = $b${edited}$b$, version = 3 WHERE id = '{Template58}'");
-        await RunMigrationSqlAsync(Template58);
-        Assert.Equal(edited, await BodyAsync(Template58));
-        Assert.Equal(3, await ScalarAsync<int>($"SELECT version FROM sales.print_templates WHERE id = '{Template58}'"));
-
-        var withoutChangeBlock = edited.Replace("{{#has_change}}\n{{#cols}}Cambio|{{change_total}}{{/cols}}\n{{/has_change}}\n", string.Empty, StringComparison.Ordinal);
+        // A body that lost the seeded change block (the anchor) is left alone, whatever its version.
+        var withoutChangeBlock = earlier.Replace("{{#has_change}}\n{{#cols}}Cambio|{{change_total}}{{/cols}}\n{{/has_change}}\n", string.Empty, StringComparison.Ordinal);
+        Assert.NotEqual(earlier, withoutChangeBlock);
         await ExecuteSqlAsync($"UPDATE sales.print_templates SET body = $b${withoutChangeBlock}$b$, version = 2 WHERE id = '{Template58}'");
         await RunMigrationSqlAsync(Template58);
         Assert.Equal(withoutChangeBlock, await BodyAsync(Template58));
-        Assert.Equal(0, Occurrences(await BodyAsync(Template58), Line));
+        Assert.Equal(2, await ScalarAsync<int>($"SELECT version FROM sales.print_templates WHERE id = '{Template58}'"));
+
+        // A body that already has the credit line (has_credit_balance) is left alone even with the anchor present.
+        var already = earlier + "{{#has_credit_balance}}custom{{/has_credit_balance}}\n";
+        await ExecuteSqlAsync($"UPDATE sales.print_templates SET body = $b${already}$b$, version = 3 WHERE id = '{Template58}'");
+        await RunMigrationSqlAsync(Template58);
+        Assert.Equal(already, await BodyAsync(Template58));
+        Assert.Equal(3, await ScalarAsync<int>($"SELECT version FROM sales.print_templates WHERE id = '{Template58}'"));
     }
 }

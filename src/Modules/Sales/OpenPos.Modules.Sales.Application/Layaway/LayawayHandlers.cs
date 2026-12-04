@@ -59,6 +59,12 @@ internal sealed class LayawayHandlers(
             return SaleErrors.Empty();
         }
 
+        // The points or the coupon are only redeemed at completion: a discount that can expire or run out meanwhile would leave the last payment failing.
+        if (sale.HasDocumentDiscount && sale.DocDiscountSource is DocDiscountSource.Loyalty or DocDiscountSource.Coupon)
+        {
+            return SaleErrors.LayawayDiscountNotAllowed();
+        }
+
         var customer = await customers.GetAsync(sale.CustomerId, cancellationToken);
         if (customer is null or { IsSystem: true })
         {
@@ -107,6 +113,11 @@ internal sealed class LayawayHandlers(
         if (planned.Value.Plan.PaidTotal < minimum)
         {
             return SaleErrors.DepositTooLow(minimum, planned.Value.Plan.PaidTotal, layaway.LayawayMinDepositPercent);
+        }
+
+        if (command.ExpiresAt is { } requested && requested > now.AddDays(LayawayRules.MaxDays))
+        {
+            return SaleErrors.ExpiryTooFar(LayawayRules.MaxDays);
         }
 
         var expiresAt = command.ExpiresAt ?? LayawayRules.DefaultExpiry(now, layaway.LayawayDays);
@@ -200,18 +211,19 @@ internal sealed class LayawayHandlers(
         var firstPosition = sale.Payments.Count;
         if (planned.Value.CompletesSale)
         {
-            // The reservation goes first, so the movements below see the stock as available; a failure rolls the release back with everything else.
-            var released = await inventory.ReleaseSaleReservationAsync(sale.Id, cancellationToken);
-            if (released.IsFailure)
-            {
-                return released.Error;
-            }
-
-            // CLI-03: points and coupon are redeemed again under their locks and the points of the sale are earned, as in complete.
+            // CLI-03: the points of the sale are earned (a layaway holds no points or coupon discount), under the lock of the customer, which is taken
+            // before the stock as in complete.
             var settled = await marketing.SettleAsync(sale, 0m, now, cancellationToken);
             if (settled.IsFailure)
             {
                 return settled.Error;
+            }
+
+            // The reservation is released before the movements, so they see the stock as available; a failure rolls the release back with everything else.
+            var released = await inventory.ReleaseSaleReservationAsync(sale.Id, cancellationToken);
+            if (released.IsFailure)
+            {
+                return released.Error;
             }
 
             var stock = await completion.RecordStockAsync(sale, cancellationToken);
@@ -292,6 +304,13 @@ internal sealed class LayawayHandlers(
         if (sale.Status != SaleStatus.PartiallyPaid)
         {
             return SaleErrors.NotPartiallyPaid(sale.Status);
+        }
+
+        // Whatever the refund, the layaway is cancelled from a register of its branch.
+        var branchCheck = await RequireBranchTerminalAsync(sale.BranchId, "A layaway can only be cancelled from a register of the branch of the sale", cancellationToken);
+        if (branchCheck.IsFailure)
+        {
+            return branchCheck.Error;
         }
 
         var toStoreCredit = false;
@@ -441,16 +460,13 @@ internal sealed class LayawayHandlers(
     /// <summary>The open session of the register of the caller's terminal, in the branch of the sale, under the same rules as a sale (shared sessions, CAJ-01 RN-4).</summary>
     private async Task<Result<(TerminalInfo Terminal, CashSessionInfo Session)>> ReceivingSessionAsync(Guid branchId, Guid cashierId, CancellationToken cancellationToken)
     {
-        if (actor.TerminalId is not { } terminalId || await terminals.GetAsync(terminalId, cancellationToken) is not { IsActive: true } terminal)
+        var branchTerminal = await RequireBranchTerminalAsync(branchId, "A layaway can only be paid in a register of the branch of the sale", cancellationToken);
+        if (branchTerminal.IsFailure)
         {
-            return SaleErrors.TerminalRequired();
+            return branchTerminal.Error;
         }
 
-        if (terminal.BranchId != branchId)
-        {
-            return Error.From(ErrorCodes.SaleRegisterMismatch, detail: "A layaway can only be paid in a register of the branch of the sale");
-        }
-
+        var terminal = branchTerminal.Value;
         var open = await cashGate.GetOpenSessionForRegisterAsync(terminal.RegisterId, cancellationToken);
         if (open is null)
         {
@@ -459,6 +475,19 @@ internal sealed class LayawayHandlers(
 
         var allowed = await cashGate.EnsureCanSellAsync(open.Id, cashierId, permissions.Has(PermissionCodes.CashSessionUseShared), cancellationToken);
         return allowed.IsFailure ? allowed.Error : (terminal, allowed.Value);
+    }
+
+    /// <summary>The active terminal of the caller, which must belong to the branch of the sale (TERMINAL_REQUIRED, SALE_REGISTER_MISMATCH).</summary>
+    private async Task<Result<TerminalInfo>> RequireBranchTerminalAsync(Guid branchId, string mismatchDetail, CancellationToken cancellationToken)
+    {
+        if (actor.TerminalId is not { } terminalId || await terminals.GetAsync(terminalId, cancellationToken) is not { IsActive: true } terminal)
+        {
+            return SaleErrors.TerminalRequired();
+        }
+
+        return terminal.BranchId != branchId
+            ? Error.From(ErrorCodes.SaleRegisterMismatch, detail: mismatchDetail)
+            : terminal;
     }
 
     /// <summary>Records the payments of the sale from <paramref name="firstPosition"/> on in the session that received them.</summary>

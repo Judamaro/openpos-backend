@@ -22,6 +22,10 @@ internal sealed class CustomerCreditEntryConfiguration : IEntityTypeConfiguratio
         builder.Property(entry => entry.Note).HasMaxLength(500);
         builder.HasIndex(entry => entry.CustomerId);
 
+        // seq bigint GENERATED ALWAYS AS IDENTITY: never written by the application; it orders the ledger (UUIDv7 ids are not monotonic within a millisecond).
+        builder.Property(entry => entry.Seq).UseIdentityAlwaysColumn().ValueGeneratedOnAdd();
+        builder.HasIndex(entry => new { entry.CustomerId, entry.Seq }).IsUnique();
+
         // One charge and one reversal per sale: a retried complete or void never writes twice.
         builder.HasIndex(entry => new { entry.SaleId, entry.Type }).IsUnique().HasFilter("sale_id IS NOT NULL");
     }

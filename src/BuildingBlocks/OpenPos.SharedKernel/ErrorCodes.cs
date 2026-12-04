@@ -440,6 +440,9 @@ public static class ErrorCodes
     /// <summary>Error code <c>CREDIT_NOT_ALLOWED</c> (the customer has no credit account enabled, or cannot have one); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CreditNotAllowed = "CREDIT_NOT_ALLOWED";
 
+    /// <summary>Error code <c>CREDIT_BALANCE_OUTSTANDING</c> (the customer still has a credit balance, so it cannot be anonymized); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CreditBalanceOutstanding = "CREDIT_BALANCE_OUTSTANDING";
+
     /// <summary>Error code <c>CREDIT_LIMIT_EXCEEDED</c> (the charge would exceed the credit limit of the customer); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CreditLimitExceeded = "CREDIT_LIMIT_EXCEEDED";
 
@@ -454,6 +457,9 @@ public static class ErrorCodes
 
     /// <summary>Error code <c>METHOD_NOT_ALLOWED</c> (the payment method cannot be used for this operation, e.g. STORE_CREDIT on a layaway); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
+
+    /// <summary>Error code <c>LAYAWAY_DISCOUNT_NOT_ALLOWED</c> (a layaway cannot start with a loyalty or coupon discount); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string LayawayDiscountNotAllowed = "LAYAWAY_DISCOUNT_NOT_ALLOWED";
 
     /// <summary>Error code <c>SALE_NOT_PARTIALLY_PAID</c> (the operation needs a layaway sale in PARTIALLY_PAID); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SaleNotPartiallyPaid = "SALE_NOT_PARTIALLY_PAID";
@@ -620,6 +626,7 @@ public static class ErrorCodes
         [ModifierGroupInactive] = ErrorType.Conflict,
         [ModifierConsumptionInvalid] = ErrorType.Validation,
         [CreditNotAllowed] = ErrorType.Conflict,
+        [CreditBalanceOutstanding] = ErrorType.Conflict,
         [CreditLimitExceeded] = ErrorType.Conflict,
         [CustomerRequired] = ErrorType.Validation,
         [CreditOverpayment] = ErrorType.Validation,
@@ -629,6 +636,7 @@ public static class ErrorCodes
         [LoyaltyDisabled] = ErrorType.Conflict,
         [DepositTooLow] = ErrorType.Validation,
         [MethodNotAllowed] = ErrorType.Validation,
+        [LayawayDiscountNotAllowed] = ErrorType.Conflict,
         [SaleNotPartiallyPaid] = ErrorType.Conflict,
         [InternalError] = ErrorType.Failure,
     };

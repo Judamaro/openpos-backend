@@ -28,13 +28,13 @@ public interface ILoyaltyRepository
     /// <returns>The line, or <c>null</c>.</returns>
     Task<CustomerLoyaltyEntry?> FindBySaleAsync(Guid saleId, LoyaltyEntryType type, CancellationToken cancellationToken);
 
-    /// <summary>The lines of the ledger, newest first, after the line with the given id.</summary>
+    /// <summary>The lines of the ledger, newest first, after the line with the given seq.</summary>
     /// <param name="customerId">The customer.</param>
-    /// <param name="afterId">The id of the last line of the previous page, or <c>null</c>.</param>
+    /// <param name="afterSeq">The seq of the last line of the previous page, or <c>null</c>.</param>
     /// <param name="limit">How many lines.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The lines.</returns>
-    Task<IReadOnlyList<CustomerLoyaltyEntry>> ListEntriesAsync(Guid customerId, Guid? afterId, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CustomerLoyaltyEntry>> ListEntriesAsync(Guid customerId, long? afterSeq, int limit, CancellationToken cancellationToken);
 
     /// <summary>The settings (untracked) and whether the row exists; the defaults when it does not.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>

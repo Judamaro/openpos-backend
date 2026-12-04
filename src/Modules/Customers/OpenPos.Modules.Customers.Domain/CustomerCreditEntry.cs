@@ -13,6 +13,9 @@ public sealed class CustomerCreditEntry : Entity<Guid>
     {
     }
 
+    /// <summary>Gets the position of the line in the ledger of the customer: a store-generated identity, assigned under the row lock of the customer, so its order is the ledger order.</summary>
+    public long Seq { get; private set; }
+
     /// <summary>Gets the customer.</summary>
     public Guid CustomerId { get; private set; }
 

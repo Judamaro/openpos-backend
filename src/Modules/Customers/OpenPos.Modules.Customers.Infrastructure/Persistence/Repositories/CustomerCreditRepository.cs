@@ -76,16 +76,16 @@ internal sealed class CustomerCreditRepository(CustomersDbContext db, IDbSession
         db.CreditEntries.AsNoTracking().FirstOrDefaultAsync(entry => entry.Id == paymentId && entry.CustomerId == customerId && entry.Type == CreditEntryType.Payment, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<CustomerCreditEntry>> ListEntriesAsync(Guid customerId, Guid? afterId, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CustomerCreditEntry>> ListEntriesAsync(Guid customerId, long? afterSeq, int limit, CancellationToken cancellationToken)
     {
-        // Ids are UUIDv7 generated under the row lock of the customer, so id order is ledger order.
+        // The seq identity is assigned under the row lock of the customer, so seq order is ledger order.
         var query = db.CreditEntries.AsNoTracking().Where(entry => entry.CustomerId == customerId);
-        if (afterId is { } after)
+        if (afterSeq is { } after)
         {
-            query = query.Where(entry => entry.Id.CompareTo(after) < 0);
+            query = query.Where(entry => entry.Seq < after);
         }
 
-        return await query.OrderByDescending(entry => entry.Id).Take(limit).ToListAsync(cancellationToken);
+        return await query.OrderByDescending(entry => entry.Seq).Take(limit).ToListAsync(cancellationToken);
     }
 
     /// <inheritdoc />

@@ -148,11 +148,26 @@ public sealed class CouponAndLoyaltyDiscountTests
     }
 
     [Fact]
-    public void DiscountFor_AnAmountIsCappedToWhatCanBeDiscountedAndAPercentIsKept()
+    public void DiscountFor_KeepsTheValueOfTheCouponAndTheEngineCapsTheAmount()
     {
-        Assert.Equal(new DiscountInput(DiscountKind.Percent, 10m), CouponRules.DiscountFor(NewCoupon(), 3000m));
-        Assert.Equal(new DiscountInput(DiscountKind.Amount, 3000m), CouponRules.DiscountFor(NewCoupon(CouponType.Amount, 5000m), 3000m));
-        Assert.Equal(new DiscountInput(DiscountKind.Amount, 2000m), CouponRules.DiscountFor(NewCoupon(CouponType.Amount, 2000m), 3000m));
+        Assert.Equal(new DiscountInput(DiscountKind.Percent, 10m), CouponRules.DiscountFor(NewCoupon()));
+        Assert.Equal(new DiscountInput(DiscountKind.Amount, 5000m), CouponRules.DiscountFor(NewCoupon(CouponType.Amount, 5000m)));
+    }
+
+    [Fact]
+    public void AnAmountCoupon_AboveTheCart_GrowsWithTheCartUpToItsValue()
+    {
+        var sale = Sale.Create(new NewSale(null, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "COP", 0, RoundingMode.HalfUp, false), Now).Value;
+        Assert.True(sale.AddLine(Spec("A", 5000m), 1m, Now).IsSuccess);
+        Assert.True(sale.SetCouponDiscount(NewCoupon(CouponType.Amount, 10000m), Now).IsSuccess);
+        Assert.Equal(5000m, sale.DocDiscountAmount);
+
+        Assert.True(sale.AddLine(Spec("B", 3000m), 1m, Now).IsSuccess);
+        Assert.Equal(8000m, sale.DocDiscountAmount);
+
+        Assert.True(sale.AddLine(Spec("C", 4000m), 1m, Now).IsSuccess);
+        Assert.Equal(10000m, sale.DocDiscountAmount);
+        Assert.Equal(2000m, sale.Total);
     }
 
     // ----- one document discount per sale -------------------------------------------------------------------------------------------

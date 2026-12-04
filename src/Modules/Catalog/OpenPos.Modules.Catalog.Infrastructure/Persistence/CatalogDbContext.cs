@@ -51,6 +51,15 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options,
     /// <summary>Gets the option values of the variants.</summary>
     public DbSet<VariantOptionValue> VariantOptionValues => Set<VariantOptionValue>();
 
+    /// <summary>Gets the modifier groups.</summary>
+    public DbSet<ModifierGroup> ModifierGroups => Set<ModifierGroup>();
+
+    /// <summary>Gets the options of the modifier groups.</summary>
+    public DbSet<ModifierOption> ModifierOptions => Set<ModifierOption>();
+
+    /// <summary>Gets the assignment of modifier groups to products.</summary>
+    public DbSet<ProductModifierGroup> ProductModifierGroups => Set<ProductModifierGroup>();
+
     /// <summary>Gets the price history entries.</summary>
     public DbSet<PriceHistoryEntry> PriceHistory => Set<PriceHistoryEntry>();
 

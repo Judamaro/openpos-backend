@@ -98,3 +98,23 @@ public sealed record PriceChanged(Guid VariantId, Guid ProductId, string Sku, [p
 /// <param name="Skipped">The rows skipped.</param>
 [IntegrationEventType("import.completed")]
 public sealed record ImportCompleted(Guid JobId, string Type, string Mode, int TotalRows, int Created, int Updated, int Unchanged, int Skipped) : IIntegrationEvent;
+
+/// <summary>Published when a modifier group is created (CAT-05).</summary>
+/// <param name="GroupId">The group.</param>
+/// <param name="Name">The name of the group.</param>
+/// <param name="OptionCount">The number of options.</param>
+[IntegrationEventType("modifier_group.created")]
+public sealed record ModifierGroupCreated(Guid GroupId, string Name, int OptionCount) : IIntegrationEvent;
+
+/// <summary>Published when a modifier group changes (fields, options, restore).</summary>
+/// <param name="GroupId">The group.</param>
+/// <param name="Name">The name of the group.</param>
+/// <param name="ChangedFields">The names of the fields that changed.</param>
+[IntegrationEventType("modifier_group.updated")]
+public sealed record ModifierGroupUpdated(Guid GroupId, string Name, IReadOnlyList<string> ChangedFields) : IIntegrationEvent;
+
+/// <summary>Published when a modifier group is archived.</summary>
+/// <param name="GroupId">The group.</param>
+/// <param name="Name">The name of the group.</param>
+[IntegrationEventType("modifier_group.archived")]
+public sealed record ModifierGroupArchived(Guid GroupId, string Name) : IIntegrationEvent;

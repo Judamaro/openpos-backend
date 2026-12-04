@@ -50,7 +50,7 @@ internal sealed class PurgeStaleDraftsHandler(ISaleRepository sales, ISalesUnitO
             {
                 discarded++;
                 await events.PublishAsync(
-                    new SaleDiscarded(sale.Id, sale.BranchId, sale.RegisterId, sale.CashSessionId, sale.CashierId, sale.Lines.Count, sale.Total, "EXPIRED"),
+                    new SaleDiscarded(sale.Id, sale.BranchId, sale.RegisterId, sale.CashSessionId, sale.CashierId, sale.Lines.Count(line => !line.IsModifier), sale.Total, "EXPIRED"),
                     sale.BranchId,
                     cancellationToken);
             }

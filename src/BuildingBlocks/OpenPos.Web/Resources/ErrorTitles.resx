@@ -161,4 +161,8 @@
   <data name="LAST_ACTIVE_VARIANT" xml:space="preserve"><value>No se puede archivar la última variante activa</value></data>
   <data name="PRODUCT_HAS_NO_OPTIONS" xml:space="preserve"><value>El producto no tiene opciones</value></data>
   <data name="VARIANT_LIMIT_EXCEEDED" xml:space="preserve"><value>El producto superó el máximo de variantes</value></data>
+  <data name="MODIFIERS_INVALID" xml:space="preserve"><value>Los modificadores elegidos no cumplen los grupos del producto</value></data>
+  <data name="LINE_IS_MODIFIER" xml:space="preserve"><value>Un modificador no se puede editar, borrar ni descontar directamente</value></data>
+  <data name="MODIFIER_GROUP_INACTIVE" xml:space="preserve"><value>No se puede asignar un grupo de modificadores archivado</value></data>
+  <data name="MODIFIER_CONSUMPTION_INVALID" xml:space="preserve"><value>La variante consumida no controla stock o tiene modificadores</value></data>
 </root>

@@ -589,9 +589,19 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("gross_amount");
 
+                    b.Property<bool>("IsModifier")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_modifier");
+
                     b.Property<int>("LineNo")
                         .HasColumnType("integer")
                         .HasColumnName("line_no");
+
+                    b.Property<Guid?>("ModifierOptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modifier_option_id");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -611,6 +621,10 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("note");
+
+                    b.Property<Guid?>("ParentLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_line_id");
 
                     b.Property<decimal>("Quantity")
                         .HasColumnType("numeric(19,3)")
@@ -677,6 +691,9 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_sale_lines");
+
+                    b.HasIndex("ParentLineId")
+                        .HasDatabaseName("ix_sale_lines_parent_line_id");
 
                     b.HasIndex("VariantId")
                         .HasDatabaseName("ix_sale_lines_variant_id");
@@ -874,6 +891,12 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("OpenPos.Modules.Sales.Domain.SaleLine", b =>
                 {
+                    b.HasOne("OpenPos.Modules.Sales.Domain.SaleLine", null)
+                        .WithMany()
+                        .HasForeignKey("ParentLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_sale_lines_sale_lines_parent_line_id");
+
                     b.HasOne("OpenPos.Modules.Sales.Domain.Sale", null)
                         .WithMany("Lines")
                         .HasForeignKey("SaleId")

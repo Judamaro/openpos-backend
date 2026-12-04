@@ -64,7 +64,10 @@ internal static class SaleEventFactory
             Taxes(sale),
             Payments(sale));
 
-    private static IReadOnlyList<SaleCompletedLine> Lines(Sale sale) =>
+    private static IReadOnlyList<SaleCompletedLine> Lines(Sale sale)
+    {
+        var numbers = sale.Lines.ToDictionary(line => line.Id, line => line.LineNo);
+        return
         [
             .. sale.Lines.OrderBy(line => line.LineNo).Select(line => new SaleCompletedLine(
                 line.Id,
@@ -81,8 +84,11 @@ internal static class SaleEventFactory
                 line.NetAmount,
                 line.TaxAmount,
                 line.Total,
-                [.. line.Taxes.OrderBy(tax => tax.Sequence).Select(tax => new SaleCompletedLineTax(tax.Name, TaxType(tax.Type), tax.Rate, tax.FiscalCode, tax.Base, tax.Amount))])),
+                [.. line.Taxes.OrderBy(tax => tax.Sequence).Select(tax => new SaleCompletedLineTax(tax.Name, TaxType(tax.Type), tax.Rate, tax.FiscalCode, tax.Base, tax.Amount))],
+                line.IsModifier,
+                line.ParentLineId is { } parent && numbers.TryGetValue(parent, out var parentNo) ? parentNo : null)),
         ];
+    }
 
     private static IReadOnlyList<SaleCompletedTax> Taxes(Sale sale) =>
         [.. sale.TaxBreakdown.Select(entry => new SaleCompletedTax(entry.Name, TaxType(entry.Type), entry.Rate, entry.FiscalCode, entry.TaxableBase, entry.TaxAmount))];

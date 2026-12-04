@@ -12,8 +12,9 @@ namespace OpenPos.Modules.Sales.Application.Lines;
 /// <param name="Code">The scanned code; exempt from the card-number scan because a Luhn-valid EAN-13 is a legitimate barcode.</param>
 /// <param name="Quantity">The quantity.</param>
 /// <param name="UnitPrice">The unit price.</param>
+/// <param name="Modifiers">The modifier options picked for the line (CAT-05), or null for none.</param>
 [Audited(PermissionCodes.SalesPriceOverride)]
-public sealed record AddSaleLineCommand(Guid SaleId, int ExpectedVersion, Guid? VariantId, [property: SensitiveDataExempt] string? Code, decimal? Quantity, decimal? UnitPrice) : ICommand<SaleDto>;
+public sealed record AddSaleLineCommand(Guid SaleId, int ExpectedVersion, Guid? VariantId, [property: SensitiveDataExempt] string? Code, decimal? Quantity, decimal? UnitPrice, IReadOnlyList<Guid>? Modifiers = null) : ICommand<SaleDto>;
 
 /// <summary>PATCH /sales/{id}/lines/{line_id}: quantity (0 removes the line), unit price (override) and note.</summary>
 /// <param name="SaleId">The sale identifier.</param>
@@ -66,6 +67,7 @@ internal sealed class UpdateSaleLineCommandValidator : AbstractValidator<UpdateS
 /// <param name="unitOfWork">The unit of work.</param>
 /// <param name="resolver">The resolver.</param>
 /// <param name="specs">The specs.</param>
+/// <param name="modifierResolver">The modifier resolver.</param>
 /// <param name="catalog">The catalog.</param>
 /// <param name="view">The view.</param>
 /// <param name="permissions">The permissions.</param>
@@ -76,6 +78,7 @@ internal sealed class LineHandlers(
     ISalesUnitOfWork unitOfWork,
     VariantResolver resolver,
     LineSpecFactory specs,
+    ModifierResolver modifierResolver,
     ICatalogReader catalog,
     SaleViewBuilder view,
     IPermissionEvaluator permissions,
@@ -128,9 +131,15 @@ internal sealed class LineHandlers(
             return quantity.Error;
         }
 
+        var modifiers = await modifierResolver.ResolveAsync(variant.ProductId, command.Modifiers, cancellationToken);
+        if (modifiers.IsFailure)
+        {
+            return modifiers.Error;
+        }
+
         var now = clock.UtcNow;
         var spec = await specs.BuildAsync(variant, price, overridden, now, cancellationToken);
-        var added = sale.AddLine(spec, quantity.Value, now);
+        var added = sale.AddLine(spec, quantity.Value, modifiers.Value, now);
         if (added.IsFailure)
         {
             return added.Error;
@@ -167,6 +176,11 @@ internal sealed class LineHandlers(
         if (line is null)
         {
             return SaleErrors.LineNotFound();
+        }
+
+        if (line.IsModifier)
+        {
+            return SaleErrors.LineIsModifier();
         }
 
         var now = clock.UtcNow;
@@ -225,6 +239,11 @@ internal sealed class LineHandlers(
         if (line is null)
         {
             return SaleErrors.LineNotFound();
+        }
+
+        if (line.IsModifier)
+        {
+            return SaleErrors.LineIsModifier();
         }
 
         var removed = await RemoveAsync(sale, line, clock.UtcNow, cancellationToken);

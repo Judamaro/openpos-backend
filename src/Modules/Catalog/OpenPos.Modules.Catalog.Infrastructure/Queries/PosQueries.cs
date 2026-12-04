@@ -50,6 +50,7 @@ internal class PosVariantRow
         ImageAssetId,
         ImageAssetId is { } asset ? $"/api/v1/assets/{asset}" : null,
         null,
+        [],
         []);
 }
 
@@ -81,7 +82,12 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
     private async Task<IReadOnlyList<PosVariantDto>> WithOptionValues(IReadOnlyList<PosVariantRow> rows, CancellationToken cancellationToken)
     {
         var values = await OptionValueReader.LoadAsync(session, [.. rows.Select(row => row.Id)], cancellationToken);
-        return [.. rows.Select(row => values.TryGetValue(row.Id, out var list) ? row.ToDto() with { OptionValues = list } : row.ToDto())];
+        var modifiers = await ModifierGroupReader.LoadAsync(session, [.. rows.Select(row => row.ProductId).Distinct()], cancellationToken);
+        return [.. rows.Select(row => row.ToDto() with
+        {
+            OptionValues = values.TryGetValue(row.Id, out var list) ? list : [],
+            ModifierGroups = modifiers.TryGetValue(row.ProductId, out var groups) ? groups : [],
+        })];
     }
 
     /// <summary>The pg_trgm index needs at least one trigram: shorter queries match every row of it, so the substring branch is skipped for them.</summary>

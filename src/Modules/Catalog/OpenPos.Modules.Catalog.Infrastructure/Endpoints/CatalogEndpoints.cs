@@ -224,6 +224,43 @@ public sealed record PatchVariantRequest(
     }
 }
 
+/// <summary>An option of a modifier group in the create and patch bodies.</summary>
+/// <param name="Id">Id of an existing option to update (PATCH); omit for a new one.</param>
+/// <param name="Name">Name, 1 to 60 characters.</param>
+/// <param name="PriceDelta">Amount added to the price, 0 or more; read like the price (according to <c>prices_include_tax</c>).</param>
+/// <param name="ConsumesVariantId">Variant whose stock the option consumes; goes with <c>consumes_quantity</c>.</param>
+/// <param name="ConsumesQuantity">Quantity consumed per unit of the parent line, greater than 0 with at most 3 decimals.</param>
+/// <param name="SortOrder">Position among the options; the position in the list when omitted.</param>
+public sealed record ModifierOptionRequest(
+    Guid? Id,
+    string? Name,
+    [property: MoneyString] decimal? PriceDelta,
+    Guid? ConsumesVariantId,
+    [property: QuantityString] decimal? ConsumesQuantity,
+    int? SortOrder)
+{
+    internal ModifierOptionInput ToInput() => new(Id, Name ?? string.Empty, PriceDelta ?? 0m, ConsumesVariantId, ConsumesQuantity, SortOrder);
+}
+
+/// <summary>Body of <c>POST /modifier-groups</c>.</summary>
+/// <param name="Id">Optional client-generated identifier.</param>
+/// <param name="Name">Name of the group, 1 to 60 characters.</param>
+/// <param name="MinSelect">Least options the cashier must pick, 0 or more.</param>
+/// <param name="MaxSelect">Most options the cashier may pick, 1 or more and not less than <c>min_select</c>.</param>
+/// <param name="Options">The options, 1 to 30.</param>
+public sealed record CreateModifierGroupRequest(Guid? Id, string? Name, int? MinSelect, int? MaxSelect, IReadOnlyList<ModifierOptionRequest>? Options);
+
+/// <summary>PATCH body of a modifier group: absent leaves a field unchanged; when <c>options</c> is present it replaces the options (those with an id are updated, new ones are created, absent ones are archived).</summary>
+/// <param name="Name">New name.</param>
+/// <param name="MinSelect">New minimum.</param>
+/// <param name="MaxSelect">New maximum.</param>
+/// <param name="Options">The complete options.</param>
+public sealed record UpdateModifierGroupRequest(string? Name, int? MinSelect, int? MaxSelect, IReadOnlyList<ModifierOptionRequest>? Options);
+
+/// <summary>Body of <c>PUT /products/{id}/modifier-groups</c>.</summary>
+/// <param name="GroupIds">The active groups in presentation order, at most 10.</param>
+public sealed record SetModifierGroupsRequest(IReadOnlyList<Guid>? GroupIds);
+
 internal static class CatalogEndpoints
 {
     public static void MapCatalogEndpoints(this IEndpointRouteBuilder endpoints)
@@ -360,6 +397,50 @@ internal static class CatalogEndpoints
         products.MapDelete("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new DeleteProductCommand(id), ct)).ToHttpResult())
             .WithSummary("Soft-deletes a product (its SKU and barcodes become reusable)")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        products.MapPut("/{id:guid}/modifier-groups", async (Guid id, SetModifierGroupsRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new SetProductModifierGroupsCommand(id, body.GroupIds ?? []), ct)).ToHttpResult())
+            .WithSummary("Replaces the modifier groups of a product (ordered, at most 10, only active groups: MODIFIER_GROUP_INACTIVE; MODIFIER_CONSUMPTION_INVALID when one of its variants is consumed by a modifier option) and returns the product")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        var modifierGroups = endpoints.MapGroup("/modifier-groups").WithTags("Modifiers");
+
+        modifierGroups.MapGet("/", async ([FromQuery(Name = "filter[status]")] string? status, IDispatcher dispatcher, CancellationToken ct) =>
+                ParseStatus(status) is { IsFailure: true } bad
+                    ? bad.Error.ToProblem()
+                    : (await dispatcher.Query(new ListModifierGroupsQuery(ParseStatus(status).Value), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
+            .WithSummary("Lists the modifier groups with their options (filter[status]=active|archived)")
+            .RequirePermission(PermissionCodes.CatalogRead);
+
+        modifierGroups.MapPost("/", async (CreateModifierGroupRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(
+                    new CreateModifierGroupCommand(body.Id, body.Name ?? string.Empty, body.MinSelect ?? 0, body.MaxSelect ?? 1, [.. (body.Options ?? []).Select(option => option.ToInput())]),
+                    ct)).ToCreatedResult(value => $"/api/v1/modifier-groups/{value.Id}"))
+            .WithSummary("Creates a modifier group with 1 to 30 options (price_delta, optional consumption of an ingredient variant: MODIFIER_CONSUMPTION_INVALID)")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        modifierGroups.MapGet("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new GetModifierGroupQuery(id), ct)).ToHttpResult())
+            .WithSummary("A modifier group with its options, archived ones included (ETag carries the version)")
+            .RequirePermission(PermissionCodes.CatalogRead);
+
+        modifierGroups.MapPatch("/{id:guid}", async (Guid id, UpdateModifierGroupRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(
+                    new UpdateModifierGroupCommand(id, version.Value, body.Name, body.MinSelect, body.MaxSelect, body.Options is null ? null : [.. body.Options.Select(option => option.ToInput())]),
+                    ct)).ToHttpResult())
+            .WithSummary("Updates a modifier group; options replace the current ones (with id: update, new: create, absent: archive); requires If-Match")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate)
+            .WithIfMatch();
+
+        modifierGroups.MapPost("/{id:guid}/archive", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ArchiveModifierGroupCommand(id), ct)).ToHttpResult())
+            .WithSummary("Archives a modifier group: it disappears from the products and the POS; existing sales keep their snapshots")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        modifierGroups.MapPost("/{id:guid}/restore", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new RestoreModifierGroupCommand(id), ct)).ToHttpResult())
+            .WithSummary("Restores an archived modifier group")
             .RequirePermission(PermissionCodes.CatalogProductsUpdate);
 
         var variants = endpoints.MapGroup("/variants").WithTags("Products");

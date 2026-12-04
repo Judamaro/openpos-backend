@@ -9,6 +9,7 @@ global using OpenPos.Application.Abstractions.Pagination;
 global using OpenPos.Application.Abstractions.Security;
 global using OpenPos.Modules.Catalog.Application.Abstractions;
 global using OpenPos.Modules.Catalog.Application.Imports;
+global using OpenPos.Modules.Catalog.Application.Modifiers;
 global using OpenPos.Modules.Catalog.Application.Products;
 global using OpenPos.Modules.Catalog.Contracts;
 global using OpenPos.Modules.Catalog.Contracts.Events;

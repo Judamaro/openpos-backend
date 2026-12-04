@@ -23,6 +23,12 @@ public sealed record LineSpec(
     bool NoDiscount,
     TaxProfileSnapshot TaxProfile);
 
+/// <summary>A modifier the cashier picked for a line, resolved against the catalog (CAT-05).</summary>
+/// <param name="OptionId">The option of the catalog.</param>
+/// <param name="Name">The name of the option, copied to the sub-line.</param>
+/// <param name="PriceDelta">The amount added per unit of the parent line.</param>
+public sealed record ModifierSpec(Guid OptionId, string Name, decimal PriceDelta);
+
 /// <summary>A line of a sale with the snapshots of what was sold (sku, name, price, tax profile) and the amounts the engine computed.</summary>
 public sealed class SaleLine : VersionedEntity<Guid>
 {
@@ -38,6 +44,15 @@ public sealed class SaleLine : VersionedEntity<Guid>
 
     /// <summary>Gets the line no.</summary>
     public int LineNo { get; private set; }
+
+    /// <summary>Gets the line a modifier sub-line belongs to, or null for a regular line (CAT-05).</summary>
+    public Guid? ParentLineId { get; private set; }
+
+    /// <summary>Gets a value indicating whether the line is a modifier sub-line: it follows its parent and cannot be edited on its own.</summary>
+    public bool IsModifier { get; private set; }
+
+    /// <summary>Gets the catalog option a modifier sub-line was created from, or null.</summary>
+    public Guid? ModifierOptionId { get; private set; }
 
     /// <summary>Gets the variant identifier.</summary>
     public Guid VariantId { get; private set; }
@@ -138,6 +153,34 @@ public sealed class SaleLine : VersionedEntity<Guid>
     }
 
     /// <summary>
+    /// The sub-line of a modifier: the quantity of the parent, the price delta as unit price, the variant, sku, unit, discountability and tax profile
+    /// of the parent (reports and taxes work through the variant of the parent). It takes no line discount.
+    /// </summary>
+    internal static SaleLine CreateModifier(Guid saleId, int lineNo, SaleLine parent, ModifierSpec modifier, decimal quantity) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            SaleId = saleId,
+            LineNo = lineNo,
+            ParentLineId = parent.Id,
+            IsModifier = true,
+            ModifierOptionId = modifier.OptionId,
+            VariantId = parent.VariantId,
+            Sku = parent.Sku,
+            Name = modifier.Name,
+            SellBy = parent.SellBy,
+            Uom = parent.Uom,
+            NoDiscount = parent.NoDiscount,
+            Quantity = quantity,
+            UnitPrice = modifier.PriceDelta,
+            TaxProfile = parent.TaxProfile,
+        };
+
+    /// <summary>The same sub-line under another parent, for the child sale of a split (the engine prices it afterwards).</summary>
+    internal SaleLine CreateModifierPortion(Guid saleId, int lineNo, SaleLine parent, decimal quantity) =>
+        CreateModifier(saleId, lineNo, parent, new ModifierSpec(ModifierOptionId ?? Guid.Empty, Name, UnitPrice), quantity);
+
+    /// <summary>
     /// A portion of this line for a child sale of a split (POS-05 RN-4): same variant snapshot, price, override, note, tax profile and discount
     /// reason and authorizer; <paramref name="discount"/> is the (possibly prorated) line discount of the portion. The engine prices it afterwards.
     /// </summary>
@@ -169,7 +212,7 @@ public sealed class SaleLine : VersionedEntity<Guid>
     }
 
     internal bool CanMergeWith(LineSpec spec) =>
-        VariantId == spec.VariantId && UnitPrice == spec.UnitPrice && UnitPriceOverridden == spec.PriceOverridden && !HasLineDiscount && Note is null;
+        !IsModifier && VariantId == spec.VariantId && UnitPrice == spec.UnitPrice && UnitPriceOverridden == spec.PriceOverridden && !HasLineDiscount && Note is null;
 
     internal void SetQuantity(decimal quantity) => Quantity = quantity;
 
@@ -211,7 +254,10 @@ public sealed class SaleLine : VersionedEntity<Guid>
         Quantity,
         !NoDiscount,
         DiscountType is { } kind && DiscountValue is { } value ? new DiscountInput(kind, value) : null,
-        TaxProfile.Rules);
+        TaxRulesForPricing);
+
+    // A modifier that adds nothing (unit price 0) takes no taxes: a fixed-per-unit tax of the parent would otherwise be charged on "Sin cebolla".
+    private IReadOnlyList<TaxRuleInput> TaxRulesForPricing => IsModifier && UnitPrice == 0m ? [] : TaxProfile.Rules;
 
     internal void ApplyPricing(PricedLine priced)
     {

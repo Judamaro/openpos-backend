@@ -22,7 +22,7 @@ internal sealed class SaleVoidedStatsConsumer(CustomerStatsStore store, ICustome
         await store.RemovePurchaseAsync(
             sale.CustomerId,
             sale.Total,
-            [.. sale.Lines.Select(line => new StatLine(line.VariantId, line.Sku, line.Name, line.Quantity))],
+            [.. sale.Lines.Where(line => !line.IsModifier).Select(line => new StatLine(line.VariantId, line.Sku, line.Name, line.Quantity))],
             cancellationToken);
 
         if (sale.CompletedAt is { } completedAt && await store.GetLastPurchaseAsync(sale.CustomerId, cancellationToken) is { } last && last <= completedAt)

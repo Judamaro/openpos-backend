@@ -134,6 +134,7 @@ internal sealed class ProductRow
             variants.First(variant => variant.Id == VariantId),
             extras.OptionsOf(Id),
             variants,
+            extras.ModifierGroupsOf(Id),
             CatalogSql.Utc(UpdatedAt),
             Version);
     }
@@ -168,12 +169,16 @@ internal sealed class ProductExtras
 {
     private readonly Dictionary<Guid, IReadOnlyList<VariantDto>> _variants;
     private readonly Dictionary<Guid, IReadOnlyList<ProductOptionDto>> _options;
+    private readonly Dictionary<Guid, IReadOnlyList<ModifierGroupDto>> _modifiers;
 
-    private ProductExtras(Dictionary<Guid, IReadOnlyList<VariantDto>> variants, Dictionary<Guid, IReadOnlyList<ProductOptionDto>> options)
+    private ProductExtras(Dictionary<Guid, IReadOnlyList<VariantDto>> variants, Dictionary<Guid, IReadOnlyList<ProductOptionDto>> options, Dictionary<Guid, IReadOnlyList<ModifierGroupDto>> modifiers)
     {
         _variants = variants;
         _options = options;
+        _modifiers = modifiers;
     }
+
+    public IReadOnlyList<ModifierGroupDto> ModifierGroupsOf(Guid productId) => _modifiers.TryGetValue(productId, out var list) ? list : [];
 
     public IReadOnlyList<VariantDto> VariantsOf(Guid productId) => _variants.TryGetValue(productId, out var list) ? list : [];
 
@@ -183,7 +188,7 @@ internal sealed class ProductExtras
     {
         if (productIds.Count == 0)
         {
-            return new ProductExtras([], []);
+            return new ProductExtras([], [], []);
         }
 
         var ids = productIds.ToArray();
@@ -237,7 +242,7 @@ internal sealed class ProductExtras
                     .GroupBy(row => (row.Id, row.Name, row.Position))
                     .OrderBy(option => option.Key.Position)
                     .Select(option => new ProductOptionDto(option.Key.Id, option.Key.Name, option.Key.Position, [.. option.Select(row => new ProductOptionValueDto(row.ValueId, row.Value, row.SortOrder))]))]);
-        return new ProductExtras(variants, options);
+        return new ProductExtras(variants, options, await ModifierGroupReader.LoadAsync(session, ids, cancellationToken));
     }
 }
 

@@ -95,7 +95,7 @@ internal sealed class CustomerSalesQuery(IDbSession session, SaleFactReader read
                 sale.SaleId,
                 sale.Lines.Sum(line => line.Total),
                 sale.CompletedAt,
-                [.. sale.Lines.Select(line => new CustomerSaleLine(line.VariantId, line.Sku, line.Name, line.Quantity, line.UnitPrice, line.Total))]);
+                [.. sale.Lines.Where(line => !line.IsModifier).Select(line => new CustomerSaleLine(line.VariantId, line.Sku, line.Name, line.Quantity, line.UnitPrice, line.Total))]);
         }
     }
 

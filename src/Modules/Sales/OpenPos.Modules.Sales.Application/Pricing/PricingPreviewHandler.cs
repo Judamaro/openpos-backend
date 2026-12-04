@@ -22,13 +22,15 @@ public sealed record PreviewDiscountInput(DiscountKind Type, decimal Value);
 /// <param name="Taxes">The taxes.</param>
 /// <param name="NoDiscount">The no discount.</param>
 /// <param name="Discount">The discount.</param>
+/// <param name="Modifiers">The modifier options picked for a variant line (CAT-05); each is priced as a sub-line listed after it.</param>
 public sealed record PreviewLineInput(
     Guid? VariantId,
     decimal? UnitPrice,
     decimal? Quantity,
     IReadOnlyList<PreviewTaxInput>? Taxes,
     bool? NoDiscount,
-    PreviewDiscountInput? Discount);
+    PreviewDiscountInput? Discount,
+    IReadOnlyList<Guid>? Modifiers = null);
 
 /// <summary>POST /pricing/preview (POS-04): runs the totals engine without persisting anything.</summary>
 /// <param name="Lines">The lines.</param>
@@ -63,6 +65,10 @@ public sealed record PreviewTaxDto(
 /// <param name="TaxAmount">The tax amount.</param>
 /// <param name="Total">The total.</param>
 /// <param name="Taxes">The taxes.</param>
+/// <param name="IsModifier">Whether the line is the sub-line of a modifier (listed after its parent line).</param>
+/// <param name="ParentIndex">The index of the parent line of a modifier sub-line, or null.</param>
+/// <param name="ModifierOptionId">The catalog option of a modifier sub-line, or null.</param>
+/// <param name="Name">The name of the modifier of a sub-line, or null.</param>
 public sealed record PreviewLineDto(
     int Index,
     Guid? VariantId,
@@ -74,7 +80,11 @@ public sealed record PreviewLineDto(
     [property: MoneyString] decimal NetAmount,
     [property: MoneyString] decimal TaxAmount,
     [property: MoneyString] decimal Total,
-    IReadOnlyList<PreviewTaxDto> Taxes);
+    IReadOnlyList<PreviewTaxDto> Taxes,
+    bool IsModifier = false,
+    int? ParentIndex = null,
+    Guid? ModifierOptionId = null,
+    string? Name = null);
 
 /// <summary>Response model: preview breakdown.</summary>
 /// <param name="Name">The name.</param>
@@ -122,11 +132,13 @@ public sealed record PricingPreviewDto(
 /// <param name="pricing">The pricing.</param>
 /// <param name="resolver">The resolver.</param>
 /// <param name="specs">The specs.</param>
+/// <param name="modifierResolver">The modifier resolver.</param>
 /// <param name="clock">The clock.</param>
 internal sealed class PricingPreviewHandler(
     PricingSettingsProvider pricing,
     VariantResolver resolver,
     LineSpecFactory specs,
+    ModifierResolver modifierResolver,
     IClock clock) : IQueryHandler<PricingPreviewQuery, PricingPreviewDto>
 {
     public async Task<Result<PricingPreviewDto>> Handle(PricingPreviewQuery query, CancellationToken cancellationToken)
@@ -150,16 +162,31 @@ internal sealed class PricingPreviewHandler(
         var now = clock.UtcNow;
         var inputs = new List<PricingLineInput>(query.Lines.Count);
         var variantIds = new List<Guid?>();
+        var subLines = new List<(int? ParentIndex, Guid? OptionId, string? Name)>();
         for (var i = 0; i < query.Lines.Count; i++)
         {
-            var built = await BuildLineAsync(i, query.Lines[i], now, cancellationToken);
+            var built = await BuildLineAsync(inputs.Count, i, query.Lines[i], now, cancellationToken);
             if (built.IsFailure)
             {
                 return built.Error;
             }
 
+            var parentIndex = inputs.Count + 1;
             inputs.Add(built.Value.Input);
             variantIds.Add(built.Value.VariantId);
+            subLines.Add((null, null, null));
+            foreach (var modifier in built.Value.Modifiers)
+            {
+                inputs.Add(new PricingLineInput(
+                    (inputs.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    modifier.PriceDelta,
+                    built.Value.Input.Quantity,
+                    built.Value.Input.Discountable,
+                    null,
+                    modifier.PriceDelta == 0m ? [] : built.Value.Input.Taxes));
+                variantIds.Add(built.Value.VariantId);
+                subLines.Add((parentIndex, modifier.OptionId, modifier.Name));
+            }
         }
 
         var documentDiscount = query.DocumentDiscount is null ? null : ToDiscount(query.DocumentDiscount, "document_discount");
@@ -187,7 +214,11 @@ internal sealed class PricingPreviewHandler(
                 line.Net,
                 line.TaxAmount,
                 line.Total,
-                [.. line.Taxes.Select(tax => new PreviewTaxDto(tax.Rule.Name, tax.Rule.Type, tax.Rule.Rate, tax.Rule.FiscalCode, tax.Base, tax.Amount))]))],
+                [.. line.Taxes.Select(tax => new PreviewTaxDto(tax.Rule.Name, tax.Rule.Type, tax.Rule.Rate, tax.Rule.FiscalCode, tax.Base, tax.Amount))],
+                subLines[i].ParentIndex is not null,
+                subLines[i].ParentIndex,
+                subLines[i].OptionId,
+                subLines[i].Name))],
             result.Subtotal,
             result.DiscountTotal,
             result.DocumentDiscountAmount,
@@ -198,9 +229,10 @@ internal sealed class PricingPreviewHandler(
             result.Total + adjustment);
     }
 
-    private async Task<Result<(PricingLineInput Input, Guid? VariantId)>> BuildLineAsync(int index, PreviewLineInput line, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<Result<(PricingLineInput Input, Guid? VariantId, IReadOnlyList<ModifierSpec> Modifiers)>> BuildLineAsync(int position, int index, PreviewLineInput line, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var field = $"lines[{index}]";
+        IReadOnlyList<ModifierSpec> modifiers = [];
         decimal unitPrice;
         var sellBy = SellBy.Weight;
         var noDiscount = line.NoDiscount ?? false;
@@ -216,6 +248,13 @@ internal sealed class PricingPreviewHandler(
             }
 
             var variant = item.Value.Variant;
+            var resolved = await modifierResolver.ResolveAsync(variant.ProductId, line.Modifiers, cancellationToken);
+            if (resolved.IsFailure)
+            {
+                return resolved.Error;
+            }
+
+            modifiers = resolved.Value;
             variantId = id;
             unitPrice = line.UnitPrice ?? variant.Price;
             sellBy = variant.SellBy;
@@ -226,6 +265,11 @@ internal sealed class PricingPreviewHandler(
         }
         else if (line.UnitPrice is { } price)
         {
+            if (line.Modifiers is { Count: > 0 })
+            {
+                return Error.Validation($"{field}.modifiers", "modifiers need a variant", "modifiers_need_variant");
+            }
+
             unitPrice = price;
             taxes = ToRules(line.Taxes ?? []);
         }
@@ -258,7 +302,7 @@ internal sealed class PricingPreviewHandler(
             discount = parsed.Value;
         }
 
-        return (new PricingLineInput((index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), unitPrice, quantity, !noDiscount, discount, taxes), variantId);
+        return (new PricingLineInput((position + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), unitPrice, quantity, !noDiscount, discount, taxes), variantId, modifiers);
     }
 
     private static IReadOnlyList<TaxRuleInput> ToRules(IReadOnlyList<PreviewTaxInput> taxes) =>

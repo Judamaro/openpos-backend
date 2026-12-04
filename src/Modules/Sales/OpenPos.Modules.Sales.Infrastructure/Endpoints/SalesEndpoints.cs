@@ -31,7 +31,8 @@ public sealed record SplitSaleRequest(IReadOnlyList<SplitPartRequest>? Parts);
 /// <param name="Code">The code.</param>
 /// <param name="Quantity">The quantity.</param>
 /// <param name="UnitPrice">The unit price.</param>
-public sealed record AddLineRequest(Guid? VariantId, string? Code, [property: QuantityString] decimal? Quantity, [property: MoneyString] decimal? UnitPrice);
+/// <param name="Modifiers">The ids of the modifier options picked for the line (CAT-05); each becomes a sub-line that follows the quantity of the line.</param>
+public sealed record AddLineRequest(Guid? VariantId, string? Code, [property: QuantityString] decimal? Quantity, [property: MoneyString] decimal? UnitPrice, IReadOnlyList<Guid>? Modifiers);
 
 /// <summary>Request body: update line.</summary>
 /// <param name="Quantity">The quantity.</param>
@@ -69,13 +70,15 @@ public sealed record PreviewDiscountRequest(DiscountKind? Type, [property: Money
 /// <param name="Taxes">The taxes.</param>
 /// <param name="NoDiscount">The no discount.</param>
 /// <param name="Discount">The discount.</param>
+/// <param name="Modifiers">The ids of the modifier options picked for the line (CAT-05); only with a variant.</param>
 public sealed record PreviewLineRequest(
     Guid? VariantId,
     [property: MoneyString] decimal? UnitPrice,
     [property: QuantityString] decimal? Quantity,
     IReadOnlyList<PreviewTaxRequest>? Taxes,
     bool? NoDiscount,
-    PreviewDiscountRequest? Discount);
+    PreviewDiscountRequest? Discount,
+    IReadOnlyList<Guid>? Modifiers = null);
 
 /// <summary>Request body: pricing preview.</summary>
 /// <param name="Lines">The lines.</param>
@@ -166,22 +169,22 @@ internal static class SalesEndpoints
         var lines = endpoints.MapGroup("/sales/{id:guid}/lines").WithTags("Sales");
 
         lines.MapPost("/", async (Guid id, AddLineRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new AddSaleLineCommand(id, version.Value, body.VariantId, body.Code, body.Quantity, body.UnitPrice), ct)).ToHttpResult())
-            .WithSummary("Adds a variant (variant_id) or a scanned code to a DRAFT; the same variant at the same price adds to the existing line. unit_price overrides the price (sales.price.override). Requires If-Match")
+                (await dispatcher.Send(new AddSaleLineCommand(id, version.Value, body.VariantId, body.Code, body.Quantity, body.UnitPrice, body.Modifiers), ct)).ToHttpResult())
+            .WithSummary("Adds a variant (variant_id) or a scanned code to a DRAFT; the same variant at the same price and with the same modifiers adds to the existing line. modifiers (option ids of the groups of the product) become sub-lines that follow the line (MODIFIERS_INVALID). unit_price overrides the price (sales.price.override). Requires If-Match")
             .RequirePermission(PermissionCodes.SalesCreate)
             .RequiresHandlerPermission(PermissionCodes.SalesPriceOverride)
             .WithIfMatch();
 
         lines.MapPatch("/{lineId:guid}", async (Guid id, Guid lineId, UpdateLineRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new UpdateSaleLineCommand(id, lineId, version.Value, body.Quantity, body.UnitPrice, body.Note), ct)).ToHttpResult())
-            .WithSummary("Changes quantity (0 removes the line), unit price (sales.price.override, X-Override-Token allowed) or note; requires If-Match")
+            .WithSummary("Changes quantity (0 removes the line and its modifier sub-lines), unit price (sales.price.override, X-Override-Token allowed) or note; a modifier sub-line cannot be changed (LINE_IS_MODIFIER); requires If-Match")
             .RequirePermission(PermissionCodes.SalesCreate)
             .RequiresHandlerPermission(PermissionCodes.SalesPriceOverride)
             .WithIfMatch();
 
         lines.MapDelete("/{lineId:guid}", async (Guid id, Guid lineId, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new RemoveSaleLineCommand(id, lineId, version.Value), ct)).ToHttpResult())
-            .WithSummary("Removes a line; after the pre-bill was printed it needs sales.line.remove_after_print; requires If-Match")
+            .WithSummary("Removes a line with its modifier sub-lines (LINE_IS_MODIFIER on a sub-line); after the pre-bill was printed it needs sales.line.remove_after_print; requires If-Match")
             .RequirePermission(PermissionCodes.SalesCreate)
             .RequiresHandlerPermission(PermissionCodes.SalesLineRemoveAfterPrint)
             .WithIfMatch();
@@ -195,7 +198,7 @@ internal static class SalesEndpoints
                 Validate(body) is { } invalid
                     ? invalid.ToProblem()
                     : (await dispatcher.Send(new SetLineDiscountCommand(id, lineId, version.Value, body.Type!.Value, body.Value!.Value, body.ReasonCode), ct)).ToHttpResult())
-            .WithSummary("Sets the discount of a line (PERCENT 0-100 or AMOUNT). Above the role limit: DISCOUNT_LIMIT_EXCEEDED unless sales.discount.apply_above_limit or X-Override-Token; DISCOUNT_REASON_REQUIRED, DISCOUNT_EXCEEDS_AMOUNT, PRODUCT_NOT_DISCOUNTABLE; requires If-Match")
+            .WithSummary("Sets the discount of a line (PERCENT 0-100 or AMOUNT; LINE_IS_MODIFIER on a modifier sub-line, which takes no line discount). Above the role limit: DISCOUNT_LIMIT_EXCEEDED unless sales.discount.apply_above_limit or X-Override-Token; DISCOUNT_REASON_REQUIRED, DISCOUNT_EXCEEDS_AMOUNT, PRODUCT_NOT_DISCOUNTABLE; requires If-Match")
             .RequirePermission(PermissionCodes.SalesDiscountApply)
             .RequiresHandlerPermission(PermissionCodes.SalesDiscountApplyAboveLimit)
             .WithIfMatch();
@@ -232,12 +235,13 @@ internal static class SalesEndpoints
                             line.Quantity,
                             line.Taxes?.Select(tax => new PreviewTaxInput(tax.Name, tax.Type, tax.Rate, tax.IsCompound ?? false, tax.FiscalCode)).ToList(),
                             line.NoDiscount,
-                            line.Discount is { Type: { } kind, Value: { } value } ? new PreviewDiscountInput(kind, value) : null))],
+                            line.Discount is { Type: { } kind, Value: { } value } ? new PreviewDiscountInput(kind, value) : null,
+                            line.Modifiers))],
                         body.DocumentDiscount is { Type: { } documentKind, Value: { } documentValue } ? new PreviewDiscountInput(documentKind, documentValue) : null,
                         body.PricesIncludeTax),
                     ct)).ToHttpResult())
             .WithTags("Pricing")
-            .WithSummary("Runs the totals engine over the lines without persisting anything: variants (price and taxes from the catalog) or explicit price and taxes")
+            .WithSummary("Runs the totals engine over the lines without persisting anything: variants (price and taxes from the catalog) or explicit price and taxes; modifiers of a variant line are priced as sub-lines listed after it")
             .RequirePermission(PermissionCodes.PosCatalogRead);
 
     private static Error? Validate(DiscountRequest body) =>

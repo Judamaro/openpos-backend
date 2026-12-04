@@ -161,4 +161,8 @@
   <data name="LAST_ACTIVE_VARIANT" xml:space="preserve"><value>The last active variant cannot be archived</value></data>
   <data name="PRODUCT_HAS_NO_OPTIONS" xml:space="preserve"><value>The product has no options</value></data>
   <data name="VARIANT_LIMIT_EXCEEDED" xml:space="preserve"><value>The product exceeded the variant limit</value></data>
+  <data name="MODIFIERS_INVALID" xml:space="preserve"><value>The chosen modifiers do not satisfy the product's modifier groups</value></data>
+  <data name="LINE_IS_MODIFIER" xml:space="preserve"><value>A modifier line cannot be edited, deleted or discounted directly</value></data>
+  <data name="MODIFIER_GROUP_INACTIVE" xml:space="preserve"><value>An archived modifier group cannot be assigned</value></data>
+  <data name="MODIFIER_CONSUMPTION_INVALID" xml:space="preserve"><value>The consumed variant does not track stock or has modifiers</value></data>
 </root>

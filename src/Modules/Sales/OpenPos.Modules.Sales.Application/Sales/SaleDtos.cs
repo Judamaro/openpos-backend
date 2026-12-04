@@ -62,6 +62,9 @@ public sealed record LineDiscountDto(
 /// <param name="Total">The total.</param>
 /// <param name="Note">The note.</param>
 /// <param name="Taxes">The taxes.</param>
+/// <param name="ParentLineId">The line a modifier sub-line belongs to, or null for a regular line (CAT-05).</param>
+/// <param name="IsModifier">Whether the line is a modifier sub-line: it follows its parent and cannot be changed on its own.</param>
+/// <param name="ModifierOptionId">The catalog option the sub-line was created from, or null.</param>
 public sealed record SaleLineDto(
     Guid Id,
     int LineNo,
@@ -81,7 +84,10 @@ public sealed record SaleLineDto(
     [property: MoneyString] decimal TaxAmount,
     [property: MoneyString] decimal Total,
     string? Note,
-    IReadOnlyList<SaleLineTaxDto> Taxes);
+    IReadOnlyList<SaleLineTaxDto> Taxes,
+    Guid? ParentLineId,
+    bool IsModifier,
+    Guid? ModifierOptionId);
 
 /// <summary>Response model: document discount.</summary>
 /// <param name="Type">The type.</param>
@@ -293,5 +299,8 @@ internal static class SaleDtoMapper
         line.TaxAmount,
         line.Total,
         line.Note,
-        [.. line.Taxes.OrderBy(tax => tax.Sequence).Select(tax => new SaleLineTaxDto(tax.TaxRateId, tax.Name, tax.Type, tax.Rate, tax.IsCompound, tax.FiscalCode, tax.Base, tax.Amount))]);
+        [.. line.Taxes.OrderBy(tax => tax.Sequence).Select(tax => new SaleLineTaxDto(tax.TaxRateId, tax.Name, tax.Type, tax.Rate, tax.IsCompound, tax.FiscalCode, tax.Base, tax.Amount))],
+        line.ParentLineId,
+        line.IsModifier,
+        line.ModifierOptionId);
 }

@@ -18,6 +18,8 @@ namespace OpenPos.Modules.Sales.Contracts.Events;
 /// <param name="TaxAmount">The taxes of the line.</param>
 /// <param name="Total">Net plus taxes.</param>
 /// <param name="Taxes">The taxes of the line.</param>
+/// <param name="IsModifier">Whether the line is a modifier sub-line of another line (CAT-05): it adds money and cost but no units; absent in events written before modifiers existed.</param>
+/// <param name="ParentLineNo">The <c>line_no</c> of the line a modifier sub-line belongs to, or null.</param>
 public sealed record SaleCompletedLine(
     Guid LineId,
     int LineNo,
@@ -33,4 +35,6 @@ public sealed record SaleCompletedLine(
     [property: MoneyString] decimal NetAmount,
     [property: MoneyString] decimal TaxAmount,
     [property: MoneyString] decimal Total,
-    IReadOnlyList<SaleCompletedLineTax> Taxes);
+    IReadOnlyList<SaleCompletedLineTax> Taxes,
+    bool IsModifier = false,
+    int? ParentLineNo = null);

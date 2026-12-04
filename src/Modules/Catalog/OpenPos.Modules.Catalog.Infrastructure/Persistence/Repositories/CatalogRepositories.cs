@@ -194,6 +194,69 @@ internal sealed class ProductRepository(CatalogDbContext db, IDbSession session)
     public void RemoveOptionValues(IEnumerable<ProductOptionValue> values) => db.ProductOptionValues.RemoveRange(values);
 }
 
+internal sealed class ModifierGroupRepository(CatalogDbContext db, IDbSession session) : IModifierGroupRepository
+{
+    public void Add(ModifierGroup group) => db.ModifierGroups.Add(group);
+
+    public void AddOptions(IEnumerable<ModifierOption> options) => db.ModifierOptions.AddRange(options);
+
+    public void AddAssignments(IEnumerable<ProductModifierGroup> assignments) => db.ProductModifierGroups.AddRange(assignments);
+
+    public void RemoveAssignments(IEnumerable<ProductModifierGroup> assignments) => db.ProductModifierGroups.RemoveRange(assignments);
+
+    public Task<ModifierGroup?> GetAsync(Guid id, CancellationToken cancellationToken) =>
+        db.ModifierGroups.Include(group => group.Options).SingleOrDefaultAsync(group => group.Id == id, cancellationToken);
+
+    public async Task<IReadOnlyList<ModifierGroup>> GetManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        var keys = ids.ToList();
+        return await db.ModifierGroups.Include(group => group.Options).Where(group => keys.Contains(group.Id)).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ModifierGroup>> ListAsync(ItemStatus? status, CancellationToken cancellationToken)
+    {
+        var query = db.ModifierGroups.Include(group => group.Options).AsQueryable();
+        if (status is { } value)
+        {
+            query = query.Where(group => group.Status == value);
+        }
+
+        return await query.OrderBy(group => group.Name).ThenBy(group => group.Id).AsSplitQuery().ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ProductModifierGroup>> GetAssignmentsAsync(Guid productId, CancellationToken cancellationToken) =>
+        await db.ProductModifierGroups.Where(item => item.ProductId == productId).OrderBy(item => item.SortOrder).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, ConsumableVariant>> GetConsumableVariantsAsync(IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+        (await session.QueryAsync<ConsumableVariant>(
+            """
+            SELECT v.id AS VariantId, p.track_stock AS TrackStock,
+                   EXISTS (SELECT 1 FROM catalog.product_modifier_groups pg WHERE pg.product_id = p.id) AS ProductHasModifierGroups
+              FROM catalog.product_variants v JOIN catalog.products p ON p.id = v.product_id
+             WHERE v.id = ANY(@ids) AND v.deleted_at IS NULL AND p.deleted_at IS NULL
+            """,
+            new { ids = variantIds.ToArray() },
+            cancellationToken)).ToDictionary(row => row.VariantId);
+
+    public async Task<bool> IsProductConsumedAsync(Guid productId, CancellationToken cancellationToken) =>
+        await session.ExecuteScalarAsync<bool>(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM catalog.modifier_options o
+                  JOIN catalog.modifier_groups g ON g.id = o.group_id AND g.status = 'ACTIVE'
+                  JOIN catalog.product_variants v ON v.id = o.consumes_variant_id
+                 WHERE o.status = 'ACTIVE' AND v.product_id = @productId)
+            """,
+            new { productId },
+            cancellationToken);
+
+    public async Task TouchProductsAsync(Guid groupId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        await session.ExecuteAsync(
+            "UPDATE catalog.products SET updated_at = @now WHERE id IN (SELECT product_id FROM catalog.product_modifier_groups WHERE group_id = @groupId)",
+            new { groupId, now },
+            cancellationToken);
+}
+
 internal sealed class ImportJobRepository(CatalogDbContext db) : IImportJobRepository
 {
     public void Add(ImportJob job) => db.ImportJobs.Add(job);

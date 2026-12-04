@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Reporting.Infrastructure.Endpoints;
 
-/// <summary>Minimal API endpoints of the Reporting module: sales and payments reports, dashboard and exports.</summary>
+/// <summary>Minimal API endpoints of the Reporting module: sales, payments, margin and inventory valuation reports, dashboard and exports.</summary>
 internal static class ReportingEndpoints
 {
     /// <summary>Maps the reporting endpoints.</summary>
@@ -45,6 +45,40 @@ internal static class ReportingEndpoints
             .WithSummary("What was collected, by payment method (or by day, branch, register, cashier), net of voided sales")
             .RequirePermission(PermissionCodes.ReportsSalesRead);
 
+        endpoints.MapGet("/reports/margin", async (
+                    [FromQuery(Name = "from")] DateOnly? from,
+                    [FromQuery(Name = "to")] DateOnly? to,
+                    [FromQuery(Name = "group_by")] string? groupBy,
+                    [FromQuery(Name = "metrics")] string? metrics,
+                    [FromQuery(Name = "branch_id")] Guid? branchId,
+                    [FromQuery(Name = "basis")] string? basis,
+                    [FromQuery(Name = "format")] string? format,
+                    [FromQuery(Name = "delimiter")] string? delimiter,
+                    [FromQuery(Name = "page_size")] string? pageSize,
+                    IDispatcher dispatcher,
+                    CancellationToken cancellationToken) =>
+                (await dispatcher.Query(new MarginReportQuery(new ReportRequest(from, to, groupBy, metrics, branchId, basis, format, delimiter, pageSize)), cancellationToken))
+                    .ToHttpResult(Respond))
+            .WithTags("Reports")
+            .WithSummary("Net sales, cost and gross margin (margin_pct = margin / net x 100) by the dimensions of the sales report (default: category). Voids subtract their cost too. Lines without a cost snapshot (products that do not track stock) count cost 0. Every request is audited. format=csv|pdf needs reports.export")
+            .RequirePermission(PermissionCodes.ReportsMarginRead);
+
+        endpoints.MapGet("/reports/inventory-valuation", async (
+                    [FromQuery(Name = "branch_id")] Guid? branchId,
+                    [FromQuery(Name = "category_id")] Guid? categoryId,
+                    [FromQuery(Name = "group_by")] string? groupBy,
+                    [FromQuery(Name = "include_zero")] bool? includeZero,
+                    [FromQuery(Name = "format")] string? format,
+                    [FromQuery(Name = "delimiter")] string? delimiter,
+                    [FromQuery(Name = "page_size")] string? pageSize,
+                    IDispatcher dispatcher,
+                    CancellationToken cancellationToken) =>
+                (await dispatcher.Query(new InventoryValuationQuery(new InventoryValuationRequest(branchId, categoryId, groupBy, includeZero, format, delimiter, pageSize)), cancellationToken))
+                    .ToHttpResult(Respond))
+            .WithTags("Reports")
+            .WithSummary("What the stock is worth now, by variant (default), category or branch: on hand x average cost (catalog cost when there is no average); negative stock is valued 0. format=csv|pdf needs reports.export (more than 10,000 rows: 202 with a job)")
+            .RequirePermission(PermissionCodes.ReportsInventoryRead);
+
         endpoints.MapGet("/dashboard", async (
                     [FromQuery(Name = "branch_id")] Guid? branchId,
                     [FromQuery(Name = "period")] string? period,
@@ -68,6 +102,13 @@ internal static class ReportingEndpoints
             .WithSummary("The file of a finished export; 409 EXPORT_NOT_READY while building, 410 EXPORT_EXPIRED after 24 hours. Needs reports.export, audit.export or system.data.export_all, according to the export")
             .RequireAnyPermission(PermissionCodes.ReportsExport, PermissionCodes.AuditExport, PermissionCodes.SystemDataExportAll);
     }
+
+    private static IResult Respond(InventoryValuationResponse response) =>
+        response.File is { } file
+            ? Results.File(file.Content, file.ContentType, file.FileName)
+            : response.JobId is { } jobId
+                ? Results.Accepted($"/api/v1/exports/{jobId}", new { job_id = jobId, status = "PENDING", status_url = $"/api/v1/exports/{jobId}" })
+                : Results.Ok(response.Body);
 
     private static IResult Respond(ReportResponse response) =>
         response.File is { } file

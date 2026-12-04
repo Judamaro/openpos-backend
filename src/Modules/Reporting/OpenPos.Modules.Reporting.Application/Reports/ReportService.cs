@@ -25,7 +25,7 @@ public sealed class ReportService(
     IClock clock)
 {
     /// <summary>Validates a request and fixes its effective parameters.</summary>
-    /// <param name="kind">Sales or payments.</param>
+    /// <param name="kind">Sales, payments or margin.</param>
     /// <param name="request">The query string.</param>
     /// <param name="permission">The permission of the report (the branch scope is resolved for it).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -128,8 +128,10 @@ public sealed class ReportService(
             return ReportingErrors.SetupRequired();
         }
 
-        var rows = await queries.AggregateAsync(parameters, true, cancellationToken);
-        var total = (await queries.AggregateAsync(parameters, false, cancellationToken)).FirstOrDefault();
+        // margin_pct is computed here from net and cost of the same row, so those are always read even when they are not shown.
+        var queried = parameters.Kind == ReportKind.Margin ? parameters with { Metrics = [.. parameters.Metrics.Union(["net", "cost"])] } : parameters;
+        var rows = await queries.AggregateAsync(queried, true, cancellationToken);
+        var total = (await queries.AggregateAsync(queried, false, cancellationToken)).FirstOrDefault();
         var names = await NamesAsync(parameters, rows, cancellationToken);
 
         var data = rows.Select(row =>
@@ -147,7 +149,7 @@ public sealed class ReportService(
 
             foreach (var metric in parameters.Metrics)
             {
-                item[metric] = Present(metric, row.Metrics.GetValueOrDefault(metric));
+                item[metric] = Present(metric, row.Metrics);
             }
 
             return (IReadOnlyDictionary<string, object?>)item;
@@ -156,7 +158,7 @@ public sealed class ReportService(
         var totals = new Dictionary<string, object?>();
         foreach (var metric in parameters.Metrics)
         {
-            totals[metric] = Present(metric, total?.Metrics.GetValueOrDefault(metric) ?? 0m);
+            totals[metric] = Present(metric, total?.Metrics ?? new Dictionary<string, decimal>());
         }
 
         return new ReportResultDto(
@@ -193,7 +195,7 @@ public sealed class ReportService(
         {
             columns.Add(
                 ReportCatalog.IsCount(metric) ? TabularColumn.Integer(MetricTitle(metric))
-                : ReportCatalog.IsQuantity(metric) ? TabularColumn.Number(MetricTitle(metric))
+                : ReportCatalog.IsQuantity(metric) || ReportCatalog.IsPercent(metric) ? TabularColumn.Number(MetricTitle(metric))
                 : TabularColumn.Money(MetricTitle(metric), business.BaseCurrency, business.CurrencyMinorUnits));
         }
 
@@ -214,7 +216,12 @@ public sealed class ReportService(
             rows.Add(cells);
         }
 
-        var name = parameters.Kind == ReportKind.Sales ? "sales" : "payments";
+        var (name, title) = parameters.Kind switch
+        {
+            ReportKind.Sales => ("sales", "Ventas"),
+            ReportKind.Margin => ("margin", "Margen"),
+            _ => ("payments", "Pagos por método"),
+        };
         var filters = new List<string> { $"agrupado por {string.Join(", ", parameters.GroupBy)}", $"base {result.Basis}" };
         if (parameters.BranchFilter is { } branch)
         {
@@ -231,19 +238,30 @@ public sealed class ReportService(
             new("Usuario", parameters.RequestedBy),
         };
         return new TabularReport(
-            parameters.Kind == ReportKind.Sales ? "Ventas" : "Pagos por método",
+            title,
             $"{name}_{parameters.From:yyyyMMdd}_{parameters.To:yyyyMMdd}",
             columns,
             rows,
             header);
     }
 
-    private static object? Present(string metric, decimal value) =>
-        ReportCatalog.IsCount(metric)
+    private static object? Present(string metric, IReadOnlyDictionary<string, decimal> values)
+    {
+        if (ReportCatalog.IsPercent(metric))
+        {
+            var net = values.GetValueOrDefault("net");
+            return ReportCatalog.MarginPercent(net, net - values.GetValueOrDefault("cost"));
+        }
+
+        var value = metric == "gross_margin" && !values.ContainsKey(metric)
+            ? values.GetValueOrDefault("net") - values.GetValueOrDefault("cost")
+            : values.GetValueOrDefault(metric);
+        return ReportCatalog.IsCount(metric)
             ? (int)value
             : ReportCatalog.IsQuantity(metric)
                 ? value.ToString("F3", CultureInfo.InvariantCulture)
                 : value.ToString("F4", CultureInfo.InvariantCulture);
+    }
 
     private static object? Raw(object? presented) => presented switch
     {
@@ -272,6 +290,9 @@ public sealed class ReportService(
         "gross" => "Bruto",
         "discounts" => "Descuentos",
         "net" => "Neto",
+        "cost" => "Costo",
+        "gross_margin" => "Margen bruto",
+        "margin_pct" => "Margen %",
         "tax" => "Impuestos",
         "total" => "Total",
         "avg_ticket" => "Ticket promedio",

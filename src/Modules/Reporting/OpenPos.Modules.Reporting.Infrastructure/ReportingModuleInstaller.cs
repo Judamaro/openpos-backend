@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Reporting.Infrastructure;
 
-/// <summary>Installer of the Reporting module (schema <c>reporting</c>): daily facts, sales and payments reports, exports, dashboard.</summary>
+/// <summary>Installer of the Reporting module (schema <c>reporting</c>): daily facts, sales, payments, margin and inventory valuation reports, exports, dashboard.</summary>
 public sealed class ReportingModuleInstaller : IModuleInstaller
 {
     /// <summary>Gets the name.</summary>
@@ -26,6 +26,9 @@ public sealed class ReportingModuleInstaller : IModuleInstaller
         // REP-02: every exportable report registers a definition the worker can rebuild by name (Cash registers its own).
         services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Sales, provider.GetRequiredService<ReportService>()));
         services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Payments, provider.GetRequiredService<ReportService>()));
+        services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Margin, provider.GetRequiredService<ReportService>()));
+        services.AddScoped<IReportDefinition, InventoryValuationDefinition>();
+        services.AddScoped<InventoryValuationService>();
         services.AddScoped<IReportExportService, ReportExportService>();
         services.AddScoped<IExportJobQueue, ExportJobQueue>();
         services.AddScoped<ExportJobProcessor>();

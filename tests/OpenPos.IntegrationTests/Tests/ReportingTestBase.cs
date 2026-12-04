@@ -122,4 +122,16 @@ public abstract class ReportingTestBase(OpenPosFixture fixture) : CheckoutTestBa
             ("total", total),
             ("salesCount", salesCount));
     }
+
+    /// <summary>A client whose only role (with <paramref name="permissions"/>) is assigned to <paramref name="branchId"/>, signed in at that branch.</summary>
+    protected HttpClient CreateBranchClient(Guid branchId, params string[] permissions)
+    {
+        var userId = Guid.CreateVersion7();
+        CreateAuthenticatedClient(userId, permissions);
+        ExecuteSqlAsync("UPDATE identity.user_roles SET branch_id = @branch WHERE user_id = @user", ("branch", branchId), ("user", userId)).GetAwaiter().GetResult();
+        var token = Services.GetRequiredService<JwtTokenService>().Issue(new AccessTokenSubject(userId, BranchId: branchId, TerminalId: null, RegisterId: null, SessionId: Guid.CreateVersion7(), PermVersion: 1));
+        var client = NewClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        return client;
+    }
 }

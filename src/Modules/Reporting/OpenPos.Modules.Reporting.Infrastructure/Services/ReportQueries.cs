@@ -26,7 +26,7 @@ internal sealed class ReportQueries(IDbSession session) : IReportQueries
     public async Task<IReadOnlyList<ReportRow>> AggregateAsync(ReportParameters parameters, bool includeDimensions, CancellationToken cancellationToken)
     {
         var dimensions = includeDimensions ? parameters.GroupBy : [];
-        var (sql, metrics) = parameters.Kind == ReportKind.Sales ? BuildSales(parameters, dimensions) : BuildPayments(parameters, dimensions);
+        var (sql, metrics) = parameters.Kind == ReportKind.Payments ? BuildPayments(parameters, dimensions) : BuildSales(parameters, dimensions);
         var rows = await session.QueryAsync<dynamic>(
             sql,
             new { from = parameters.From.ToDateTime(TimeOnly.MinValue), to = parameters.To.ToDateTime(TimeOnly.MinValue), branches = parameters.BranchIds?.ToArray() },
@@ -90,6 +90,7 @@ internal sealed class ReportQueries(IDbSession session) : IReportQueries
             ["tax"] = "COALESCE(SUM(tax), 0)",
             ["total"] = "COALESCE(SUM(total), 0)",
             ["cost"] = "COALESCE(SUM(cost), 0)",
+            ["gross_margin"] = "COALESCE(SUM(net), 0) - COALESCE(SUM(cost), 0)",
             ["avg_ticket"] = $"COALESCE(SUM(total) / NULLIF(SUM(c_{suffix}), 0), 0)",
             ["voids_count"] = $"COALESCE(SUM(v_{suffix}), 0)",
             ["voids_amount"] = "COALESCE(SUM(v_amount), 0)",

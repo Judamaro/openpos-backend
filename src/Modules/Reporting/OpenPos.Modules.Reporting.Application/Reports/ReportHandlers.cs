@@ -3,24 +3,30 @@
 namespace OpenPos.Modules.Reporting.Application.Reports;
 
 /// <summary>
-/// Handlers of GET /reports/sales and GET /reports/payments. The branch scope comes from the role assignments of the caller; exporting goes through
+/// Handlers of GET /reports/sales, GET /reports/payments and GET /reports/margin. The branch scope comes from the role assignments of the caller; exporting goes through
 /// <see cref="IReportExportService"/> (<c>reports.export</c>, audit, 10,000-row limit).
 /// </summary>
 /// <param name="service">The report service.</param>
 /// <param name="exports">The export service.</param>
-internal sealed class ReportHandlers(ReportService service, IReportExportService exports) :
+/// <param name="audit">The audit trail (every margin read is recorded).</param>
+internal sealed class ReportHandlers(ReportService service, IReportExportService exports, IAuditLog audit) :
     IQueryHandler<SalesReportQuery, ReportResponse>,
-    IQueryHandler<PaymentsReportQuery, ReportResponse>
+    IQueryHandler<PaymentsReportQuery, ReportResponse>,
+    IQueryHandler<MarginReportQuery, ReportResponse>
 {
     /// <inheritdoc />
     public Task<Result<ReportResponse>> Handle(SalesReportQuery query, CancellationToken cancellationToken) =>
-        RunAsync(ReportKind.Sales, query.Request, "sales", cancellationToken);
+        RunAsync(ReportKind.Sales, query.Request, "sales", PermissionCodes.ReportsSalesRead, cancellationToken);
 
     /// <inheritdoc />
     public Task<Result<ReportResponse>> Handle(PaymentsReportQuery query, CancellationToken cancellationToken) =>
-        RunAsync(ReportKind.Payments, query.Request, "payments", cancellationToken);
+        RunAsync(ReportKind.Payments, query.Request, "payments", PermissionCodes.ReportsSalesRead, cancellationToken);
 
-    private async Task<Result<ReportResponse>> RunAsync(ReportKind kind, ReportRequest request, string name, CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public Task<Result<ReportResponse>> Handle(MarginReportQuery query, CancellationToken cancellationToken) =>
+        RunAsync(ReportKind.Margin, query.Request, "margin", PermissionCodes.ReportsMarginRead, cancellationToken);
+
+    private async Task<Result<ReportResponse>> RunAsync(ReportKind kind, ReportRequest request, string name, string permission, CancellationToken cancellationToken)
     {
         var options = ReportExportOptions.Parse(request.Format, request.Delimiter, request.PageSize);
         if (options.IsFailure)
@@ -28,7 +34,7 @@ internal sealed class ReportHandlers(ReportService service, IReportExportService
             return options.Error;
         }
 
-        Result<ReportParameters> parameters = await service.ResolveAsync(kind, request, PermissionCodes.ReportsSalesRead, cancellationToken);
+        Result<ReportParameters> parameters = await service.ResolveAsync(kind, request, permission, cancellationToken);
         if (parameters.IsFailure)
         {
             return parameters.Error;
@@ -42,6 +48,7 @@ internal sealed class ReportHandlers(ReportService service, IReportExportService
 
         if (options.Value is not { } export)
         {
+            await AuditMarginAsync(kind, parameters.Value, request.Format, cancellationToken);
             return new ReportResponse(result.Value, null, null);
         }
 
@@ -55,6 +62,33 @@ internal sealed class ReportHandlers(ReportService service, IReportExportService
             new ReportExportRequest(name, export, parameters.Value.ToJson(), parameters.Value.From, parameters.Value.To),
             table.Value,
             cancellationToken);
-        return outcome.IsFailure ? outcome.Error : new ReportResponse(null, outcome.Value.File, outcome.Value.JobId);
+        if (outcome.IsFailure)
+        {
+            return outcome.Error;
+        }
+
+        await AuditMarginAsync(kind, parameters.Value, request.Format, cancellationToken);
+        return new ReportResponse(null, outcome.Value.File, outcome.Value.JobId);
     }
+
+    // The margin is a sensitive figure (Annex A): every read, JSON or export, is on the audit trail with the effective parameters.
+    private Task AuditMarginAsync(ReportKind kind, ReportParameters parameters, string? format, CancellationToken cancellationToken) =>
+        kind != ReportKind.Margin
+            ? Task.CompletedTask
+            : audit.RecordAsync(
+                new AuditEntry(
+                    PermissionCodes.ReportsMarginRead,
+                    "report",
+                    "margin",
+                    After: new
+                    {
+                        from = parameters.From,
+                        to = parameters.To,
+                        group_by = parameters.GroupBy,
+                        metrics = parameters.Metrics,
+                        branch_id = parameters.BranchFilter,
+                        basis = parameters.Basis == SalesBasis.SaleDate ? "sale_date" : "accounting_date",
+                        format = string.IsNullOrWhiteSpace(format) ? "json" : format.ToLowerInvariant(),
+                    }),
+                cancellationToken);
 }

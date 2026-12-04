@@ -77,7 +77,7 @@ openpos-backend
 | Customers | `customers` | Customer directory, purchase history and statistics, anonymization |
 | Purchasing | `purchasing` | Suppliers and their products, purchase orders, goods receipts that enter the stock |
 | Sales | `sales` | Cart, parked and split sales, pricing engine, discounts, checkout and payments, voids, receipts, printers and print templates |
-| Reporting | `reporting` | Sales and payment facts, reports, dashboard, asynchronous export jobs |
+| Reporting | `reporting` | Sales and payment facts, reports (sales, payments, margin, inventory valuation), dashboard, asynchronous export jobs |
 
 Layer and module rules, enforced by `tests/OpenPos.ArchitectureTests` for every `OpenPos.Modules.*` assembly:
 
@@ -485,6 +485,8 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | --- | --- | --- | --- |
 | GET | `/reports/sales` | `reports.sales.read` | Sales by day, week, month, branch, register, cashier, category or variant (at most 2 dimensions); `format=csv` or `pdf` needs `reports.export` |
 | GET | `/reports/payments` | `reports.sales.read` | What was collected, net of voided sales |
+| GET | `/reports/margin` | `reports.margin.read` | Net sales, cost, gross margin and `margin_pct` by the dimensions of the sales report (default `category`); every request is audited; lines without a cost snapshot count cost 0; `format=csv` or `pdf` needs `reports.export` |
+| GET | `/reports/inventory-valuation` | `reports.inventory.read` | What the stock is worth now (on hand x average cost, catalog cost when there is none; negative stock valued 0) by `variant`, `category` or `branch`, with `branch_id`, `category_id` and `include_zero`; `format=csv` or `pdf` needs `reports.export` |
 | GET | `/dashboard` | `reports.dashboard.read` | KPIs of today, 7 days, 30 days or the month; margin needs `reports.margin.read` |
 | GET | `/exports/{jobId}`, `/exports/{jobId}/download` | `reports.export`, `audit.export` or `system.data.export_all` | State and file of an asynchronous export (24 hours) |
 | GET | `/audit`, `/audit/verify`, `/audit/archives` | `audit.read` | Audit trail, hash-chain verification, archived months |

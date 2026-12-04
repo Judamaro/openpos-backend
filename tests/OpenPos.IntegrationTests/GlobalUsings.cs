@@ -55,6 +55,7 @@ global using OpenPos.Modules.Platform.Domain;
 global using OpenPos.Modules.Platform.Infrastructure.Persistence;
 global using OpenPos.Modules.Reporting.Application.Dashboard;
 global using OpenPos.Modules.Reporting.Application.Facts;
+global using OpenPos.Modules.Reporting.Application.Reports;
 global using OpenPos.Modules.Reporting.Domain;
 global using OpenPos.Modules.Reporting.Infrastructure.Services;
 global using OpenPos.Modules.Sales.Application.Sales;

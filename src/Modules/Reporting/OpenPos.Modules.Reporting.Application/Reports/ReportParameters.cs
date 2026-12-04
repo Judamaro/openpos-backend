@@ -3,10 +3,10 @@
 namespace OpenPos.Modules.Reporting.Application.Reports;
 
 /// <summary>
-/// The effective parameters of a sales or payments report, after validation and after the branch scope of the caller was applied. This is what an
+/// The effective parameters of a sales, payments or margin report, after validation and after the branch scope of the caller was applied. This is what an
 /// export job stores, so the worker rebuilds exactly what the caller was allowed to see.
 /// </summary>
-/// <param name="Kind">Sales or payments.</param>
+/// <param name="Kind">Sales, payments or margin.</param>
 /// <param name="From">First business day.</param>
 /// <param name="To">Last business day.</param>
 /// <param name="GroupBy">The dimensions (at most two).</param>

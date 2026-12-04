@@ -91,4 +91,51 @@ public static class ProductErrors
     /// <summary>The <c>filter[status]</c> query parameter is neither active nor archived.</summary>
     /// <returns>VALIDATION_FAILED on <c>filter[status]</c>.</returns>
     public static Error InvalidStatusFilter() => Error.Validation("filter[status]", "must be active or archived");
+
+    /// <summary>The number or order of the option axes cannot change once options exist.</summary>
+    /// <param name="reason">Why the change is refused.</param>
+    /// <returns>OPTIONS_LOCKED.</returns>
+    public static Error OptionsLocked(string reason) => Error.From(ErrorCodes.OptionsLocked, detail: $"The option axes are fixed: {reason}");
+
+    /// <summary>A value that variants use cannot be removed.</summary>
+    /// <param name="option">The option.</param>
+    /// <param name="value">The value.</param>
+    /// <returns>OPTION_VALUE_IN_USE.</returns>
+    public static Error OptionValueInUse(string option, string value) =>
+        Error.From(ErrorCodes.OptionValueInUse, detail: $"The value {value} of {option} is used by a variant")
+            .WithExtension("option", option)
+            .WithExtension("value", value);
+
+    /// <summary>Another variant of the product has the same combination of option values.</summary>
+    /// <param name="suffix">The combination, as a suffix.</param>
+    /// <returns>VARIANT_COMBINATION_TAKEN.</returns>
+    public static Error VariantCombinationTaken(string suffix) =>
+        Error.From(ErrorCodes.VariantCombinationTaken, detail: $"A variant {suffix} already exists");
+
+    /// <summary>The default variant cannot be archived.</summary>
+    /// <returns>VARIANT_IS_DEFAULT.</returns>
+    public static Error VariantIsDefault() => Error.From(ErrorCodes.VariantIsDefault, detail: "Make another variant the default before archiving this one");
+
+    /// <summary>The last active variant of a product cannot be archived.</summary>
+    /// <returns>LAST_ACTIVE_VARIANT.</returns>
+    public static Error LastActiveVariant() => Error.From(ErrorCodes.LastActiveVariant, detail: "A product keeps at least one active variant; archive the product instead");
+
+    /// <summary>The operation needs option axes and the product has none.</summary>
+    /// <returns>PRODUCT_HAS_NO_OPTIONS.</returns>
+    public static Error ProductHasNoOptions() => Error.From(ErrorCodes.ProductHasNoOptions, detail: "Define the options of the product first (PUT /products/{id}/options)");
+
+    /// <summary>The product would exceed the maximum number of variants.</summary>
+    /// <param name="current">The variants it has.</param>
+    /// <param name="adding">The variants to add.</param>
+    /// <returns>VARIANT_LIMIT_EXCEEDED.</returns>
+    public static Error VariantLimitExceeded(int current, int adding) =>
+        Error.From(ErrorCodes.VariantLimitExceeded, detail: $"A product has at most {VariantCombinations.MaxVariants} variants ({current} now, {adding} to add)");
+
+    /// <summary>The name suffix of a variant of a product with options is derived from its values.</summary>
+    /// <returns>VALIDATION_FAILED on <c>name_suffix</c>.</returns>
+    public static Error SuffixIsDerived() => Error.Validation("name_suffix", "is derived from the option values in products with options", "derived");
+
+    /// <summary>The variant is not active and cannot become the default.</summary>
+    /// <returns>VARIANT_INACTIVE.</returns>
+    public static Error VariantNotActive() => Error.From(ErrorCodes.VariantInactive, detail: "Only an active variant can be the default");
 }

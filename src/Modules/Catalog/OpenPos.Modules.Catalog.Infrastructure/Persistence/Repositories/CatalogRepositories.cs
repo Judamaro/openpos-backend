@@ -165,6 +165,33 @@ internal sealed class ProductRepository(CatalogDbContext db, IDbSession session)
         var products = await db.Products.Where(product => productIds.Contains(product.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
         return [.. variants.Where(variant => products.ContainsKey(variant.ProductId)).Select(item => (products[item.ProductId], item))];
     }
+
+    public async Task<bool> LockAsync(Guid productId, CancellationToken cancellationToken) =>
+        await session.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM (SELECT id FROM catalog.products WHERE id = @productId AND deleted_at IS NULL FOR UPDATE) locked)",
+            new { productId },
+            cancellationToken);
+
+    public async Task<Guid?> FindProductIdOfVariantAsync(Guid variantId, CancellationToken cancellationToken) =>
+        await session.QuerySingleOrDefaultAsync<Guid?>("SELECT product_id FROM catalog.product_variants WHERE id = @variantId AND deleted_at IS NULL", new { variantId }, cancellationToken);
+
+    public async Task<IReadOnlyList<ProductOption>> GetOptionsAsync(Guid productId, CancellationToken cancellationToken) =>
+        await db.ProductOptions.Include(option => option.Values).Where(option => option.ProductId == productId).OrderBy(option => option.Position).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ProductVariant>> GetVariantsAsync(Guid productId, CancellationToken cancellationToken) =>
+        await db.Variants.Include(variant => variant.Barcodes).Include(variant => variant.OptionValues)
+            .Where(variant => variant.ProductId == productId)
+            .OrderByDescending(variant => variant.IsDefault).ThenBy(variant => variant.CreatedAt).ThenBy(variant => variant.Id)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+
+    public void AddVariant(ProductVariant variant) => db.Variants.Add(variant);
+
+    public void AddOptions(IEnumerable<ProductOption> options) => db.ProductOptions.AddRange(options);
+
+    public void RemoveOptions(IEnumerable<ProductOption> options) => db.ProductOptions.RemoveRange(options);
+
+    public void RemoveOptionValues(IEnumerable<ProductOptionValue> values) => db.ProductOptionValues.RemoveRange(values);
 }
 
 internal sealed class ImportJobRepository(CatalogDbContext db) : IImportJobRepository

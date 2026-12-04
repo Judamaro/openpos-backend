@@ -7,3 +7,4 @@ global using OpenPos.Modules.Catalog.Application.Imports;
 global using OpenPos.Modules.Catalog.Domain;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.ValueObjects;
+global using OpenPos.SharedKernel.Results;

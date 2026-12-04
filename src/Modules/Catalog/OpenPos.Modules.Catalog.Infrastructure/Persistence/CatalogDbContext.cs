@@ -42,6 +42,15 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options,
     /// <summary>Gets the product variants.</summary>
     public DbSet<ProductVariant> Variants => Set<ProductVariant>();
 
+    /// <summary>Gets the option axes of the products.</summary>
+    public DbSet<ProductOption> ProductOptions => Set<ProductOption>();
+
+    /// <summary>Gets the values of the option axes.</summary>
+    public DbSet<ProductOptionValue> ProductOptionValues => Set<ProductOptionValue>();
+
+    /// <summary>Gets the option values of the variants.</summary>
+    public DbSet<VariantOptionValue> VariantOptionValues => Set<VariantOptionValue>();
+
     /// <summary>Gets the price history entries.</summary>
     public DbSet<PriceHistoryEntry> PriceHistory => Set<PriceHistoryEntry>();
 

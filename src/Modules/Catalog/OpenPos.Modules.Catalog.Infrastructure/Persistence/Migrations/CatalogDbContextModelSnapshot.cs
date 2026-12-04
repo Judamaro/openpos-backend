@@ -357,6 +357,102 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("products", "catalog");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_options");
+
+                    b.HasIndex("ProductId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ix_product_options_product_id_position");
+
+                    b.ToTable("product_options", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_product_options_position", "position BETWEEN 1 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductOptionValue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("OptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("option_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("value");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_option_values");
+
+                    b.HasIndex("OptionId")
+                        .HasDatabaseName("ix_product_option_values_option_id");
+
+                    b.ToTable("product_option_values", "catalog");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductVariant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -652,6 +748,49 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("variant_barcodes", "catalog");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.VariantOptionValue", b =>
+                {
+                    b.Property<Guid>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.Property<Guid>("OptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("option_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("ValueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("value_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("VariantId", "OptionId")
+                        .HasName("pk_variant_option_values");
+
+                    b.HasIndex("OptionId")
+                        .HasDatabaseName("ix_variant_option_values_option_id");
+
+                    b.HasIndex("ValueId")
+                        .HasDatabaseName("ix_variant_option_values_value_id");
+
+                    b.ToTable("variant_option_values", "catalog");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Catalog.Infrastructure.Persistence.ImportJobRow", b =>
                 {
                     b.Property<Guid>("JobId")
@@ -829,6 +968,26 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_products_tax_profiles_tax_profile_id");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductOption", b =>
+                {
+                    b.HasOne("OpenPos.Modules.Catalog.Domain.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_options_products_product_id");
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductOptionValue", b =>
+                {
+                    b.HasOne("OpenPos.Modules.Catalog.Domain.ProductOption", null)
+                        .WithMany("Values")
+                        .HasForeignKey("OptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_option_values_product_options_option_id");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductVariant", b =>
                 {
                     b.HasOne("OpenPos.Modules.Catalog.Domain.Product", null)
@@ -866,6 +1025,30 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_variant_barcodes_product_variants_variant_id");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.VariantOptionValue", b =>
+                {
+                    b.HasOne("OpenPos.Modules.Catalog.Domain.ProductOption", null)
+                        .WithMany()
+                        .HasForeignKey("OptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_variant_option_values_product_options_option_id");
+
+                    b.HasOne("OpenPos.Modules.Catalog.Domain.ProductOptionValue", null)
+                        .WithMany()
+                        .HasForeignKey("ValueId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_variant_option_values_product_option_values_value_id");
+
+                    b.HasOne("OpenPos.Modules.Catalog.Domain.ProductVariant", null)
+                        .WithMany("OptionValues")
+                        .HasForeignKey("VariantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_variant_option_values_product_variants_variant_id");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Catalog.Infrastructure.Persistence.ImportJobRow", b =>
                 {
                     b.HasOne("OpenPos.Modules.Catalog.Domain.ImportJob", null)
@@ -876,9 +1059,16 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_import_job_rows_import_jobs_job_id");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductOption", b =>
+                {
+                    b.Navigation("Values");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.ProductVariant", b =>
                 {
                     b.Navigation("Barcodes");
+
+                    b.Navigation("OptionValues");
                 });
 
             modelBuilder.Entity("OpenPos.Modules.Catalog.Domain.TaxProfile", b =>

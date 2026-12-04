@@ -154,4 +154,11 @@
   <data name="PO_NOT_RECEIVABLE" xml:space="preserve"><value>The purchase order cannot receive goods</value></data>
   <data name="OVER_RECEIPT_NOT_ALLOWED" xml:space="preserve"><value>The receipt exceeds what is pending and needs authorization</value></data>
   <data name="RECEIPT_NOT_EDITABLE" xml:space="preserve"><value>The goods receipt status does not allow this action</value></data>
+  <data name="OPTIONS_LOCKED" xml:space="preserve"><value>The option axes cannot change in number or order</value></data>
+  <data name="OPTION_VALUE_IN_USE" xml:space="preserve"><value>An option value is in use by a variant</value></data>
+  <data name="VARIANT_COMBINATION_TAKEN" xml:space="preserve"><value>A variant with that option combination already exists</value></data>
+  <data name="VARIANT_IS_DEFAULT" xml:space="preserve"><value>The default variant cannot be archived</value></data>
+  <data name="LAST_ACTIVE_VARIANT" xml:space="preserve"><value>The last active variant cannot be archived</value></data>
+  <data name="PRODUCT_HAS_NO_OPTIONS" xml:space="preserve"><value>The product has no options</value></data>
+  <data name="VARIANT_LIMIT_EXCEEDED" xml:space="preserve"><value>The product exceeded the variant limit</value></data>
 </root>

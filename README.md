@@ -369,9 +369,14 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET, POST | `/categories` | `catalog.read`, `catalog.categories.manage` | Category tree |
 | PATCH, DELETE | `/categories/{id}` | `catalog.categories.manage` | Update (`If-Match`) and delete |
 | GET, POST | `/products` | `catalog.read`, `catalog.products.create` | Products with their variants and barcodes |
-| GET | `/products/{id}` | `catalog.read` | One product |
+| GET | `/products/{id}` | `catalog.read` | One product: `variant` is the default variant, `options` the option axes with their value ids, `variants` every non-deleted variant with its `option_values` |
+| PUT | `/products/{id}/options` | `catalog.products.update` | Replaces the option axes (0 to 3, each with 1 to 50 values), product `If-Match`; the axes are fixed once defined (`OPTIONS_LOCKED`), a value used by a variant stays (`OPTION_VALUE_IN_USE`) |
+| POST | `/products/{id}/variants` | `catalog.products.create` | Adds a variant with `option_values` by axis name (`{"Talla":"M","Color":"Rojo"}`), `sku?`, `price`, `cost`, `barcodes?`, `low_stock_threshold?`; `201` with the variant and `ETag` of the variant. `VARIANT_COMBINATION_TAKEN`, `PRODUCT_HAS_NO_OPTIONS`, `VARIANT_LIMIT_EXCEEDED` (100) |
+| POST | `/products/{id}/variants/generate` | `catalog.products.create` | `{ "price", "cost" }`: creates the combinations that are missing and returns the product |
 | PATCH | `/products/{id}` | `catalog.products.update` | Update, `If-Match` |
 | POST, DELETE | `/products/{id}/archive`, `/restore`, `/products/{id}` | `catalog.products.update` | Archive, restore, delete |
+| PATCH | `/variants/{id}` | `catalog.products.update` | Updates `sku`, `low_stock_threshold`, `barcodes` and `option_values` (re-combination), `If-Match` of the variant; price, cost and the derived `name_suffix` are not accepted |
+| POST | `/variants/{id}/archive`, `/restore`, `/make-default` | `catalog.products.update` | Archived variants leave the POS search and cannot be sold (`VARIANT_INACTIVE`); the default variant (`VARIANT_IS_DEFAULT`) and the last active one (`LAST_ACTIVE_VARIANT`) cannot be archived; the new default must be active |
 | PUT | `/variants/{id}/price` | `catalog.prices.update` | Changes price and cost, `If-Match` |
 | GET | `/variants/{id}/price-history` | `catalog.read` | Price history |
 | GET, POST | `/tax-rates`, `/tax-profiles` | `settings.taxes.manage` | Tax rates and profiles |
@@ -383,10 +388,17 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET | `/imports/{id}`, `/imports/{id}/errors.csv` | `catalog.import` | Job state and error report |
 | GET | `/imports/{id}/rows` | `catalog.import` | Validation result row by row (`status` VALID, ERROR or WARNING, `cursor`, `limit`); removed once the job is applied |
 | POST | `/imports/{id}/apply` | `catalog.import` | Applies a validated job in the background |
-| GET | `/exports/products.csv` | `catalog.export` | Catalog export |
+| GET | `/exports/products.csv` | `catalog.export` | Catalog export, one row per variant; the `options` column carries `Talla=M;Color=Rojo` and the import rejects rows where it is not empty (`OPTIONS_NOT_SUPPORTED`) |
 | GET | `/pos/lookup` | `pos.catalog.read` | Resolves a scanned code (barcode, SKU or scale barcode) |
-| GET | `/pos/search` | `pos.catalog.read` | Text search for the POS |
+| GET | `/pos/search` | `pos.catalog.read` | Text search for the POS (variants carry `option_values`; archived variants are not listed) |
 | GET | `/pos/catalog-snapshot` | `pos.catalog.read` | Changes since an opaque cursor, for offline caches |
+
+Product options and variants (CAT-02): the product is the concurrency root of its variants. Defining options gives the default variant the first value of
+every axis; each variant has exactly one value per axis, the combination is unique among non-deleted variants, and its `name_suffix` is derived from the
+values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing the default variant locks the product row and bumps its version (`ETag` of
+`GET /products/{id}`); `PUT /variants/{id}/price` keeps its own `If-Match`. Variants expose `option_values` as
+`[{ "option_id", "option", "value_id", "value" }]` in axis order. The catalog migration is `ProductOptionsAndVariantAttributes` (tables
+`product_options`, `product_option_values`, `variant_option_values`).
 
 ### Inventory
 

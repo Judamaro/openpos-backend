@@ -4,7 +4,7 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Endpoints;
 
 internal static class ImportExportEndpoints
 {
-    private static readonly string[] Columns = ["sku", "name", "category_path", "barcode", "price", "cost", "tax_profile", "track_stock", "sell_by", "uom", "low_stock_threshold", "status"];
+    private static readonly string[] Columns = ["sku", "name", "category_path", "barcode", "price", "cost", "tax_profile", "track_stock", "sell_by", "uom", "low_stock_threshold", "status", "options"];
 
     public static void MapImportExportEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -50,7 +50,7 @@ internal static class ImportExportEndpoints
             .RequirePermission(PermissionCodes.CatalogImport);
 
         endpoints.MapGet("/imports/templates/products.csv", () =>
-                Results.File(Encoding.UTF8.GetBytes(string.Join(',', Columns) + "\r\nBEB-0001,Gaseosa 400 ml,Bebidas > Gaseosas,7702004003508,3500.0000,2100.0000,IVA 19%,true,UNIT,unit,12.000,ACTIVE\r\n"), "text/csv", "products-template.csv"))
+                Results.File(Encoding.UTF8.GetBytes(string.Join(',', Columns) + "\r\nBEB-0001,Gaseosa 400 ml,Bebidas > Gaseosas,7702004003508,3500.0000,2100.0000,IVA 19%,true,UNIT,unit,12.000,ACTIVE,\r\n"), "text/csv", "products-template.csv"))
             .WithTags("Imports")
             .WithSummary("CSV template with the header and an example row")
             .RequirePermission(PermissionCodes.CatalogImport);
@@ -141,6 +141,7 @@ internal static class ImportExportEndpoints
                             csv.WriteField(row.Uom);
                             csv.WriteField(row.LowStockThreshold?.ToString("F3", CultureInfo.InvariantCulture) ?? string.Empty);
                             csv.WriteField(row.Status);
+                            csv.WriteField(row.Options);
                             await csv.NextRecordAsync();
                         }
 
@@ -150,7 +151,7 @@ internal static class ImportExportEndpoints
                     "products.csv");
             })
             .WithTags("Imports")
-            .WithSummary("Streams the catalog as CSV (same columns as the import); filter[category] includes subcategories, filter[status]=active|archived")
+            .WithSummary("Streams the catalog as CSV, one row per variant (same columns as the import plus options, written as Talla=M;Color=Rojo and not accepted by the import); filter[category] includes subcategories, filter[status]=active|archived")
             .RequirePermission(PermissionCodes.CatalogExport);
     }
 

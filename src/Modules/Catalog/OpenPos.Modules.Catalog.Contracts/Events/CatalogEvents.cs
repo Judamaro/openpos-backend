@@ -44,6 +44,36 @@ public sealed record ProductUpdated(Guid ProductId, Guid VariantId, IReadOnlyLis
 [IntegrationEventType("product.archived")]
 public sealed record ProductArchived(Guid ProductId, Guid VariantId, string Sku) : IIntegrationEvent;
 
+/// <summary>Published when a variant is added to a product (CAT-02).</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ProductId">The product.</param>
+/// <param name="Sku">The SKU of the variant.</param>
+/// <param name="NameSuffix">The suffix derived from the option values, or null.</param>
+[IntegrationEventType("variant.created")]
+public sealed record VariantCreated(Guid VariantId, Guid ProductId, string Sku, string? NameSuffix) : IIntegrationEvent;
+
+/// <summary>Published when a variant changes (SKU, threshold, barcodes, option values, default flag).</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ProductId">The product.</param>
+/// <param name="Sku">The SKU of the variant.</param>
+/// <param name="ChangedFields">The names of the fields that changed.</param>
+[IntegrationEventType("variant.updated")]
+public sealed record VariantUpdated(Guid VariantId, Guid ProductId, string Sku, IReadOnlyList<string> ChangedFields) : IIntegrationEvent;
+
+/// <summary>Published when a variant is archived.</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ProductId">The product.</param>
+/// <param name="Sku">The SKU of the variant.</param>
+[IntegrationEventType("variant.archived")]
+public sealed record VariantArchived(Guid VariantId, Guid ProductId, string Sku) : IIntegrationEvent;
+
+/// <summary>Published when an archived variant is restored.</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ProductId">The product.</param>
+/// <param name="Sku">The SKU of the variant.</param>
+[IntegrationEventType("variant.restored")]
+public sealed record VariantRestored(Guid VariantId, Guid ProductId, string Sku) : IIntegrationEvent;
+
 /// <summary>Published when the price or the cost of a variant changes.</summary>
 /// <param name="VariantId">The variant.</param>
 /// <param name="ProductId">The product.</param>

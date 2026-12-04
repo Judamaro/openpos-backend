@@ -49,7 +49,8 @@ internal class PosVariantRow
         CategoryId,
         ImageAssetId,
         ImageAssetId is { } asset ? $"/api/v1/assets/{asset}" : null,
-        null);
+        null,
+        []);
 }
 
 /// <summary>Dapper reads of the POS (CAT-04): search, single variant and the offline snapshot.</summary>
@@ -74,7 +75,13 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
             $"SELECT {Columns} {From} WHERE v.id = @variantId AND v.deleted_at IS NULL AND p.deleted_at IS NULL AND v.status = 'ACTIVE' AND p.status = 'ACTIVE'",
             new { variantId },
             cancellationToken);
-        return row?.ToDto();
+        return row is null ? null : (await WithOptionValues([row], cancellationToken))[0];
+    }
+
+    private async Task<IReadOnlyList<PosVariantDto>> WithOptionValues(IReadOnlyList<PosVariantRow> rows, CancellationToken cancellationToken)
+    {
+        var values = await OptionValueReader.LoadAsync(session, [.. rows.Select(row => row.Id)], cancellationToken);
+        return [.. rows.Select(row => values.TryGetValue(row.Id, out var list) ? row.ToDto() with { OptionValues = list } : row.ToDto())];
     }
 
     /// <summary>The pg_trgm index needs at least one trigram: shorter queries match every row of it, so the substring branch is skipped for them.</summary>
@@ -136,7 +143,7 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
                 limit,
             },
             cancellationToken);
-        return [.. rows.Select(row => row.ToDto())];
+        return await WithOptionValues([.. rows], cancellationToken);
     }
 
     public async Task<(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, SnapshotPosition? Last, bool HasMore)> SnapshotAsync(
@@ -160,7 +167,7 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
         var page = rows.Take(limit).ToList();
         var last = page.Count == 0 ? null : new SnapshotPosition(CatalogSql.Utc(page[^1].ChangedAt), page[^1].Id);
         return (
-            [.. page.Where(row => !row.Removed).Select(row => row.ToDto())],
+            await WithOptionValues([.. page.Where(row => !row.Removed)], cancellationToken),
             [.. page.Where(row => row.Removed).Select(row => row.Id)],
             last,
             rows.Count > limit);

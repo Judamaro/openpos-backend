@@ -21,6 +21,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Product options and variants with attributes (CAT-02): `PUT /products/{id}/options` defines up to 3 option axes (Talla, Color...) with up to 50
+  values each (axes fixed once defined: `OPTIONS_LOCKED`; a value used by a variant stays: `OPTION_VALUE_IN_USE`), `POST /products/{id}/variants` and
+  `POST /products/{id}/variants/generate` create one variant per combination (own SKU, barcodes, price, cost and threshold; at most 100 per product,
+  `VARIANT_COMBINATION_TAKEN`, `PRODUCT_HAS_NO_OPTIONS`, `VARIANT_LIMIT_EXCEEDED`), `PATCH /variants/{id}` edits SKU, threshold, barcodes and
+  re-combines, and `POST /variants/{id}/archive|restore|make-default` manage the lifecycle (`VARIANT_IS_DEFAULT`, `LAST_ACTIVE_VARIANT`). The product row
+  lock serializes variant changes and its version moves with them. `GET /products/{id}` adds `options` and `variants` (`variant` stays the default
+  variant), the POS search, lookup and catalog snapshot add `option_values` per variant and leave archived variants out, and the CSV export writes one row
+  per variant with an `options` column (`Talla=M;Color=Rojo`); the import does not create options and rejects rows with a non-empty `options` column
+  (`OPTIONS_NOT_SUPPORTED`). New events `variant.created`, `variant.updated`, `variant.archived` and `variant.restored`. Catalog migration
+  `ProductOptionsAndVariantAttributes` (three new tables with the standard audit columns, no change to existing ones).
 - Margin report (REP-04): `GET /reports/margin` with the dimensions of the sales report (default `category`, at most two) and the metrics `units`,
   `sales_count`, `net`, `cost`, `gross_margin` and `margin_pct` (two decimals, `null` when net is 0, computed from the totals for the totals row).
   It needs `reports.margin.read`, honors `basis=sale_date|accounting_date` (voids subtract their cost too), is audited on every request, JSON or

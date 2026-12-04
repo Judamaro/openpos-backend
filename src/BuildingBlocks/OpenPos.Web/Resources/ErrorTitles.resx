@@ -154,4 +154,11 @@
   <data name="PO_NOT_RECEIVABLE" xml:space="preserve"><value>La orden de compra no admite recepciones</value></data>
   <data name="OVER_RECEIPT_NOT_ALLOWED" xml:space="preserve"><value>Se recibe más de lo pendiente y se requiere autorización</value></data>
   <data name="RECEIPT_NOT_EDITABLE" xml:space="preserve"><value>El estado de la recepción no admite esta acción</value></data>
+  <data name="OPTIONS_LOCKED" xml:space="preserve"><value>Los ejes de opciones ya no se pueden cambiar en número ni orden</value></data>
+  <data name="OPTION_VALUE_IN_USE" xml:space="preserve"><value>Un valor de opción está en uso por una variante</value></data>
+  <data name="VARIANT_COMBINATION_TAKEN" xml:space="preserve"><value>Ya existe una variante con esa combinación de opciones</value></data>
+  <data name="VARIANT_IS_DEFAULT" xml:space="preserve"><value>No se puede archivar la variante por defecto</value></data>
+  <data name="LAST_ACTIVE_VARIANT" xml:space="preserve"><value>No se puede archivar la última variante activa</value></data>
+  <data name="PRODUCT_HAS_NO_OPTIONS" xml:space="preserve"><value>El producto no tiene opciones</value></data>
+  <data name="VARIANT_LIMIT_EXCEEDED" xml:space="preserve"><value>El producto superó el máximo de variantes</value></data>
 </root>

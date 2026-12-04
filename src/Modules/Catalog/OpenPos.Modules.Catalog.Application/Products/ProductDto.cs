@@ -18,6 +18,8 @@ namespace OpenPos.Modules.Catalog.Application.Products;
 /// <param name="ImageAssetId">The image asset, or null.</param>
 /// <param name="Status">The lifecycle status.</param>
 /// <param name="Variant">The default variant.</param>
+/// <param name="Options">The option axes of the product (empty when it has none).</param>
+/// <param name="Variants">Every variant that is not deleted, default first.</param>
 /// <param name="UpdatedAt">The last update.</param>
 /// <param name="Version">The version (ETag).</param>
 public sealed record ProductDto(
@@ -36,5 +38,7 @@ public sealed record ProductDto(
     Guid? ImageAssetId,
     ItemStatus Status,
     VariantDto Variant,
+    IReadOnlyList<ProductOptionDto> Options,
+    IReadOnlyList<VariantDto> Variants,
     DateTimeOffset UpdatedAt,
     int Version) : IVersioned;

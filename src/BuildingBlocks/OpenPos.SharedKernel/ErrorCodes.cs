@@ -404,6 +404,27 @@ public static class ErrorCodes
     /// <summary>Error code <c>RECEIPT_NOT_EDITABLE</c> (the goods receipt status does not allow the action); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string ReceiptNotEditable = "RECEIPT_NOT_EDITABLE";
 
+    /// <summary>Error code <c>OPTIONS_LOCKED</c> (the number and order of the option axes cannot change once defined); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string OptionsLocked = "OPTIONS_LOCKED";
+
+    /// <summary>Error code <c>OPTION_VALUE_IN_USE</c> (an option value is used by a variant); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string OptionValueInUse = "OPTION_VALUE_IN_USE";
+
+    /// <summary>Error code <c>VARIANT_COMBINATION_TAKEN</c> (another variant already has the combination of option values); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string VariantCombinationTaken = "VARIANT_COMBINATION_TAKEN";
+
+    /// <summary>Error code <c>VARIANT_IS_DEFAULT</c> (the default variant cannot be archived); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string VariantIsDefault = "VARIANT_IS_DEFAULT";
+
+    /// <summary>Error code <c>LAST_ACTIVE_VARIANT</c> (the last active variant cannot be archived); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string LastActiveVariant = "LAST_ACTIVE_VARIANT";
+
+    /// <summary>Error code <c>PRODUCT_HAS_NO_OPTIONS</c> (the product has no options); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string ProductHasNoOptions = "PRODUCT_HAS_NO_OPTIONS";
+
+    /// <summary>Error code <c>VARIANT_LIMIT_EXCEEDED</c> (the product reached the variant limit); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string VariantLimitExceeded = "VARIANT_LIMIT_EXCEEDED";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -542,6 +563,13 @@ public static class ErrorCodes
         [PoNotReceivable] = ErrorType.Conflict,
         [OverReceiptNotAllowed] = ErrorType.Forbidden,
         [ReceiptNotEditable] = ErrorType.Conflict,
+        [OptionsLocked] = ErrorType.Conflict,
+        [OptionValueInUse] = ErrorType.Conflict,
+        [VariantCombinationTaken] = ErrorType.Conflict,
+        [VariantIsDefault] = ErrorType.Conflict,
+        [LastActiveVariant] = ErrorType.Conflict,
+        [ProductHasNoOptions] = ErrorType.Validation,
+        [VariantLimitExceeded] = ErrorType.Validation,
         [InternalError] = ErrorType.Failure,
     };
 

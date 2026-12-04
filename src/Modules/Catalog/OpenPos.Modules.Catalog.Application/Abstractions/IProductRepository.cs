@@ -50,4 +50,44 @@ public interface IProductRepository
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The pairs found.</returns>
     Task<IReadOnlyList<(Product Product, ProductVariant Variant)>> GetByVariantIdsAsync(IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>Takes the row lock of a product (<c>SELECT ... FOR UPDATE</c>) until the end of the request transaction: the product is the concurrency root of its variants.</summary>
+    /// <param name="productId">The product id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when the product exists and is locked.</returns>
+    Task<bool> LockAsync(Guid productId, CancellationToken cancellationToken);
+
+    /// <summary>Finds the product of a variant without tracking anything.</summary>
+    /// <param name="variantId">The variant id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The product id, or null when the variant does not exist.</returns>
+    Task<Guid?> FindProductIdOfVariantAsync(Guid variantId, CancellationToken cancellationToken);
+
+    /// <summary>Gets the option axes of a product with their values, tracked, in position order.</summary>
+    /// <param name="productId">The product id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The options.</returns>
+    Task<IReadOnlyList<ProductOption>> GetOptionsAsync(Guid productId, CancellationToken cancellationToken);
+
+    /// <summary>Gets the variants of a product that are not deleted, tracked, with barcodes and option values; the default first.</summary>
+    /// <param name="productId">The product id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The variants.</returns>
+    Task<IReadOnlyList<ProductVariant>> GetVariantsAsync(Guid productId, CancellationToken cancellationToken);
+
+    /// <summary>Starts tracking an additional variant.</summary>
+    /// <param name="variant">The variant.</param>
+    void AddVariant(ProductVariant variant);
+
+    /// <summary>Starts tracking new option axes (and their values).</summary>
+    /// <param name="options">The options.</param>
+    void AddOptions(IEnumerable<ProductOption> options);
+
+    /// <summary>Deletes option axes (and their values).</summary>
+    /// <param name="options">The options.</param>
+    void RemoveOptions(IEnumerable<ProductOption> options);
+
+    /// <summary>Deletes option values that were taken out of tracked options.</summary>
+    /// <param name="values">The values.</param>
+    void RemoveOptionValues(IEnumerable<ProductOptionValue> values);
 }

@@ -10,7 +10,7 @@ internal sealed class VariantSalesVoidedConsumer(VariantSalesStatsProjector proj
     public Task HandleAsync(IntegrationEventEnvelope<SaleVoided> envelope, CancellationToken cancellationToken) =>
         projector.ApplyAsync(
             DateOnly.FromDateTime((envelope.Payload.CompletedAt ?? envelope.Payload.VoidedAt).UtcDateTime),
-            envelope.Payload.Lines.Select(line => (line.VariantId, line.Quantity)),
+            envelope.Payload.Lines.Where(line => !line.IsModifier).Select(line => (line.VariantId, line.Quantity)),
             -1,
             cancellationToken);
 }

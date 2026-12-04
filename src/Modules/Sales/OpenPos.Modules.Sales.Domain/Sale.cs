@@ -257,7 +257,18 @@ public sealed class Sale : AggregateRoot<Guid>
     /// Adds a variant: the same variant with the same price, no line discount and no note adds to the quantity of the existing line (POS-01
     /// RN-2); otherwise a new line, up to 500 per sale.
     /// </summary>
-    public Result<SaleLine> AddLine(LineSpec spec, decimal quantity, DateTimeOffset now)
+    public Result<SaleLine> AddLine(LineSpec spec, decimal quantity, DateTimeOffset now) => AddLine(spec, quantity, null, now);
+
+    /// <summary>
+    /// Adds a variant with the modifiers the cashier picked (CAT-05): every modifier becomes a sub-line that follows the quantity of the line. The line
+    /// merges into an existing one only when it carries exactly the same modifiers; sub-lines do not count for the line limit.
+    /// </summary>
+    /// <param name="spec">The variant and its snapshots.</param>
+    /// <param name="quantity">The quantity.</param>
+    /// <param name="modifiers">The modifiers already validated against the catalog, or null for none.</param>
+    /// <param name="now">The instant.</param>
+    /// <returns>The line (the parent of the sub-lines), or the error.</returns>
+    public Result<SaleLine> AddLine(LineSpec spec, decimal quantity, IReadOnlyList<ModifierSpec>? modifiers, DateTimeOffset now)
     {
         var editable = EnsureEditable();
         if (editable.IsFailure)
@@ -270,7 +281,8 @@ public sealed class Sale : AggregateRoot<Guid>
             return SaleErrors.InvalidUnitPrice();
         }
 
-        var existing = _lines.FirstOrDefault(line => line.CanMergeWith(spec));
+        var wanted = (modifiers ?? []).Select(modifier => modifier.OptionId).Order().ToList();
+        var existing = _lines.FirstOrDefault(line => line.CanMergeWith(spec) && ModifierIdsOf(line).SequenceEqual(wanted));
         SaleLine line;
         if (existing is not null)
         {
@@ -280,7 +292,7 @@ public sealed class Sale : AggregateRoot<Guid>
                 return merged.Error;
             }
 
-            existing.SetQuantity(existing.Quantity + quantity);
+            SetLineQuantity(existing, existing.Quantity + quantity);
             line = existing;
         }
         else
@@ -291,13 +303,19 @@ public sealed class Sale : AggregateRoot<Guid>
                 return valid.Error;
             }
 
-            if (_lines.Count >= QuantityRules.MaxLines)
+            if (_lines.Count(candidate => !candidate.IsModifier) >= QuantityRules.MaxLines)
             {
                 return SaleErrors.LineLimitExceeded();
             }
 
-            line = SaleLine.Create(Id, (_lines.Count == 0 ? 0 : _lines.Max(line => line.LineNo)) + 1, spec, quantity);
+            var next = (_lines.Count == 0 ? 0 : _lines.Max(candidate => candidate.LineNo)) + 1;
+            line = SaleLine.Create(Id, next, spec, quantity);
             _lines.Add(line);
+            foreach (var modifier in modifiers ?? [])
+            {
+                next++;
+                _lines.Add(SaleLine.CreateModifier(Id, next, line, modifier, quantity));
+            }
         }
 
         Changed(now);
@@ -315,7 +333,7 @@ public sealed class Sale : AggregateRoot<Guid>
 
         if (quantity == 0)
         {
-            _lines.Remove(found.Value);
+            RemoveWithModifiers(found.Value);
             Changed(now);
             return Result.Success();
         }
@@ -326,7 +344,7 @@ public sealed class Sale : AggregateRoot<Guid>
             return valid;
         }
 
-        found.Value.SetQuantity(quantity);
+        SetLineQuantity(found.Value, quantity);
         Changed(now);
         return Result.Success();
     }
@@ -343,7 +361,7 @@ public sealed class Sale : AggregateRoot<Guid>
             return found.Error;
         }
 
-        _lines.Remove(found.Value);
+        RemoveWithModifiers(found.Value);
         Changed(now);
         return Result.Success();
     }
@@ -716,7 +734,12 @@ public sealed class Sale : AggregateRoot<Guid>
                     DiscountKind.Amount when lineShares.TryGetValue((source.Id, index), out var share) && share > 0 => new DiscountInput(DiscountKind.Amount, share),
                     _ => null,
                 };
-                child._lines.Add(source.CreatePortion(child.Id, child._lines.Count + 1, item.Quantity, discount));
+                var portion = source.CreatePortion(child.Id, child._lines.Count + 1, item.Quantity, discount);
+                child._lines.Add(portion);
+                foreach (var modifier in _lines.Where(candidate => candidate.ParentLineId == source.Id).OrderBy(candidate => candidate.LineNo))
+                {
+                    child._lines.Add(modifier.CreateModifierPortion(child.Id, child._lines.Count + 1, portion, item.Quantity));
+                }
             }
 
             child.Recalculate();
@@ -742,7 +765,7 @@ public sealed class Sale : AggregateRoot<Guid>
             return SaleErrors.InvalidSplit("parts", $"between {MinSplitParts} and {MaxSplitParts} parts are needed");
         }
 
-        var assigned = _lines.ToDictionary(line => line.Id, _ => 0m);
+        var assigned = _lines.Where(line => !line.IsModifier).ToDictionary(line => line.Id, _ => 0m);
         for (var index = 0; index < parts.Count; index++)
         {
             var items = parts[index].Lines;
@@ -764,6 +787,11 @@ public sealed class Sale : AggregateRoot<Guid>
                     return SaleErrors.InvalidSplit($"parts[{index}].lines", $"line {item.LineId} does not belong to the sale");
                 }
 
+                if (line.IsModifier)
+                {
+                    return SaleErrors.LineIsModifier();
+                }
+
                 var valid = QuantityRules.Validate(item.Quantity, line.SellBy);
                 if (valid.IsFailure)
                 {
@@ -775,7 +803,7 @@ public sealed class Sale : AggregateRoot<Guid>
         }
 
         var shortfalls = _lines
-            .Where(line => assigned[line.Id] != line.Quantity)
+            .Where(line => !line.IsModifier && assigned[line.Id] != line.Quantity)
             .OrderBy(line => line.LineNo)
             .Select(line => new SplitShortfall(line.Id, line.Quantity, assigned[line.Id]))
             .ToList();
@@ -1005,8 +1033,26 @@ public sealed class Sale : AggregateRoot<Guid>
         }
 
         return _lines.FirstOrDefault(line => line.Id == lineId) is { } line
-            ? line
+            ? line.IsModifier ? SaleErrors.LineIsModifier() : line
             : SaleErrors.LineNotFound();
+    }
+
+    private List<Guid> ModifierIdsOf(SaleLine parent) =>
+        [.. _lines.Where(candidate => candidate.ParentLineId == parent.Id).Select(candidate => candidate.ModifierOptionId ?? Guid.Empty).Order()];
+
+    private void SetLineQuantity(SaleLine line, decimal quantity)
+    {
+        line.SetQuantity(quantity);
+        foreach (var modifier in _lines.Where(candidate => candidate.ParentLineId == line.Id))
+        {
+            modifier.SetQuantity(quantity);
+        }
+    }
+
+    private void RemoveWithModifiers(SaleLine line)
+    {
+        _lines.RemoveAll(candidate => candidate.ParentLineId == line.Id);
+        _lines.Remove(line);
     }
 
     private static Result ValidateDiscount(DiscountInput discount, decimal available)

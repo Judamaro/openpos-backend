@@ -73,7 +73,7 @@ internal sealed class ProductImportPlanner(IProductImportLookups lookups)
 {
     /// <summary>The columns of the CSV format, in export order.</summary>
     public static readonly IReadOnlyList<string> Columns =
-        ["sku", "name", "category_path", "barcode", "price", "cost", "tax_profile", "track_stock", "sell_by", "uom", "low_stock_threshold", "status"];
+        ["sku", "name", "category_path", "barcode", "price", "cost", "tax_profile", "track_stock", "sell_by", "uom", "low_stock_threshold", "status", "options"];
 
     /// <summary>Plans an import.</summary>
     /// <param name="document">The parsed file.</param>
@@ -134,6 +134,11 @@ internal sealed class ProductImportPlanner(IProductImportLookups lookups)
             void Warn(string column, string code, string message) => rowIssues.Add(new CsvIssue(row.RowNumber, column, code, message, true));
 
             var sku = Cell(row, "sku");
+            if (Present(row, header, "options") is { } optionsCell)
+            {
+                Error("options", "OPTIONS_NOT_SUPPORTED", $"The import does not create options or variants ('{optionsCell}'); define them with PUT /products/{{id}}/options and POST /products/{{id}}/variants");
+            }
+
             ExistingVariant? current = null;
             if (sku.Length == 0)
             {

@@ -194,7 +194,7 @@ internal sealed class SaleHandlers(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await events.PublishAsync(
-            new SaleDiscarded(sale.Id, sale.BranchId, sale.RegisterId, sale.CashSessionId, sale.CashierId, sale.Lines.Count, sale.Total, "MANUAL"),
+            new SaleDiscarded(sale.Id, sale.BranchId, sale.RegisterId, sale.CashSessionId, sale.CashierId, sale.Lines.Count(line => !line.IsModifier), sale.Total, "MANUAL"),
             sale.BranchId,
             cancellationToken);
         return await view.BuildAsync(sale, cancellationToken);

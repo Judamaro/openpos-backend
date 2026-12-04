@@ -77,6 +77,8 @@ internal sealed class ProductImportLookups(IDbSession session) : IProductImportL
         public decimal? LowStockThreshold { get; set; }
 
         public string Status { get; set; } = string.Empty;
+
+        public string Options { get; set; } = string.Empty;
     }
 }
 
@@ -107,7 +109,8 @@ internal sealed class ProductExportReader(IDbSession session) : IProductExportRe
             SELECT v.sku AS Sku, p.name AS Name, p.category_id AS CategoryId,
                    coalesce((SELECT string_agg(b.code, '|' ORDER BY b.created_at, b.code) FROM catalog.variant_barcodes b WHERE b.variant_id = v.id), '') AS Barcode,
                    v.price AS Price, v.cost AS Cost, p.tax_profile_id AS TaxProfileId, p.track_stock AS TrackStock, p.sell_by AS SellBy,
-                   p.uom AS Uom, v.low_stock_threshold AS LowStockThreshold, p.status AS Status
+                   p.uom AS Uom, v.low_stock_threshold AS LowStockThreshold, p.status AS Status,
+                   coalesce((SELECT string_agg(o.name || '=' || ov.value, ';' ORDER BY o.position) FROM catalog.variant_option_values vov JOIN catalog.product_options o ON o.id = vov.option_id JOIN catalog.product_option_values ov ON ov.id = vov.value_id WHERE vov.variant_id = v.id), '') AS Options
               FROM catalog.product_variants v JOIN catalog.products p ON p.id = v.product_id
              WHERE {string.Join(" AND ", where)}
              ORDER BY lower(v.sku)
@@ -127,7 +130,8 @@ internal sealed class ProductExportReader(IDbSession session) : IProductExportRe
                 row.SellBy,
                 row.Uom,
                 row.LowStockThreshold,
-                row.Status);
+                row.Status,
+                row.Options);
         }
     }
 
@@ -156,5 +160,7 @@ internal sealed class ProductExportReader(IDbSession session) : IProductExportRe
         public decimal? LowStockThreshold { get; set; }
 
         public string Status { get; set; } = string.Empty;
+
+        public string Options { get; set; } = string.Empty;
     }
 }

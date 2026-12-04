@@ -44,6 +44,23 @@ internal sealed class CatalogReader(IDbSession session, IOptions<ScaleBarcodeOpt
         return rows.ToDictionary(row => row.Id, row => row.Name);
     }
 
+    private sealed class ModifierOptionRow
+    {
+        public Guid OptionId { get; set; }
+
+        public Guid GroupId { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public decimal PriceDelta { get; set; }
+
+        public Guid? ConsumesVariantId { get; set; }
+
+        public decimal? ConsumesQuantity { get; set; }
+
+        public bool IsActive { get; set; }
+    }
+
     private sealed class CategoryNameRow
     {
         public Guid Id { get; set; }
@@ -119,6 +136,28 @@ internal sealed class CatalogReader(IDbSession session, IOptions<ScaleBarcodeOpt
         }
 
         return CodeLookupOutcome.NotFound;
+    }
+
+    public Task<IReadOnlyList<ModifierGroupInfo>> GetProductModifierGroupsAsync(Guid productId, CancellationToken cancellationToken = default) =>
+        ModifierGroupReader.LoadInfoAsync(session, productId, cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, ModifierOptionInfo>> GetModifierOptionsAsync(IReadOnlyCollection<Guid> optionIds, CancellationToken cancellationToken = default)
+    {
+        if (optionIds.Count == 0)
+        {
+            return new Dictionary<Guid, ModifierOptionInfo>();
+        }
+
+        var rows = await session.QueryAsync<ModifierOptionRow>(
+            """
+            SELECT o.id AS option_id, o.group_id, o.name, o.price_delta, o.consumes_variant_id, o.consumes_quantity,
+                   (o.status = 'ACTIVE' AND g.status = 'ACTIVE') AS is_active
+              FROM catalog.modifier_options o JOIN catalog.modifier_groups g ON g.id = o.group_id
+             WHERE o.id = ANY(@ids)
+            """,
+            new { ids = optionIds.ToArray() },
+            cancellationToken);
+        return rows.ToDictionary(row => row.OptionId, row => new ModifierOptionInfo(row.OptionId, row.GroupId, row.Name, row.PriceDelta, row.ConsumesVariantId, row.ConsumesQuantity, row.IsActive));
     }
 
     private async Task<List<Row>> ByBarcodeAsync(string code, CancellationToken cancellationToken) =>

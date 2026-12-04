@@ -139,6 +139,31 @@ internal static class ProductRules
             ? Result.Success()
             : ProductErrors.BarcodeTaken(clash.Code, clash.Sku);
     }
+
+    /// <summary>Generates the next free SKU of the prefix of the category (CAT-01 RN-1).</summary>
+    /// <param name="categories">The category repository.</param>
+    /// <param name="products">The product repository.</param>
+    /// <param name="skuSequence">The SKU sequence.</param>
+    /// <param name="categoryId">The category of the product, or null for the default prefix.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The SKU.</returns>
+    public static async Task<string> GenerateSkuAsync(ICategoryRepository categories, IProductRepository products, ISkuSequence skuSequence, Guid? categoryId, CancellationToken cancellationToken)
+    {
+        var prefix = SkuFormat.DefaultPrefix;
+        if (categoryId is { } id && await categories.GetAsync(id, cancellationToken) is { } category)
+        {
+            prefix = category.CodePrefix;
+        }
+
+        while (true)
+        {
+            var candidate = SkuFormat.Format(prefix, await skuSequence.NextAsync(prefix, cancellationToken));
+            if (!await products.SkuExistsAsync(candidate, null, cancellationToken))
+            {
+                return candidate;
+            }
+        }
+    }
 }
 
 /// <summary>Handles the product queries and commands (CAT-01).</summary>
@@ -227,7 +252,7 @@ internal sealed class ProductHandlers(
         var sku = input.Sku;
         if (string.IsNullOrWhiteSpace(sku))
         {
-            sku = await GenerateSku(command.CategoryId, cancellationToken);
+            sku = await ProductRules.GenerateSkuAsync(categories, products, skuSequence, command.CategoryId, cancellationToken);
         }
         else if (await products.SkuExistsAsync(sku.Trim(), null, cancellationToken))
         {
@@ -308,6 +333,11 @@ internal sealed class ProductHandlers(
 
         if (command.Variant is { } patch)
         {
+            if (patch.NameSuffix.IsSet && (await products.GetOptionsAsync(product.Id, cancellationToken)).Count > 0)
+            {
+                return ProductErrors.SuffixIsDerived();
+            }
+
             if (patch.Sku is not null && !string.Equals(patch.Sku.Trim(), variant.Sku, StringComparison.OrdinalIgnoreCase)
                 && await products.SkuExistsAsync(patch.Sku.Trim(), variant.Id, cancellationToken))
             {
@@ -381,7 +411,7 @@ internal sealed class ProductHandlers(
             return ProductErrors.NotFound();
         }
 
-        var variants = await products.GetByVariantIdsAsync([.. (await products.GetDefaultVariantAsync(product.Id, cancellationToken) is { } defaultVariant ? [defaultVariant.Id] : Array.Empty<Guid>())], cancellationToken);
+        var variants = (await products.GetVariantsAsync(product.Id, cancellationToken)).Select(variant => (product, variant)).ToList();
         var now = clock.UtcNow;
         foreach (var (_, variant) in variants)
         {
@@ -519,23 +549,5 @@ internal sealed class ProductHandlers(
         }
 
         return Result.Success();
-    }
-
-    private async Task<string> GenerateSku(Guid? categoryId, CancellationToken cancellationToken)
-    {
-        var prefix = SkuFormat.DefaultPrefix;
-        if (categoryId is { } id && await categories.GetAsync(id, cancellationToken) is { } category)
-        {
-            prefix = category.CodePrefix;
-        }
-
-        while (true)
-        {
-            var candidate = SkuFormat.Format(prefix, await skuSequence.NextAsync(prefix, cancellationToken));
-            if (!await products.SkuExistsAsync(candidate, null, cancellationToken))
-            {
-                return candidate;
-            }
-        }
     }
 }

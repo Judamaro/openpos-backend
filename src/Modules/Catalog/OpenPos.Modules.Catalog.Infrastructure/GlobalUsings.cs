@@ -30,6 +30,7 @@ global using OpenPos.Infrastructure.Persistence;
 global using OpenPos.Modules.Catalog.Application.Abstractions;
 global using OpenPos.Modules.Catalog.Application.Categories;
 global using OpenPos.Modules.Catalog.Application.Imports;
+global using OpenPos.Modules.Catalog.Application.Modifiers;
 global using OpenPos.Modules.Catalog.Application.Pos;
 global using OpenPos.Modules.Catalog.Application.Products;
 global using OpenPos.Modules.Catalog.Application.Taxes;

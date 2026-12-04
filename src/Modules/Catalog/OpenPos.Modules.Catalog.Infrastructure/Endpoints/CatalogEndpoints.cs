@@ -152,6 +152,115 @@ public sealed record UpdateProductRequest(
 /// <param name="Reason">Why the price changed (kept in the price history).</param>
 public sealed record ChangePriceRequest([property: MoneyString] decimal Price, [property: MoneyString] decimal? Cost, string? Reason);
 
+/// <summary>A value of an option in <c>PUT /products/{id}/options</c>.</summary>
+/// <param name="Id">Id of an existing value to rename or reorder; omit for a new value (an existing value with the same text is reused).</param>
+/// <param name="Value">Text of the value, 1 to 30 characters.</param>
+public sealed record OptionValueRequest(Guid? Id, string? Value);
+
+/// <summary>An option axis in <c>PUT /products/{id}/options</c>; its position in the list is its position and the order of its values is their order.</summary>
+/// <param name="Id">Id of the existing axis; omit for a new one.</param>
+/// <param name="Name">Name of the axis, 1 to 30 characters.</param>
+/// <param name="Values">Values of the axis, 1 to 50.</param>
+public sealed record OptionRequest(Guid? Id, string? Name, IReadOnlyList<OptionValueRequest>? Values);
+
+/// <summary>Body of <c>PUT /products/{id}/options</c>: the complete definition (an empty list removes the options of a product with a single variant).</summary>
+/// <param name="Options">The axes, at most 3.</param>
+public sealed record SetOptionsRequest(IReadOnlyList<OptionRequest>? Options);
+
+/// <summary>Body of <c>POST /products/{id}/variants</c>.</summary>
+/// <param name="Sku">SKU; generated from the category prefix when omitted.</param>
+/// <param name="Price">Selling price.</param>
+/// <param name="Cost">Unit cost; 0 when omitted.</param>
+/// <param name="LowStockThreshold">Low-stock alert threshold.</param>
+/// <param name="Barcodes">Barcodes of the variant.</param>
+/// <param name="OptionValues">Value of every axis by axis name, for example <c>{"Talla":"M","Color":"Rojo"}</c>.</param>
+public sealed record CreateProductVariantRequest(
+    string? Sku,
+    [property: MoneyString] decimal Price,
+    [property: MoneyString] decimal? Cost,
+    [property: QuantityString] decimal? LowStockThreshold,
+    IReadOnlyList<BarcodeInput>? Barcodes,
+    Dictionary<string, string>? OptionValues);
+
+/// <summary>Body of <c>POST /products/{id}/variants/generate</c>.</summary>
+/// <param name="Price">Selling price of the variants created.</param>
+/// <param name="Cost">Cost of the variants created; 0 when omitted.</param>
+public sealed record GenerateVariantsRequest([property: MoneyString] decimal Price, [property: MoneyString] decimal? Cost);
+
+/// <summary>PATCH body of a variant: absent leaves a field unchanged. Prices go through <c>PUT /variants/{id}/price</c>; the suffix is derived from the option values.</summary>
+/// <param name="Sku">New SKU.</param>
+/// <param name="LowStockThreshold">New low-stock threshold (null clears it).</param>
+/// <param name="Barcodes">Replacement list of barcodes.</param>
+/// <param name="OptionValues">New value of every axis by axis name (re-combination).</param>
+/// <param name="Price">Never accepted: prices change through <c>PUT /variants/{id}/price</c>.</param>
+/// <param name="Cost">Never accepted: costs change through <c>PUT /variants/{id}/price</c>.</param>
+/// <param name="NameSuffix">Never accepted: derived from the option values.</param>
+public sealed record PatchVariantRequest(
+    string? Sku,
+    Patchable<decimal?> LowStockThreshold,
+    IReadOnlyList<BarcodeInput>? Barcodes,
+    Dictionary<string, string>? OptionValues,
+    JsonElement? Price = null,
+    JsonElement? Cost = null,
+    JsonElement? NameSuffix = null)
+{
+    /// <summary>Rejects a body that carries a price, a cost or a name suffix.</summary>
+    /// <returns>A VALIDATION_FAILED error naming the offending fields, or null when the body is fine.</returns>
+    public Error? RejectFixedFields()
+    {
+        var fields = new List<FieldError>();
+        Add(fields, "price", Price, "Use PUT /variants/{id}/price to change prices and costs");
+        Add(fields, "cost", Cost, "Use PUT /variants/{id}/price to change prices and costs");
+        Add(fields, "name_suffix", NameSuffix, "The suffix is derived from the option values (option_values)");
+        return fields.Count == 0 ? null : Error.Validation(fields, "Prices, costs and the name suffix are not changed through PATCH /variants/{id}");
+    }
+
+    private static void Add(List<FieldError> fields, string field, JsonElement? value, string message)
+    {
+        if (value is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined })
+        {
+            fields.Add(new FieldError(field, "not_patchable", message));
+        }
+    }
+}
+
+/// <summary>An option of a modifier group in the create and patch bodies.</summary>
+/// <param name="Id">Id of an existing option to update (PATCH); omit for a new one.</param>
+/// <param name="Name">Name, 1 to 60 characters.</param>
+/// <param name="PriceDelta">Amount added to the price, 0 or more; read like the price (according to <c>prices_include_tax</c>).</param>
+/// <param name="ConsumesVariantId">Variant whose stock the option consumes; goes with <c>consumes_quantity</c>.</param>
+/// <param name="ConsumesQuantity">Quantity consumed per unit of the parent line, greater than 0 with at most 3 decimals.</param>
+/// <param name="SortOrder">Position among the options; the position in the list when omitted.</param>
+public sealed record ModifierOptionRequest(
+    Guid? Id,
+    string? Name,
+    [property: MoneyString] decimal? PriceDelta,
+    Guid? ConsumesVariantId,
+    [property: QuantityString] decimal? ConsumesQuantity,
+    int? SortOrder)
+{
+    internal ModifierOptionInput ToInput() => new(Id, Name ?? string.Empty, PriceDelta ?? 0m, ConsumesVariantId, ConsumesQuantity, SortOrder);
+}
+
+/// <summary>Body of <c>POST /modifier-groups</c>.</summary>
+/// <param name="Id">Optional client-generated identifier.</param>
+/// <param name="Name">Name of the group, 1 to 60 characters.</param>
+/// <param name="MinSelect">Least options the cashier must pick, 0 or more.</param>
+/// <param name="MaxSelect">Most options the cashier may pick, 1 or more and not less than <c>min_select</c>.</param>
+/// <param name="Options">The options, 1 to 30.</param>
+public sealed record CreateModifierGroupRequest(Guid? Id, string? Name, int? MinSelect, int? MaxSelect, IReadOnlyList<ModifierOptionRequest>? Options);
+
+/// <summary>PATCH body of a modifier group: absent leaves a field unchanged; when <c>options</c> is present it replaces the options (those with an id are updated, new ones are created, absent ones are archived).</summary>
+/// <param name="Name">New name.</param>
+/// <param name="MinSelect">New minimum.</param>
+/// <param name="MaxSelect">New maximum.</param>
+/// <param name="Options">The complete options.</param>
+public sealed record UpdateModifierGroupRequest(string? Name, int? MinSelect, int? MaxSelect, IReadOnlyList<ModifierOptionRequest>? Options);
+
+/// <summary>Body of <c>PUT /products/{id}/modifier-groups</c>.</summary>
+/// <param name="GroupIds">The active groups in presentation order, at most 10.</param>
+public sealed record SetModifierGroupsRequest(IReadOnlyList<Guid>? GroupIds);
+
 internal static class CatalogEndpoints
 {
     public static void MapCatalogEndpoints(this IEndpointRouteBuilder endpoints)
@@ -263,9 +372,75 @@ internal static class CatalogEndpoints
             .WithSummary("Restores an archived product")
             .RequirePermission(PermissionCodes.CatalogProductsUpdate);
 
+        products.MapPut("/{id:guid}/options", async (Guid id, SetOptionsRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(
+                    new SetProductOptionsCommand(
+                        id,
+                        version.Value,
+                        [.. (body.Options ?? []).Select(option => new OptionInput(option.Id, option.Name ?? string.Empty, [.. (option.Values ?? []).Select(value => new OptionValueInput(value.Id, value.Value ?? string.Empty))]))]),
+                    ct)).ToHttpResult())
+            .WithSummary("Replaces the option axes (0 to 3, each with 1 to 50 values) and returns the product; requires the product's If-Match. Once defined, axes cannot be added, removed or reordered (OPTIONS_LOCKED) and a value used by a variant cannot be removed (OPTION_VALUE_IN_USE)")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate)
+            .WithIfMatch();
+
+        products.MapPost("/{id:guid}/variants", async (Guid id, CreateProductVariantRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new CreateVariantCommand(id, body.Sku, body.Price, body.Cost, body.LowStockThreshold, body.Barcodes, body.OptionValues), ct))
+                .ToCreatedResult(_ => $"/api/v1/products/{id}"))
+            .WithSummary("Adds a variant with a value for every option axis (VARIANT_COMBINATION_TAKEN, PRODUCT_HAS_NO_OPTIONS, VARIANT_LIMIT_EXCEEDED at 100); SKU generated when omitted; bumps the product version")
+            .RequirePermission(PermissionCodes.CatalogProductsCreate);
+
+        products.MapPost("/{id:guid}/variants/generate", async (Guid id, GenerateVariantsRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new GenerateVariantsCommand(id, body.Price, body.Cost ?? 0m), ct)).ToHttpResult())
+            .WithSummary("Creates the combinations of option values that have no variant yet with the given price and cost and returns the product (VARIANT_LIMIT_EXCEEDED at 100)")
+            .RequirePermission(PermissionCodes.CatalogProductsCreate);
+
         products.MapDelete("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new DeleteProductCommand(id), ct)).ToHttpResult())
             .WithSummary("Soft-deletes a product (its SKU and barcodes become reusable)")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        products.MapPut("/{id:guid}/modifier-groups", async (Guid id, SetModifierGroupsRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new SetProductModifierGroupsCommand(id, body.GroupIds ?? []), ct)).ToHttpResult())
+            .WithSummary("Replaces the modifier groups of a product (ordered, at most 10, only active groups: MODIFIER_GROUP_INACTIVE; MODIFIER_CONSUMPTION_INVALID when one of its variants is consumed by a modifier option) and returns the product")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        var modifierGroups = endpoints.MapGroup("/modifier-groups").WithTags("Modifiers");
+
+        modifierGroups.MapGet("/", async ([FromQuery(Name = "filter[status]")] string? status, IDispatcher dispatcher, CancellationToken ct) =>
+                ParseStatus(status) is { IsFailure: true } bad
+                    ? bad.Error.ToProblem()
+                    : (await dispatcher.Query(new ListModifierGroupsQuery(ParseStatus(status).Value), ct)).ToHttpResult(list => Results.Ok(new { data = list, next_cursor = (string?)null })))
+            .WithSummary("Lists the modifier groups with their options (filter[status]=active|archived)")
+            .RequirePermission(PermissionCodes.CatalogRead);
+
+        modifierGroups.MapPost("/", async (CreateModifierGroupRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(
+                    new CreateModifierGroupCommand(body.Id, body.Name ?? string.Empty, body.MinSelect ?? 0, body.MaxSelect ?? 1, [.. (body.Options ?? []).Select(option => option.ToInput())]),
+                    ct)).ToCreatedResult(value => $"/api/v1/modifier-groups/{value.Id}"))
+            .WithSummary("Creates a modifier group with 1 to 30 options (price_delta, optional consumption of an ingredient variant: MODIFIER_CONSUMPTION_INVALID)")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        modifierGroups.MapGet("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new GetModifierGroupQuery(id), ct)).ToHttpResult())
+            .WithSummary("A modifier group with its options, archived ones included (ETag carries the version)")
+            .RequirePermission(PermissionCodes.CatalogRead);
+
+        modifierGroups.MapPatch("/{id:guid}", async (Guid id, UpdateModifierGroupRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(
+                    new UpdateModifierGroupCommand(id, version.Value, body.Name, body.MinSelect, body.MaxSelect, body.Options is null ? null : [.. body.Options.Select(option => option.ToInput())]),
+                    ct)).ToHttpResult())
+            .WithSummary("Updates a modifier group; options replace the current ones (with id: update, new: create, absent: archive); requires If-Match")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate)
+            .WithIfMatch();
+
+        modifierGroups.MapPost("/{id:guid}/archive", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ArchiveModifierGroupCommand(id), ct)).ToHttpResult())
+            .WithSummary("Archives a modifier group: it disappears from the products and the POS; existing sales keep their snapshots")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        modifierGroups.MapPost("/{id:guid}/restore", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new RestoreModifierGroupCommand(id), ct)).ToHttpResult())
+            .WithSummary("Restores an archived modifier group")
             .RequirePermission(PermissionCodes.CatalogProductsUpdate);
 
         var variants = endpoints.MapGroup("/variants").WithTags("Products");
@@ -275,6 +450,29 @@ internal static class CatalogEndpoints
             .WithSummary("Changes the price and optionally the cost (sensitive, audited, appends price_history); requires the variant's If-Match")
             .RequirePermission(PermissionCodes.CatalogPricesUpdate)
             .WithIfMatch();
+
+        variants.MapPatch("/{id:guid}", async (Guid id, PatchVariantRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                body.RejectFixedFields() is { } rejected
+                ? rejected.ToProblem()
+                : (await dispatcher.Send(new UpdateVariantCommand(id, version.Value, body.Sku, body.LowStockThreshold, body.Barcodes, body.OptionValues), ct)).ToHttpResult())
+            .WithSummary("Updates a variant's SKU, threshold, barcodes and option values (re-combination, VARIANT_COMBINATION_TAKEN); requires the variant's If-Match")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate)
+            .WithIfMatch();
+
+        variants.MapPost("/{id:guid}/archive", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ArchiveVariantCommand(id), ct)).ToHttpResult())
+            .WithSummary("Archives a variant: it leaves the POS search and cannot be sold (VARIANT_IS_DEFAULT, LAST_ACTIVE_VARIANT)")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        variants.MapPost("/{id:guid}/restore", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new RestoreVariantCommand(id), ct)).ToHttpResult())
+            .WithSummary("Restores an archived variant")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+
+        variants.MapPost("/{id:guid}/make-default", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new MakeVariantDefaultCommand(id), ct)).ToHttpResult())
+            .WithSummary("Makes an active variant the default one of its product (the previous default stops being it)")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
 
         variants.MapGet("/{id:guid}/price-history", async (
                     Guid id,

@@ -43,6 +43,10 @@ internal sealed class SaleLineConfiguration : IEntityTypeConfiguration<SaleLine>
         builder.HasMany(line => line.Taxes).WithOne().HasForeignKey(tax => tax.SaleLineId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(line => line.Taxes).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        builder.Property(line => line.IsModifier).HasDefaultValue(false);
+        builder.HasOne<SaleLine>().WithMany().HasForeignKey(line => line.ParentLineId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasIndex(line => line.ParentLineId);
+
         builder.HasIndex(line => new { line.SaleId, line.LineNo }).IsUnique();
         builder.HasIndex(line => line.VariantId);
     }

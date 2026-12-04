@@ -100,6 +100,21 @@ public sealed class ProductImportPlannerTests
     }
 
     [Fact]
+    public async Task A_row_with_options_is_rejected_and_an_empty_options_cell_is_fine()
+    {
+        var plan = await Planner().PlanAsync(
+            Document(["sku", "name", "price", "options"], ["N-1", "Camiseta", "5", "Talla=M;Color=Rojo"], ["N-2", "Gorra", "5", ""]),
+            ImportMode.Upsert,
+            Strict,
+            default);
+
+        Assert.Equal(new[] { RowAction.Invalid, RowAction.Create }, plan.Rows.Select(row => row.Action));
+        var issue = plan.Issues.Single();
+        Assert.Equal((2, "options", "OPTIONS_NOT_SUPPORTED", false), (issue.Row, issue.Column, issue.Code, issue.IsWarning));
+        Assert.DoesNotContain(plan.Issues, item => item.Code == "UNKNOWN_COLUMN_IGNORED");
+    }
+
+    [Fact]
     public async Task Category_paths_are_created_once_and_planned_in_parent_first_order()
     {
         var options = new ImportOptions(',', false, true);

@@ -15,6 +15,7 @@ namespace OpenPos.Modules.Catalog.Application.Abstractions;
 /// <param name="Uom">The unit of measure.</param>
 /// <param name="LowStockThreshold">The low-stock threshold, or null.</param>
 /// <param name="Status">The lifecycle status.</param>
+/// <param name="Options">The option values of the variant as <c>Talla=M;Color=Rojo</c>, empty for a product without options.</param>
 public sealed record ProductExportRow(
     string Sku,
     string Name,
@@ -27,4 +28,5 @@ public sealed record ProductExportRow(
     string SellBy,
     string Uom,
     decimal? LowStockThreshold,
-    string Status);
+    string Status,
+    string Options);

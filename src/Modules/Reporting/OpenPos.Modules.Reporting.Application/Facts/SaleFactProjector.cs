@@ -3,7 +3,7 @@
 namespace OpenPos.Modules.Reporting.Application.Facts;
 
 /// <summary>
-/// Turns a sale into fact rows (pure). Used by the consumers of <c>sale.completed</c> / <c>sale.voided</c>, by the nightly rebuild and by the live
+/// Turns a sale into fact rows (pure). The modifier sub-lines of a line (CAT-05) add money and cost to the row of the variant of their parent but no units and no counts. Used by the consumers of <c>sale.completed</c> / <c>sale.voided</c>, by the nightly rebuild and by the live
 /// reading of today for the dashboard, so the three can never disagree on what a sale contributes.
 /// </summary>
 public static class SaleFactProjector
@@ -40,17 +40,18 @@ public static class SaleFactProjector
                 CashierId = sale.CashierId,
                 VariantId = line.VariantId,
                 CategoryId = categoryOf.GetValueOrDefault(line.VariantId) ?? FactKeys.NoCategory,
-                Units = line.Quantity,
+                Units = line.IsModifier ? 0m : line.Quantity,
                 Gross = line.GrossAmount,
                 Discounts = line.DiscountAmount + line.DocumentDiscountShare,
                 Net = line.NetAmount,
                 Tax = line.TaxAmount,
                 Total = line.Total,
                 Cost = decimal.Round((line.UnitCost ?? 0m) * line.Quantity, 4, MidpointRounding.AwayFromZero),
-                VariantSalesCount = 1,
+                VariantSalesCount = line.IsModifier ? 0 : 1,
             };
             if (row is null)
             {
+                // A modifier sub-line adds its money and cost to the row of the variant of its parent (it comes after the parent, so the row exists).
                 rows.Add(contribution);
             }
             else

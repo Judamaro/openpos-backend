@@ -59,7 +59,8 @@ internal sealed class SaleFactReader(IDbSession session)
                 """
                 SELECT id AS LineId, sale_id AS SaleId, line_no AS LineNo, variant_id AS VariantId, sku_snapshot AS Sku, name_snapshot AS Name, quantity AS Quantity,
                        unit_price AS UnitPrice, unit_cost_snapshot AS UnitCost, gross_amount AS GrossAmount, discount_amount AS DiscountAmount,
-                       document_discount_share AS DocumentDiscountShare, net_amount AS NetAmount, tax_amount AS TaxAmount, total AS Total
+                       document_discount_share AS DocumentDiscountShare, net_amount AS NetAmount, tax_amount AS TaxAmount, total AS Total,
+                       is_modifier AS IsModifier, parent_line_id AS ParentLineId
                   FROM sales.sale_lines WHERE sale_id = ANY(@ids) ORDER BY sale_id, line_no
                 """,
                 new { ids },
@@ -85,7 +86,7 @@ internal sealed class SaleFactReader(IDbSession session)
                     header.Currency,
                     Utc(header.CompletedAt!.Value),
                     header.VoidedAt is { } voided ? Utc(voided) : null,
-                    [.. lines[header.Id].Select(line => line.ToEvent())],
+                    [.. ToEvents(lines[header.Id].ToList())],
                     [.. payments[header.Id].Select(payment => payment.ToEvent())]);
             }
 
@@ -97,6 +98,12 @@ internal sealed class SaleFactReader(IDbSession session)
             afterAt = DateTime.SpecifyKind(headers[^1].SortAt, DateTimeKind.Utc);
             afterId = headers[^1].Id;
         }
+    }
+
+    private static IEnumerable<SaleCompletedLine> ToEvents(List<LineRow> rows)
+    {
+        var numbers = rows.ToDictionary(row => row.LineId, row => row.LineNo);
+        return rows.Select(row => row.ToEvent(row.ParentLineId is { } parent && numbers.TryGetValue(parent, out var number) ? number : null));
     }
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc), TimeSpan.Zero);
@@ -156,8 +163,12 @@ internal sealed class SaleFactReader(IDbSession session)
 
         public decimal Total { get; set; }
 
-        public SaleCompletedLine ToEvent() => new(
-            LineId, LineNo, VariantId, Sku, Name, Quantity, UnitPrice, UnitCost, GrossAmount, DiscountAmount, DocumentDiscountShare, NetAmount, TaxAmount, Total, []);
+        public bool IsModifier { get; set; }
+
+        public Guid? ParentLineId { get; set; }
+
+        public SaleCompletedLine ToEvent(int? parentLineNo) => new(
+            LineId, LineNo, VariantId, Sku, Name, Quantity, UnitPrice, UnitCost, GrossAmount, DiscountAmount, DocumentDiscountShare, NetAmount, TaxAmount, Total, [], IsModifier, parentLineNo);
     }
 
     private sealed class PaymentRow

@@ -41,6 +41,26 @@ public sealed class SaleFactProjectorTests
     }
 
     [Fact]
+    public void Project_WithModifierSubLines_AddsMoneyAndCostToTheParentRowWithoutUnitsOrCounts()
+    {
+        var parent = Line(1, Coffee, 2, 36000m, 0m, cost: 1000m);
+        var extra = Line(2, Coffee, 2, 4000m, 0m, cost: 500m) with { IsModifier = true, ParentLineNo = 1 };
+        var free = Line(3, Coffee, 2, 1m, 0m) with { IsModifier = true, ParentLineNo = 1, UnitPrice = 0m, NetAmount = 0m, GrossAmount = 0m, Total = 0m };
+        var sale = Sale(new DateTimeOffset(2026, 3, 10, 15, 0, 0, TimeSpan.Zero), [parent, extra, free], [Payment(Cash, "Efectivo", 40000m)]);
+
+        var facts = SaleFactProjector.Project(sale, Bogota, Categories);
+
+        var row = Assert.Single(facts.Sales);
+        Assert.Equal(2m, row.Units);
+        Assert.Equal(40000m, row.Net);
+        Assert.Equal(40000m, row.Total);
+        Assert.Equal(2000m + 1000m, row.Cost);
+        Assert.Equal(1, row.SalesCount);
+        Assert.Equal(1, row.VariantSalesCount);
+        Assert.Equal(1, row.CategorySalesCount);
+    }
+
+    [Fact]
     public void Project_WithUncategorizedVariant_UsesTheSentinelCategory()
     {
         var sale = Sale(new DateTimeOffset(2026, 3, 10, 15, 0, 0, TimeSpan.Zero), [Line(1, Cup, 1, 3000m, 570m)], [Payment(Cash, "Efectivo", 3570m)]);

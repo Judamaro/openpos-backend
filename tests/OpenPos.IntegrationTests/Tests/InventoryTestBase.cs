@@ -89,8 +89,11 @@ public abstract class InventoryTestBase(OpenPosFixture fixture) : CatalogTestBas
     /// <summary>Calls the sale contract like Sales will: in a scope of its own, with whatever transaction the call opens.</summary>
     protected Task<T> WithLedgerAsync<T>(Func<IInventoryLedger, Task<T>> action) => WithScopeAsync(sp => action(sp.GetRequiredService<IInventoryLedger>()));
 
-    protected Task<OpenPos.SharedKernel.Results.Result<IReadOnlyList<SaleStockLine>>> SellAsync(Guid branchId, Guid saleId, bool offline, params (Guid VariantId, decimal Quantity)[] lines) =>
-        WithLedgerAsync(ledger => ledger.RecordSaleAsync(new SaleStockRequest(branchId, saleId, offline, [.. lines.Select(line => new SaleStockLineRequest(line.VariantId, line.Quantity))])));
+    protected async Task<OpenPos.SharedKernel.Results.Result<IReadOnlyList<SaleStockLine>>> SellAsync(Guid branchId, Guid saleId, bool offline, params (Guid VariantId, decimal Quantity)[] lines)
+    {
+        var result = await WithLedgerAsync(ledger => ledger.RecordSaleAsync(new SaleStockRequest(branchId, saleId, offline, [.. lines.Select(line => new SaleStockLineRequest(line.VariantId, line.Quantity))])));
+        return result.IsSuccess ? OpenPos.SharedKernel.Results.Result<IReadOnlyList<SaleStockLine>>.Success(result.Value.Lines) : result.Error;
+    }
 
     protected static async Task<(string Code, JsonNode Body)> ProblemAsync(HttpResponseMessage response)
     {

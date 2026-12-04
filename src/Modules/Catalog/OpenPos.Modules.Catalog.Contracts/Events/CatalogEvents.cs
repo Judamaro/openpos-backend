@@ -44,6 +44,36 @@ public sealed record ProductUpdated(Guid ProductId, Guid VariantId, IReadOnlyLis
 [IntegrationEventType("product.archived")]
 public sealed record ProductArchived(Guid ProductId, Guid VariantId, string Sku) : IIntegrationEvent;
 
+/// <summary>Published when a variant is added to a product (CAT-02).</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ProductId">The product.</param>
+/// <param name="Sku">The SKU of the variant.</param>
+/// <param name="NameSuffix">The suffix derived from the option values, or null.</param>
+[IntegrationEventType("variant.created")]
+public sealed record VariantCreated(Guid VariantId, Guid ProductId, string Sku, string? NameSuffix) : IIntegrationEvent;
+
+/// <summary>Published when a variant changes (SKU, threshold, barcodes, option values, default flag).</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ProductId">The product.</param>
+/// <param name="Sku">The SKU of the variant.</param>
+/// <param name="ChangedFields">The names of the fields that changed.</param>
+[IntegrationEventType("variant.updated")]
+public sealed record VariantUpdated(Guid VariantId, Guid ProductId, string Sku, IReadOnlyList<string> ChangedFields) : IIntegrationEvent;
+
+/// <summary>Published when a variant is archived.</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ProductId">The product.</param>
+/// <param name="Sku">The SKU of the variant.</param>
+[IntegrationEventType("variant.archived")]
+public sealed record VariantArchived(Guid VariantId, Guid ProductId, string Sku) : IIntegrationEvent;
+
+/// <summary>Published when an archived variant is restored.</summary>
+/// <param name="VariantId">The variant.</param>
+/// <param name="ProductId">The product.</param>
+/// <param name="Sku">The SKU of the variant.</param>
+[IntegrationEventType("variant.restored")]
+public sealed record VariantRestored(Guid VariantId, Guid ProductId, string Sku) : IIntegrationEvent;
+
 /// <summary>Published when the price or the cost of a variant changes.</summary>
 /// <param name="VariantId">The variant.</param>
 /// <param name="ProductId">The product.</param>
@@ -68,3 +98,23 @@ public sealed record PriceChanged(Guid VariantId, Guid ProductId, string Sku, [p
 /// <param name="Skipped">The rows skipped.</param>
 [IntegrationEventType("import.completed")]
 public sealed record ImportCompleted(Guid JobId, string Type, string Mode, int TotalRows, int Created, int Updated, int Unchanged, int Skipped) : IIntegrationEvent;
+
+/// <summary>Published when a modifier group is created (CAT-05).</summary>
+/// <param name="GroupId">The group.</param>
+/// <param name="Name">The name of the group.</param>
+/// <param name="OptionCount">The number of options.</param>
+[IntegrationEventType("modifier_group.created")]
+public sealed record ModifierGroupCreated(Guid GroupId, string Name, int OptionCount) : IIntegrationEvent;
+
+/// <summary>Published when a modifier group changes (fields, options, restore).</summary>
+/// <param name="GroupId">The group.</param>
+/// <param name="Name">The name of the group.</param>
+/// <param name="ChangedFields">The names of the fields that changed.</param>
+[IntegrationEventType("modifier_group.updated")]
+public sealed record ModifierGroupUpdated(Guid GroupId, string Name, IReadOnlyList<string> ChangedFields) : IIntegrationEvent;
+
+/// <summary>Published when a modifier group is archived.</summary>
+/// <param name="GroupId">The group.</param>
+/// <param name="Name">The name of the group.</param>
+[IntegrationEventType("modifier_group.archived")]
+public sealed record ModifierGroupArchived(Guid GroupId, string Name) : IIntegrationEvent;

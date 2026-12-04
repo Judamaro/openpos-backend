@@ -22,6 +22,8 @@ internal sealed class ProductVariantConfiguration : IEntityTypeConfiguration<Pro
         builder.HasOne<Product>().WithMany().HasForeignKey(variant => variant.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(variant => variant.Barcodes).WithOne().HasForeignKey(variant => variant.VariantId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(variant => variant.Barcodes).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.HasMany(variant => variant.OptionValues).WithOne().HasForeignKey(item => item.VariantId).OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(variant => variant.OptionValues).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.HasQueryFilter(variant => variant.DeletedAt == null);
         builder.ToTable(table => table.HasCheckConstraint("ck_product_variants_price", "price >= 0 AND cost >= 0"));
 

@@ -18,6 +18,8 @@ namespace OpenPos.Modules.Catalog.Application.Pos;
 /// <param name="ImageAssetId">The image asset, or null.</param>
 /// <param name="ImageUrl">The URL of the image, or null.</param>
 /// <param name="StockAvailable">The stock available at the branch of the caller, or null.</param>
+/// <param name="OptionValues">The value of each option axis of the variant (empty for a product without options).</param>
+/// <param name="ModifierGroups">The active modifier groups of the product with their active options, in presentation order (CAT-05).</param>
 public sealed record PosVariantDto(
     Guid Id,
     Guid ProductId,
@@ -33,7 +35,9 @@ public sealed record PosVariantDto(
     Guid? CategoryId,
     Guid? ImageAssetId,
     string? ImageUrl,
-    [property: QuantityString] decimal? StockAvailable);
+    [property: QuantityString] decimal? StockAvailable,
+    IReadOnlyList<VariantOptionValueDto> OptionValues,
+    IReadOnlyList<ModifierGroupDto> ModifierGroups);
 
 /// <summary>The result of a code lookup at the POS.</summary>
 /// <param name="Variant">The item found.</param>

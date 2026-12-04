@@ -49,6 +49,29 @@ internal sealed class VariantResolver(ICatalogReader catalog)
     }
 }
 
+/// <summary>Resolves the modifiers a line asks for against the active groups assigned to its product (CAT-05 RN-4).</summary>
+/// <param name="catalog">The catalog.</param>
+internal sealed class ModifierResolver(ICatalogReader catalog)
+{
+    /// <summary>Validates the option ids and returns the modifiers in presentation order.</summary>
+    /// <param name="productId">The product of the variant being sold.</param>
+    /// <param name="optionIds">The option ids the client sent, or null.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The modifiers, or MODIFIERS_INVALID.</returns>
+    public async Task<Result<IReadOnlyList<ModifierSpec>>> ResolveAsync(Guid productId, IReadOnlyList<Guid>? optionIds, CancellationToken cancellationToken)
+    {
+        var groups = await catalog.GetProductModifierGroupsAsync(productId, cancellationToken);
+        if (groups.Count == 0 && (optionIds is null || optionIds.Count == 0))
+        {
+            return Result<IReadOnlyList<ModifierSpec>>.Success([]);
+        }
+
+        return ModifierSelection.Resolve(
+            [.. groups.Select(group => new ModifierGroupRule(group.GroupId, group.Name, group.MinSelect, group.MaxSelect, [.. group.Options.Select(option => new ModifierOptionRule(option.OptionId, option.Name, option.PriceDelta))]))],
+            optionIds);
+    }
+}
+
 /// <summary>Builds the snapshots of a line: the variant data and the tax profile valid at an instant (CFG-05 RN-3/RN-4).</summary>
 /// <param name="taxes">The taxes.</param>
 internal sealed class LineSpecFactory(ITaxResolver taxes)

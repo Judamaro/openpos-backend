@@ -24,8 +24,9 @@ internal sealed class InventoryLedger(
     private const string ReceiptSource = "GOODS_RECEIPT";
 
     /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<SaleStockLine>>> RecordSaleAsync(SaleStockRequest request, CancellationToken cancellationToken = default)
+    public async Task<Result<SaleStockResult>> RecordSaleAsync(SaleStockRequest request, CancellationToken cancellationToken = default)
     {
+        var consumptions = request.Consumptions ?? [];
         if (request.Lines.Count == 0)
         {
             return StockLevelErrors.SaleLinesRequired();
@@ -40,43 +41,62 @@ internal sealed class InventoryLedger(
             }
         }
 
-        var variants = await catalog.GetVariantsAsync([.. request.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
-        foreach (var line in request.Lines)
+        for (var index = 0; index < consumptions.Count; index++)
         {
-            if (!variants.ContainsKey(line.VariantId))
+            var quantity = consumptions[index].Quantity;
+            if (quantity <= 0 || decimal.Round(quantity, 3) != quantity)
             {
-                return StockLevelErrors.VariantNotFound(line.VariantId);
+                return StockLevelErrors.InvalidSaleQuantity(request.Lines.Count + index);
+            }
+        }
+
+        var variants = await catalog.GetVariantsAsync([.. request.Lines.Select(line => line.VariantId).Concat(consumptions.Select(item => item.VariantId)).Distinct()], cancellationToken);
+        foreach (var variantId in request.Lines.Select(line => line.VariantId).Concat(consumptions.Select(item => item.VariantId)))
+        {
+            if (!variants.ContainsKey(variantId))
+            {
+                return StockLevelErrors.VariantNotFound(variantId);
             }
         }
 
         await using var scope = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
 
-        var recorded = (await store.GetMovementsBySourceAsync(SaleSource, request.SaleId, cancellationToken)).Where(movement => movement.Type == MovementType.Sale).ToList();
-        Dictionary<Guid, decimal> costs;
+        var recorded = (await store.GetMovementsBySourceAsync(SaleSource, request.SaleId, cancellationToken))
+            .Where(movement => movement.Type is MovementType.Sale or MovementType.ModifierConsumption)
+            .ToList();
+        Dictionary<Guid, decimal> costs = [];
+        Dictionary<Guid, decimal> consumptionCostsByVariant = [];
+        Dictionary<Guid, decimal> consumptionCostsByLine = [];
         if (recorded.Count > 0)
         {
             // Called again for the same sale (a retry of the caller): report what was recorded instead of selling the stock twice.
-            costs = recorded.ToDictionary(movement => movement.VariantId, movement => movement.UnitCost);
+            costs = recorded.Where(movement => movement.Type == MovementType.Sale).ToDictionary(movement => movement.VariantId, movement => movement.UnitCost);
+            consumptionCostsByVariant = recorded.Where(movement => movement.Type == MovementType.ModifierConsumption).GroupBy(movement => movement.VariantId).ToDictionary(group => group.Key, group => group.First().UnitCost);
         }
         else
         {
-            var tracked = request.Lines
+            var intents = request.Lines
                 .Where(line => variants[line.VariantId].TrackStock)
                 .GroupBy(line => line.VariantId)
                 .Select(group => new MovementIntent(group.Key, MovementType.Sale, -group.Sum(line => line.Quantity), null, SaleSource, request.SaleId, null, null))
                 .ToList();
+            intents.AddRange(consumptions
+                .Where(item => variants[item.VariantId].TrackStock)
+                .Select(item => new MovementIntent(item.VariantId, MovementType.ModifierConsumption, -item.Quantity, null, SaleSource, request.SaleId, null, null, item.SaleLineId)));
 
-            costs = [];
-            if (tracked.Count > 0)
+            if (intents.Count > 0)
             {
-                var prepared = await engine.PrepareAsync(new PostingRequest(request.BranchId, request.OfflineOrigin, tracked), cancellationToken);
+                var prepared = await engine.PrepareAsync(new PostingRequest(request.BranchId, request.OfflineOrigin, intents), cancellationToken);
                 if (prepared.IsFailure)
                 {
                     return prepared.Error;
                 }
 
                 await engine.CommitAsync(prepared.Value, cancellationToken);
-                costs = prepared.Value.Movements.ToDictionary(planned => planned.Movement.VariantId, planned => planned.Applied.UnitCost);
+                costs = prepared.Value.Movements.Where(planned => planned.Movement.Type == MovementType.Sale).ToDictionary(planned => planned.Movement.VariantId, planned => planned.Applied.UnitCost);
+                consumptionCostsByLine = prepared.Value.Movements
+                    .Where(planned => planned.Intent.CorrelationId is not null)
+                    .ToDictionary(planned => planned.Intent.CorrelationId!.Value, planned => planned.Applied.UnitCost);
             }
         }
 
@@ -92,13 +112,25 @@ internal sealed class InventoryLedger(
                     : new SaleStockLine(line.VariantId, line.Quantity, variant.Cost, false);
             }),
         ];
-        return Result<IReadOnlyList<SaleStockLine>>.Success(lines);
+        IReadOnlyList<SaleStockConsumption> consumed =
+        [
+            .. consumptions.Select(item =>
+            {
+                var variant = variants[item.VariantId];
+                return variant.TrackStock
+                    ? new SaleStockConsumption(item.SaleLineId, item.VariantId, item.Quantity, consumptionCostsByLine.TryGetValue(item.SaleLineId, out var cost) ? cost : consumptionCostsByVariant.GetValueOrDefault(item.VariantId), true)
+                    : new SaleStockConsumption(item.SaleLineId, item.VariantId, item.Quantity, variant.Cost, false);
+            }),
+        ];
+        return new SaleStockResult(lines, consumed);
     }
 
     /// <inheritdoc />
     public async Task<Result> ReverseSaleAsync(Guid saleId, CancellationToken cancellationToken = default)
     {
-        var sold = (await store.GetMovementsBySourceAsync(SaleSource, saleId, cancellationToken)).Where(movement => movement.Type == MovementType.Sale).ToList();
+        var sold = (await store.GetMovementsBySourceAsync(SaleSource, saleId, cancellationToken))
+            .Where(movement => movement.Type is MovementType.Sale or MovementType.ModifierConsumption)
+            .ToList();
         if (sold.Count == 0)
         {
             return Result.Success();

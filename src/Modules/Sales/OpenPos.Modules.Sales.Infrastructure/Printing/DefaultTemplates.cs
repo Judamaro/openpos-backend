@@ -38,11 +38,21 @@ internal static class DefaultTemplates
     private const string Lines80 =
         """
         {{#lines}}
+        {{#is_modifier}}
+        {{#has_amount}}
+        {{#cols}}  + {{name}}|{{total}}{{/cols}}
+        {{/has_amount}}
+        {{^has_amount}}
+          + {{name}}
+        {{/has_amount}}
+        {{/is_modifier}}
+        {{^is_modifier}}
         {{name}}
         {{#cols}}  {{quantity}} x {{unit_price}}|{{total}}{{/cols}}
         {{#has_discount}}
         {{#cols}}  Descuento|-{{discount}}{{/cols}}
         {{/has_discount}}
+        {{/is_modifier}}
         {{/lines}}
         {{rule}}
         {{#cols}}Subtotal|{{subtotal}}{{/cols}}
@@ -75,11 +85,21 @@ internal static class DefaultTemplates
     private const string Lines58 =
         """
         {{#lines}}
+        {{#is_modifier}}
+        {{#has_amount}}
+        {{#cols}}  + {{name}}|{{total}}{{/cols}}
+        {{/has_amount}}
+        {{^has_amount}}
+          + {{name}}
+        {{/has_amount}}
+        {{/is_modifier}}
+        {{^is_modifier}}
         {{name}}
         {{#cols}}{{quantity}} x {{unit_price}}|{{total}}{{/cols}}
         {{#has_discount}}
         {{#cols}}Desc.|-{{discount}}{{/cols}}
         {{/has_discount}}
+        {{/is_modifier}}
         {{/lines}}
         {{rule}}
         {{#cols}}Subtotal|{{subtotal}}{{/cols}}

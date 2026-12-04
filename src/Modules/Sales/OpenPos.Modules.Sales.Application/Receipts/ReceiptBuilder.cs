@@ -55,7 +55,7 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
             sale.Currency,
             business.CurrencySymbol,
             sale.MinorUnits,
-            [.. sale.Lines.OrderBy(line => line.LineNo).Select(line => new ReceiptLine(line.Sku, line.Name, line.Quantity, line.Uom, line.UnitPrice, line.DiscountAmount + line.DocumentDiscountShare, line.TaxAmount, line.Total, line.Note))],
+            [.. sale.Lines.OrderBy(line => line.LineNo).Select(line => new ReceiptLine(line.Sku, line.Name, line.Quantity, line.Uom, line.UnitPrice, line.DiscountAmount + line.DocumentDiscountShare, line.TaxAmount, line.Total, line.Note, line.IsModifier))],
             sale.Subtotal,
             sale.DiscountTotal,
             [.. sale.TaxBreakdown.Select(entry => new ReceiptTax(entry.Name, entry.Rate, entry.TaxableBase, entry.TaxAmount, entry.Type == TaxRateType.FixedPerUnit))],

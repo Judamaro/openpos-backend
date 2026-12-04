@@ -55,6 +55,8 @@ internal static class ReceiptTemplateData
                 ["total"] = Money(line.Total),
                 ["note"] = PrintMarkers.Clean(line.Note),
                 ["has_note"] = !string.IsNullOrWhiteSpace(line.Note),
+                ["is_modifier"] = line.IsModifier,
+                ["has_amount"] = line.IsModifier && line.UnitPrice > 0,
             }).ToList(),
             ["subtotal"] = Money(document.Subtotal),
             ["discount_total"] = Money(document.DiscountTotal),

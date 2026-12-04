@@ -23,7 +23,7 @@ internal sealed class SaleCompletedStatsConsumer(CustomerStatsStore store) : IIn
             sale.Total,
             sale.CompletedAt,
             sale.Currency,
-            [.. sale.Lines.Select(line => new StatLine(line.VariantId, line.Sku, line.Name, line.Quantity))],
+            [.. sale.Lines.Where(line => !line.IsModifier).Select(line => new StatLine(line.VariantId, line.Sku, line.Name, line.Quantity))],
             cancellationToken);
     }
 }

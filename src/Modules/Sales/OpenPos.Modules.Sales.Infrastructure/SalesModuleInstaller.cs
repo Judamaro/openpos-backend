@@ -30,6 +30,7 @@ public sealed class SalesModuleInstaller : IModuleInstaller
 
         services.AddScoped<VariantResolver>();
         services.AddScoped<LineSpecFactory>();
+        services.AddScoped<ModifierResolver>();
         services.AddScoped<PricingSettingsProvider>();
         services.AddScoped<SaleAccess>();
         services.AddScoped<SaleViewBuilder>();

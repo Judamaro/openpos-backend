@@ -13,6 +13,10 @@ public static class SaleErrors
     /// <returns>NOT_FOUND.</returns>
     public static Error LineNotFound() => Error.NotFound("Sale line not found");
 
+    /// <summary>A modifier sub-line cannot be edited, deleted or discounted directly (CAT-05 RN-5).</summary>
+    /// <returns>LINE_IS_MODIFIER.</returns>
+    public static Error LineIsModifier() => Error.From(ErrorCodes.LineIsModifier, detail: "A modifier line follows its parent line: change the parent line instead");
+
     /// <summary>The variant does not exist or was deleted.</summary>
     /// <returns>NOT_FOUND.</returns>
     public static Error VariantNotFound() => Error.NotFound("Variant not found");

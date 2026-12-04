@@ -9,6 +9,7 @@ public sealed class ProductVariant : AggregateRoot<Guid>
     public const decimal MaxMoney = 999_999_999_999_999m;
 
     private readonly List<VariantBarcode> _barcodes = [];
+    private readonly List<VariantOptionValue> _optionValues = [];
 
     /// <summary>Required by Entity Framework Core.</summary>
     private ProductVariant()
@@ -45,6 +46,9 @@ public sealed class ProductVariant : AggregateRoot<Guid>
     /// <summary>Gets the barcodes of the variant.</summary>
     public IReadOnlyList<VariantBarcode> Barcodes => _barcodes;
 
+    /// <summary>Gets the value of the variant on each option axis (empty for a product without options).</summary>
+    public IReadOnlyList<VariantOptionValue> OptionValues => _optionValues;
+
     /// <summary>Creates the default variant of a product.</summary>
     /// <param name="productId">The product.</param>
     /// <param name="sku">The SKU.</param>
@@ -55,7 +59,30 @@ public sealed class ProductVariant : AggregateRoot<Guid>
     /// <param name="nameSuffix">The name suffix, or null.</param>
     /// <param name="id">A client-supplied id, or null to generate one.</param>
     /// <returns>The variant, or the validation error.</returns>
-    public static Result<ProductVariant> CreateDefault(Guid productId, string sku, decimal price, decimal cost, bool allowZeroPrice, decimal? lowStockThreshold, string? nameSuffix = null, Guid? id = null)
+    public static Result<ProductVariant> CreateDefault(Guid productId, string sku, decimal price, decimal cost, bool allowZeroPrice, decimal? lowStockThreshold, string? nameSuffix = null, Guid? id = null) =>
+        Build(productId, sku, price, cost, allowZeroPrice, lowStockThreshold, nameSuffix, id, isDefault: true);
+
+    /// <summary>Creates an additional (non-default) variant of a product that has options.</summary>
+    /// <param name="productId">The product.</param>
+    /// <param name="sku">The SKU.</param>
+    /// <param name="price">The selling price.</param>
+    /// <param name="cost">The cost.</param>
+    /// <param name="allowZeroPrice">Whether a zero price is allowed.</param>
+    /// <param name="lowStockThreshold">The low-stock threshold, or null for none.</param>
+    /// <param name="selections">The value of each option axis; the name suffix is derived from them.</param>
+    /// <returns>The variant, or the validation error.</returns>
+    public static Result<ProductVariant> CreateWithOptions(Guid productId, string sku, decimal price, decimal cost, bool allowZeroPrice, decimal? lowStockThreshold, IReadOnlyList<OptionSelection> selections)
+    {
+        var created = Build(productId, sku, price, cost, allowZeroPrice, lowStockThreshold, VariantCombinations.Suffix(selections), null, isDefault: false);
+        if (created.IsSuccess)
+        {
+            created.Value.AssignOptionValues(selections);
+        }
+
+        return created;
+    }
+
+    private static Result<ProductVariant> Build(Guid productId, string sku, decimal price, decimal cost, bool allowZeroPrice, decimal? lowStockThreshold, string? nameSuffix, Guid? id, bool isDefault)
     {
         var validated = ValidateMoney(price, cost, allowZeroPrice);
         if (validated.IsFailure)
@@ -77,7 +104,7 @@ public sealed class ProductVariant : AggregateRoot<Guid>
             NameSuffix = string.IsNullOrWhiteSpace(nameSuffix) ? null : nameSuffix.Trim(),
             Price = price,
             Cost = cost,
-            IsDefault = true,
+            IsDefault = isDefault,
         };
         var threshold = variant.ApplyThreshold(Patchable<decimal?>.Of(lowStockThreshold));
         return threshold.IsFailure ? threshold.Error : variant;
@@ -222,11 +249,88 @@ public sealed class ProductVariant : AggregateRoot<Guid>
             ? Result.Success()
             : SetBarcodes([.. _barcodes.Select(existing => new Barcode(existing.Code, existing.Symbology)), barcode]);
 
-    /// <summary>Archives the variant.</summary>
+    /// <summary>Archives the variant (the product archive goes through here too; the default and last-active rules live in <see cref="CanArchive"/>).</summary>
     public void Archive() => Status = ItemStatus.Archived;
 
     /// <summary>Restores the variant.</summary>
     public void Restore() => Status = ItemStatus.Active;
+
+    /// <summary>Checks the rules of archiving a single variant of a product (CAT-02 RN-7).</summary>
+    /// <param name="activeSiblings">The other variants of the product that are active and not deleted.</param>
+    /// <returns>Success, VARIANT_IS_DEFAULT for the default variant or LAST_ACTIVE_VARIANT when no other variant is active.</returns>
+    public Result CanArchive(int activeSiblings) =>
+        IsDefault ? ProductErrors.VariantIsDefault() : activeSiblings == 0 ? ProductErrors.LastActiveVariant() : Result.Success();
+
+    /// <summary>Marks the variant as the default one of its product; it must be active.</summary>
+    /// <returns>Success, or VARIANT_INACTIVE when the variant is archived.</returns>
+    public Result MakeDefault()
+    {
+        if (Status != ItemStatus.Active)
+        {
+            return ProductErrors.VariantNotActive();
+        }
+
+        IsDefault = true;
+        return Result.Success();
+    }
+
+    /// <summary>Clears the default flag (another variant became the default).</summary>
+    public void LoseDefault() => IsDefault = false;
+
+    /// <summary>The combination of the variant as a uniqueness key.</summary>
+    /// <returns>The key; empty for a variant without option values.</returns>
+    public string CombinationKey() => VariantCombinations.Key(_optionValues.Select(item => item.ValueId));
+
+    /// <summary>Sets the value of every option axis and derives the name suffix from them.</summary>
+    /// <param name="selections">The value of each axis.</param>
+    /// <returns>True when the values or the suffix changed.</returns>
+    public bool AssignOptionValues(IReadOnlyList<OptionSelection> selections)
+    {
+        var changed = false;
+        foreach (var selection in selections)
+        {
+            var current = _optionValues.FirstOrDefault(item => item.OptionId == selection.Option.Id);
+            if (current is null)
+            {
+                _optionValues.Add(new VariantOptionValue(Id, selection.Option.Id, selection.Value.Id));
+                changed = true;
+            }
+            else if (current.ValueId != selection.Value.Id)
+            {
+                current.ValueId = selection.Value.Id;
+                changed = true;
+            }
+        }
+
+        changed |= SetDerivedSuffix(VariantCombinations.Suffix(selections));
+        return changed;
+    }
+
+    /// <summary>Removes the option values of the variant (the options of the product were removed) and clears the derived suffix.</summary>
+    /// <returns>The rows removed, for the persistence layer.</returns>
+    public IReadOnlyList<VariantOptionValue> ClearOptionValues()
+    {
+        var removed = _optionValues.ToList();
+        _optionValues.Clear();
+        SetDerivedSuffix(null);
+        return removed;
+    }
+
+    /// <summary>Recomputes the name suffix from the current option values after a value was renamed.</summary>
+    /// <param name="selections">The current selection of the variant.</param>
+    /// <returns>True when the suffix changed.</returns>
+    public bool RefreshSuffix(IReadOnlyList<OptionSelection> selections) => SetDerivedSuffix(VariantCombinations.Suffix(selections));
+
+    private bool SetDerivedSuffix(string? suffix)
+    {
+        if (NameSuffix == suffix)
+        {
+            return false;
+        }
+
+        NameSuffix = suffix;
+        return true;
+    }
 
     /// <summary>Marks the variant as deleted and releases its barcodes.</summary>
     /// <param name="now">The deletion instant.</param>
@@ -234,6 +338,7 @@ public sealed class ProductVariant : AggregateRoot<Guid>
     {
         DeletedAt = now;
         _barcodes.Clear();
+        _optionValues.Clear();
     }
 
     private Result ApplyThreshold(Patchable<decimal?> threshold)

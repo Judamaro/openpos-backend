@@ -244,6 +244,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | `products` | id, category_id, name, brand, tax_profile_id, track_stock, sell_by, uom, allow_zero_price, allow_negative_stock, no_discount, status, version |
 | `product_variants` | id, product_id, sku, price, cost, is_default, low_stock_threshold, status, version |
 | `variant_barcodes` | id, variant_id, code, symbology |
+| `modifier_groups`, `modifier_options`, `product_modifier_groups` | Modifier groups (name, min and max selection, status), their options (price delta, optional consumed variant and quantity) and the groups assigned to a product |
 | `price_history` | variant_id, old_price, new_price, old_cost, new_cost, changed_by, changed_at |
 | `tax_rates`, `tax_profiles`, `tax_profile_rates` | Rates (percent or fixed per unit, compound, validity period), profiles and the ordered rates of a profile |
 | `import_jobs` | id, mode, status, row counters, file_asset_id, error_report_asset_id, claimed_at |
@@ -294,7 +295,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | Table | Main columns |
 | --- | --- |
 | `sales` | id, branch_id, register_id, cash_session_id, cashier_id, customer_id, status, ticket_number, currency, subtotal, discount_total, tax_total, total, rounding_adjustment, paid_total, change_total, completed_at, voided_at, void_reason, authorized_by, parked_at, parked_by, parked_label, split_from_id, split_into, version |
-| `sale_lines` | id, sale_id, line_no, variant_id, sku and name snapshots, quantity, unit_price, unit_cost_snapshot, discount, net_amount, tax_amount, total, tax_profile_snapshot |
+| `sale_lines` | id, sale_id, line_no, parent_line_id, is_modifier, modifier_option_id, variant_id, sku and name snapshots, quantity, unit_price, unit_cost_snapshot, discount, net_amount, tax_amount, total, tax_profile_snapshot |
 | `sale_line_taxes` | sale_line_id, tax_rate_id, sequence, name, rate, base, amount |
 | `payments` | id, sale_id, cash_session_id, method_id, kind_snapshot, position, amount, tendered_amount, change_amount, reference, card_brand, last4, status |
 | `printers`, `print_templates` | Printers per branch (connection, paper width, codepage) and receipt templates |
@@ -369,9 +370,18 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET, POST | `/categories` | `catalog.read`, `catalog.categories.manage` | Category tree |
 | PATCH, DELETE | `/categories/{id}` | `catalog.categories.manage` | Update (`If-Match`) and delete |
 | GET, POST | `/products` | `catalog.read`, `catalog.products.create` | Products with their variants and barcodes |
-| GET | `/products/{id}` | `catalog.read` | One product |
+| GET | `/products/{id}` | `catalog.read` | One product: `variant` is the default variant, `options` the option axes with their value ids, `variants` every non-deleted variant with its `option_values` |
+| GET, POST | `/modifier-groups` | `catalog.read`, `catalog.products.update` | Modifier groups with their options (`price_delta`, optional `consumes_variant_id` and `consumes_quantity`) and `min_select`/`max_select`; `MODIFIER_CONSUMPTION_INVALID` |
+| GET, PATCH | `/modifier-groups/{id}` | `catalog.read`, `catalog.products.update` | PATCH updates name, range and options (with `id` updates, without `id` creates, absent ones are archived), `If-Match` |
+| POST | `/modifier-groups/{id}/archive`, `/restore` | `catalog.products.update` | Archived groups leave the products and the POS |
+| PUT | `/products/{id}/modifier-groups` | `catalog.products.update` | Replaces the ordered groups of a product (up to 10; `MODIFIER_GROUP_INACTIVE`) |
+| PUT | `/products/{id}/options` | `catalog.products.update` | Replaces the option axes (0 to 3, each with 1 to 50 values), product `If-Match`; the axes are fixed once defined (`OPTIONS_LOCKED`), a value used by a variant stays (`OPTION_VALUE_IN_USE`) |
+| POST | `/products/{id}/variants` | `catalog.products.create` | Adds a variant with `option_values` by axis name (`{"Talla":"M","Color":"Rojo"}`), `sku?`, `price`, `cost`, `barcodes?`, `low_stock_threshold?`; `201` with the variant and `ETag` of the variant. `VARIANT_COMBINATION_TAKEN`, `PRODUCT_HAS_NO_OPTIONS`, `VARIANT_LIMIT_EXCEEDED` (100) |
+| POST | `/products/{id}/variants/generate` | `catalog.products.create` | `{ "price", "cost" }`: creates the combinations that are missing and returns the product |
 | PATCH | `/products/{id}` | `catalog.products.update` | Update, `If-Match` |
 | POST, DELETE | `/products/{id}/archive`, `/restore`, `/products/{id}` | `catalog.products.update` | Archive, restore, delete |
+| PATCH | `/variants/{id}` | `catalog.products.update` | Updates `sku`, `low_stock_threshold`, `barcodes` and `option_values` (re-combination), `If-Match` of the variant; price, cost and the derived `name_suffix` are not accepted |
+| POST | `/variants/{id}/archive`, `/restore`, `/make-default` | `catalog.products.update` | Archived variants leave the POS search and cannot be sold (`VARIANT_INACTIVE`); the default variant (`VARIANT_IS_DEFAULT`) and the last active one (`LAST_ACTIVE_VARIANT`) cannot be archived; the new default must be active |
 | PUT | `/variants/{id}/price` | `catalog.prices.update` | Changes price and cost, `If-Match` |
 | GET | `/variants/{id}/price-history` | `catalog.read` | Price history |
 | GET, POST | `/tax-rates`, `/tax-profiles` | `settings.taxes.manage` | Tax rates and profiles |
@@ -383,10 +393,17 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET | `/imports/{id}`, `/imports/{id}/errors.csv` | `catalog.import` | Job state and error report |
 | GET | `/imports/{id}/rows` | `catalog.import` | Validation result row by row (`status` VALID, ERROR or WARNING, `cursor`, `limit`); removed once the job is applied |
 | POST | `/imports/{id}/apply` | `catalog.import` | Applies a validated job in the background |
-| GET | `/exports/products.csv` | `catalog.export` | Catalog export |
+| GET | `/exports/products.csv` | `catalog.export` | Catalog export, one row per variant; the `options` column carries `Talla=M;Color=Rojo` and the import rejects rows where it is not empty (`OPTIONS_NOT_SUPPORTED`) |
 | GET | `/pos/lookup` | `pos.catalog.read` | Resolves a scanned code (barcode, SKU or scale barcode) |
-| GET | `/pos/search` | `pos.catalog.read` | Text search for the POS |
+| GET | `/pos/search` | `pos.catalog.read` | Text search for the POS (variants carry `option_values`; archived variants are not listed) |
 | GET | `/pos/catalog-snapshot` | `pos.catalog.read` | Changes since an opaque cursor, for offline caches |
+
+Product options and variants (CAT-02): the product is the concurrency root of its variants. Defining options gives the default variant the first value of
+every axis; each variant has exactly one value per axis, the combination is unique among non-deleted variants, and its `name_suffix` is derived from the
+values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing the default variant locks the product row and bumps its version (`ETag` of
+`GET /products/{id}`); `PUT /variants/{id}/price` keeps its own `If-Match`. Variants expose `option_values` as
+`[{ "option_id", "option", "value_id", "value" }]` in axis order. The catalog migration is `ProductOptionsAndVariantAttributes` (tables
+`product_options`, `product_option_values`, `variant_option_values`).
 
 ### Inventory
 
@@ -466,13 +483,13 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | POST | `/sales/{id}/customer`, `/discard` | `sales.create` | Assigns the customer or discards a DRAFT, `If-Match` |
 | POST | `/sales/{id}/park`, `/resume` | `sales.create` | Parks a DRAFT (at most 20 per register) or resumes it from the same register, `If-Match` |
 | POST | `/sales/{id}/split` | `sales.create` | Splits a DRAFT into 2 to 10 child DRAFT sales, `If-Match`, `Idempotency-Key` |
-| POST, PATCH, DELETE | `/sales/{id}/lines`, `/lines/{lineId}` | `sales.create` | Add, change quantity or price, remove; `sales.price.override` and `sales.line.remove_after_print` (handler), `If-Match` |
+| POST, PATCH, DELETE | `/sales/{id}/lines`, `/lines/{lineId}` | `sales.create` | Add (with `modifiers: [option_id]`, `MODIFIERS_INVALID`; each option is a sub-line that follows the parent, `LINE_IS_MODIFIER` when changed directly), change quantity or price, remove; `sales.price.override` and `sales.line.remove_after_print` (handler), `If-Match` |
 | PUT, DELETE | `/sales/{id}/lines/{lineId}/discount`, `/sales/{id}/discount` | `sales.discount.apply` | Line and document discount; above the role limit `sales.discount.apply_above_limit` (handler), `If-Match` |
 | GET | `/discount-reasons` | `sales.discount.apply` | Discount reasons |
 | POST | `/pricing/preview` | `pos.catalog.read` | Runs the totals engine without persisting anything |
 | POST | `/sales/{id}/complete` | `sales.create` | Checkout: payments, stock, ticket, cash ledger; `If-Match`, `Idempotency-Key` |
 | POST | `/sales/{id}/void` | `sales.create` + `sales.void` (handler) | Voids a COMPLETED sale; `sales.void.closed_session` for a closed session, `Idempotency-Key` |
-| GET | `/sales/{id}/receipt` | `sales.create` | Receipt as JSON, or `format=text` or `escpos` for a printer |
+| GET | `/sales/{id}/receipt` | `sales.create` | Receipt as JSON, or `format=text` or `escpos` for a printer; modifier sub-lines print under their parent with `+` and the amount when it is above zero |
 | POST | `/sales/{id}/reprint` | `sales.create` + `sales.receipt.reprint` (handler) | Receipt copy; the last sale of the open session is free |
 | POST | `/sales/{id}/print-status` | `sales.create` | The client reports `PRINTED` or `FAILED` |
 | GET | `/void-reasons` | (auth) | Void reasons |

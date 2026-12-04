@@ -12,6 +12,7 @@ namespace OpenPos.Modules.Sales.Application.Receipts;
 /// <param name="TaxAmount">The taxes of the line.</param>
 /// <param name="Total">What the customer pays for the line (net plus taxes).</param>
 /// <param name="Note">The note of the line.</param>
+/// <param name="IsModifier">Whether the line is a modifier sub-line: printed under its parent, indented with <c>+</c>, with its amount when it adds one (CAT-05).</param>
 public sealed record ReceiptLine(
     string Sku,
     string Name,
@@ -21,4 +22,5 @@ public sealed record ReceiptLine(
     [property: MoneyString] decimal DiscountAmount,
     [property: MoneyString] decimal TaxAmount,
     [property: MoneyString] decimal Total,
-    string? Note);
+    string? Note,
+    bool IsModifier = false);

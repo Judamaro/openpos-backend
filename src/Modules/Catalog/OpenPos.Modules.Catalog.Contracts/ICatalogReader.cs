@@ -47,4 +47,16 @@ public interface ICatalogReader
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The names indexed by id.</returns>
     Task<IReadOnlyDictionary<Guid, string>> GetCategoryNamesAsync(IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The active modifier groups assigned to a product with their active options, in presentation order (CAT-05).</summary>
+    /// <param name="productId">The product.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The groups; empty when the product has none.</returns>
+    Task<IReadOnlyList<ModifierGroupInfo>> GetProductModifierGroupsAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    /// <summary>Modifier options by id, archived ones included (their <c>IsActive</c> tells); unknown ids are absent.</summary>
+    /// <param name="optionIds">The options.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The options indexed by id.</returns>
+    Task<IReadOnlyDictionary<Guid, ModifierOptionInfo>> GetModifierOptionsAsync(IReadOnlyCollection<Guid> optionIds, CancellationToken cancellationToken = default);
 }

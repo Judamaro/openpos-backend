@@ -21,6 +21,32 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Product options and variants with attributes (CAT-02): `PUT /products/{id}/options` defines up to 3 option axes (Talla, Color...) with up to 50
+  values each (axes fixed once defined: `OPTIONS_LOCKED`; a value used by a variant stays: `OPTION_VALUE_IN_USE`), `POST /products/{id}/variants` and
+  `POST /products/{id}/variants/generate` create one variant per combination (own SKU, barcodes, price, cost and threshold; at most 100 per product,
+  `VARIANT_COMBINATION_TAKEN`, `PRODUCT_HAS_NO_OPTIONS`, `VARIANT_LIMIT_EXCEEDED`), `PATCH /variants/{id}` edits SKU, threshold, barcodes and
+  re-combines, and `POST /variants/{id}/archive|restore|make-default` manage the lifecycle (`VARIANT_IS_DEFAULT`, `LAST_ACTIVE_VARIANT`). The product row
+  lock serializes variant changes and its version moves with them. `GET /products/{id}` adds `options` and `variants` (`variant` stays the default
+  variant), the POS search, lookup and catalog snapshot add `option_values` per variant and leave archived variants out, and the CSV export writes one row
+  per variant with an `options` column (`Talla=M;Color=Rojo`); the import does not create options and rejects rows with a non-empty `options` column
+  (`OPTIONS_NOT_SUPPORTED`). New events `variant.created`, `variant.updated`, `variant.archived` and `variant.restored`. Catalog migration
+  `ProductOptionsAndVariantAttributes` (three new tables with the standard audit columns, no change to existing ones).
+- Modifiers (CAT-05): modifier groups (`GET|POST /modifier-groups`, `GET|PATCH /modifier-groups/{id}` with `If-Match`,
+  `POST /modifier-groups/{id}/archive|restore`) with 1 to 30 options each (`price_delta` >= 0, optional `consumes_variant_id` and
+  `consumes_quantity`) and a `min_select`/`max_select` range, assigned to a product with `PUT /products/{id}/modifier-groups` (up to 10;
+  `MODIFIER_GROUP_INACTIVE`, `MODIFIER_CONSUMPTION_INVALID` when a consumed variant does not track stock or has modifiers itself). `GET /products/{id}`
+  adds `modifier_groups` and the POS lookup, search and catalog snapshot list the active groups with their active options. `POST /sales/{id}/lines`
+  and `POST /pricing/preview` accept `modifiers: [option_id]` (`MODIFIERS_INVALID`, one field error per group). Each option becomes a sub-line
+  (`parent_line_id`, `is_modifier`, `modifier_option_id`) with the quantity of the parent, `unit_price` = `price_delta` and the parent's tax profile
+  and variant; the line discount of the parent does not reach it, the document discount prorates over it and `no_discount` applies; a direct change
+  of a sub-line answers `LINE_IS_MODIFIER`, deleting the parent deletes them, split moves them with the parent and sub-lines do not count in the line
+  limit. Checkout writes `MODIFIER_CONSUMPTION` stock movements in the same transaction and with the same negative-stock rules (`INSUFFICIENT_STOCK`
+  lists the consumed variant), the sub-line takes the unit cost as `unit_cost_snapshot`, and a void reverses them (`SALE_VOID`, still idempotent). The
+  receipt prints sub-lines under the parent with `+` (and the amount when `price_delta` > 0); `sale.completed` lines gain the optional `is_modifier`
+  and `parent_line_no`. Reporting adds a sub-line's money and cost to the row of the variant of its parent without units or counts, and the facts
+  rebuild gives the same rows. New events `modifier_group.created`, `modifier_group.updated` and `modifier_group.archived`. Migrations: Catalog
+  `ModifierGroups` (three new tables) and Sales `SaleLineModifiers` (three columns and a self reference on `sale_lines`, and an update of the seeded
+  default 58 and 80 mm receipt templates that is applied only to templates still at version 1 with the original lines block).
 - Margin report (REP-04): `GET /reports/margin` with the dimensions of the sales report (default `category`, at most two) and the metrics `units`,
   `sales_count`, `net`, `cost`, `gross_margin` and `margin_pct` (two decimals, `null` when net is 0, computed from the totals for the totals row).
   It needs `reports.margin.read`, honors `basis=sale_date|accounting_date` (voids subtract their cost too), is audited on every request, JSON or
@@ -30,6 +56,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   and `include_zero` filters. It needs `reports.inventory.read` with branch scope and exports to CSV and PDF with `reports.export`; the asynchronous
   export above 10,000 rows rebuilds the snapshot when the job runs. The new `IStockValuationQuery` contract of Inventory is internal-only (no HTTP
   endpoint). No migrations.
+
+### Changed
+
+- `IInventoryLedger.RecordSaleAsync` returns the unit costs and the consumption results (`SaleStockResult`) instead of the plain list, `ReceiptLine` has an
+  `IsModifier` flag, and the statistics consumers of Catalog and Customers (and the customer purchase history) ignore modifier sub-lines so units are
+  not counted twice. Sales that were discarded report the lines that are not modifiers.
 
 ## [0.2.0] - 2026-12-04
 

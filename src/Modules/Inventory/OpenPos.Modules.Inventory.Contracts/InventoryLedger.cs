@@ -7,12 +7,22 @@ namespace OpenPos.Modules.Inventory.Contracts;
 /// <param name="Quantity">Positive quantity sold.</param>
 public sealed record SaleStockLineRequest(Guid VariantId, decimal Quantity);
 
+/// <summary>
+/// Stock consumed by a modifier option of a line (CAT-05): becomes a MODIFIER_CONSUMPTION movement of the consumed variant, in the same posting as
+/// the sale and under the same negative-stock rules.
+/// </summary>
+/// <param name="VariantId">Variant consumed.</param>
+/// <param name="Quantity">Positive quantity consumed, at most 3 decimals (<c>consumes_quantity</c> times the quantity of the parent line).</param>
+/// <param name="SaleLineId">The modifier sub-line, echoed in the result.</param>
+public sealed record SaleStockConsumptionRequest(Guid VariantId, decimal Quantity, Guid SaleLineId);
+
 /// <summary>The stock effect of one sale (INV-02). <paramref name="OfflineOrigin"/> sales are always accepted.</summary>
 /// <param name="BranchId">Branch where the sale happened.</param>
 /// <param name="SaleId">Identifier of the sale; becomes the source of the movements.</param>
 /// <param name="OfflineOrigin">Whether the sale was made offline and must always be accepted.</param>
 /// <param name="Lines">Lines of the sale.</param>
-public sealed record SaleStockRequest(Guid BranchId, Guid SaleId, bool OfflineOrigin, IReadOnlyList<SaleStockLineRequest> Lines);
+/// <param name="Consumptions">Stock consumed by the modifier options of the lines (CAT-05), or null for none.</param>
+public sealed record SaleStockRequest(Guid BranchId, Guid SaleId, bool OfflineOrigin, IReadOnlyList<SaleStockLineRequest> Lines, IReadOnlyList<SaleStockConsumptionRequest>? Consumptions = null);
 
 /// <summary>
 /// Result for one requested line, in request order. <paramref name="UnitCost"/> is the <c>unit_cost_snapshot</c> of the sale line:
@@ -24,6 +34,22 @@ public sealed record SaleStockRequest(Guid BranchId, Guid SaleId, bool OfflineOr
 /// <param name="UnitCost">Unit cost snapshot for the sale line.</param>
 /// <param name="StockTracked">Whether a stock movement was written for the line.</param>
 public sealed record SaleStockLine(Guid VariantId, decimal Quantity, decimal UnitCost, bool StockTracked);
+
+/// <summary>
+/// Result for one requested consumption. <paramref name="UnitCost"/> is the weighted average cost of one unit of the consumed variant when it left
+/// (for a variant that does not track stock, its standard cost, and no movement was written).
+/// </summary>
+/// <param name="SaleLineId">The modifier sub-line of the request.</param>
+/// <param name="VariantId">Variant consumed.</param>
+/// <param name="Quantity">Quantity consumed.</param>
+/// <param name="UnitCost">Unit cost of the consumed variant.</param>
+/// <param name="StockTracked">Whether a stock movement was written.</param>
+public sealed record SaleStockConsumption(Guid SaleLineId, Guid VariantId, decimal Quantity, decimal UnitCost, bool StockTracked);
+
+/// <summary>What recording the stock of a sale produced.</summary>
+/// <param name="Lines">One result per requested line, in request order.</param>
+/// <param name="Consumptions">One result per requested consumption, in request order.</param>
+public sealed record SaleStockResult(IReadOnlyList<SaleStockLine> Lines, IReadOnlyList<SaleStockConsumption> Consumptions);
 
 /// <summary>One variant that could not be served, as listed in the <c>variants</c> extension of an INSUFFICIENT_STOCK problem.</summary>
 /// <param name="VariantId">Variant that could not be served.</param>
@@ -45,19 +71,19 @@ public sealed record InsufficientStockItem(
 public interface IInventoryLedger
 {
     /// <summary>
-    /// Writes one SALE movement (negative quantity, <c>source_type = SALE</c>, <c>source_id = sale id</c>) per distinct tracked variant,
-    /// locking the stock rows in ascending variant id order. Online, if a variant that does not allow negative stock cannot cover the
+    /// Writes one SALE movement (negative quantity, <c>source_type = SALE</c>, <c>source_id = sale id</c>) per distinct tracked variant
+    /// and one MODIFIER_CONSUMPTION movement (same source) per requested consumption of a tracked variant, locking the stock rows in ascending variant id order. Online, if a variant that does not allow negative stock cannot cover the
     /// request, nothing is written and the result fails with INSUFFICIENT_STOCK (the <c>variants</c> extension lists every affected
     /// variant with the available quantity). Offline sales always apply; when that leaves a not-allowed negative balance an OPEN
     /// stock discrepancy and <c>stock.negative_detected</c> are produced. Variants that do not track stock are skipped.
     /// </summary>
     /// <param name="request">The sale and its lines.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>One result line per requested line, in order, or INSUFFICIENT_STOCK and other failures.</returns>
-    Task<Result<IReadOnlyList<SaleStockLine>>> RecordSaleAsync(SaleStockRequest request, CancellationToken cancellationToken = default);
+    /// <returns>One result line per requested line and one per requested consumption, in order, or INSUFFICIENT_STOCK and other failures.</returns>
+    Task<Result<SaleStockResult>> RecordSaleAsync(SaleStockRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates SALE_VOID movements mirroring the SALE movements of the sale (same quantity, same unit cost). Idempotent: a sale that
+    /// Creates SALE_VOID movements mirroring the SALE and MODIFIER_CONSUMPTION movements of the sale (same quantity, same unit cost). Idempotent: a sale that
     /// was already reversed, or that has no stock movements, succeeds without writing anything.
     /// </summary>
     /// <param name="saleId">The sale whose movements are reversed.</param>

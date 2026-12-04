@@ -58,6 +58,8 @@ internal sealed class ReportHandlers(ReportService service, IReportExportService
             return table.Error;
         }
 
+        // The audit entry goes before the queue write: a queued job never exists without the record of the margin read.
+        await AuditMarginAsync(kind, parameters.Value, request.Format, cancellationToken);
         Result<ReportExportOutcome> outcome = await exports.ExportAsync(
             new ReportExportRequest(name, export, parameters.Value.ToJson(), parameters.Value.From, parameters.Value.To),
             table.Value,
@@ -67,7 +69,6 @@ internal sealed class ReportHandlers(ReportService service, IReportExportService
             return outcome.Error;
         }
 
-        await AuditMarginAsync(kind, parameters.Value, request.Format, cancellationToken);
         return new ReportResponse(null, outcome.Value.File, outcome.Value.JobId);
     }
 
@@ -87,6 +88,7 @@ internal sealed class ReportHandlers(ReportService service, IReportExportService
                         group_by = parameters.GroupBy,
                         metrics = parameters.Metrics,
                         branch_id = parameters.BranchFilter,
+                        branch_ids = parameters.BranchIds,
                         basis = parameters.Basis == SalesBasis.SaleDate ? "sale_date" : "accounting_date",
                         format = string.IsNullOrWhiteSpace(format) ? "json" : format.ToLowerInvariant(),
                     }),

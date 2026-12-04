@@ -10,3 +10,6 @@ global using OpenPos.Modules.Catalog.Contracts;
 global using OpenPos.Modules.Inventory.Contracts;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.ValueObjects;
+global using NSubstitute;
+global using OpenPos.Application.Abstractions.Security;
+global using OpenPos.Modules.Identity.Contracts;

@@ -123,6 +123,27 @@ public abstract class ReportingTestBase(OpenPosFixture fixture) : CheckoutTestBa
             ("salesCount", salesCount));
     }
 
+    /// <summary>Makes every export above <paramref name="rows"/> rows an asynchronous job (-1: all of them) until the returned value is disposed.</summary>
+    protected IDisposable LowerSyncExportLimit(int rows = -1)
+    {
+        var options = Services.GetRequiredService<IOptions<ReportingOptions>>().Value;
+        var previous = options.SyncExportMaxRows;
+        options.SyncExportMaxRows = rows;
+        return new Restore(() => options.SyncExportMaxRows = previous);
+    }
+
+    /// <summary>Removes <paramref name="permission"/> from the roles of a user created by <c>CreateAuthenticatedClient</c>.</summary>
+    protected Task RevokePermissionAsync(Guid userId, string permission) =>
+        ExecuteSqlAsync(
+            "DELETE FROM identity.role_permissions WHERE permission_code = @code AND role_id IN (SELECT role_id FROM identity.user_roles WHERE user_id = @user)",
+            ("code", permission),
+            ("user", userId));
+
+    private sealed class Restore(Action action) : IDisposable
+    {
+        public void Dispose() => action();
+    }
+
     /// <summary>A client whose only role (with <paramref name="permissions"/>) is assigned to <paramref name="branchId"/>, signed in at that branch.</summary>
     protected HttpClient CreateBranchClient(Guid branchId, params string[] permissions)
     {

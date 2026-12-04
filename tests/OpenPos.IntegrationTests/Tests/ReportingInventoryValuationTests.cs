@@ -226,11 +226,57 @@ public sealed class ReportingInventoryValuationTests(OpenPosFixture fixture) : R
         await SeedStockAsync(setup.BranchId, cola, 3m, 100m);
         var parameters = new InventoryValuationParameters("branch", null, null, false, "admin", null);
 
-        var table = await WithScopeAsync(sp => sp.GetServices<IReportDefinition>().Single(definition => definition.Name == "inventory-valuation").BuildAsync(parameters.ToJson()));
+        var table = await WithScopeAsync(sp => WithActor(sp, setup.AdminUserId).GetServices<IReportDefinition>().Single(definition => definition.Name == "inventory-valuation").BuildAsync(parameters.ToJson()));
 
         Assert.True(table.IsSuccess, table.IsFailure ? table.Error.Detail : null);
         Assert.Equal("Inventario valorizado", table.Value.Title);
         Assert.Equal(["Sucursal", "Productos", "Existencias", "Valor (COP)"], table.Value.Columns.Select(column => column.DisplayHeader));
         Assert.Equal(300m, table.Value.Rows[0][3]);
+    }
+
+    private static IServiceProvider WithActor(IServiceProvider sp, Guid userId)
+    {
+        ((IActorImpersonation)sp.GetRequiredService<ICurrentActor>()).ActAs(userId, null);
+        return sp;
+    }
+
+    [Fact]
+    public async Task ValuationJob_WhenTheCreatorLosesTheBranchBeforeTheWorkerRuns_Fails()
+    {
+        using var _ = LowerSyncExportLimit();
+        var setup = await CompleteSetupAsync();
+        var other = await SecondBranchAsync();
+        var client = CreateBranchClient(setup.BranchId, PermissionCodes.ReportsInventoryRead, "reports.export");
+        var accepted = await OkAsync(await GetAsync(client, "/api/v1/reports/inventory-valuation?format=csv"), HttpStatusCode.Accepted);
+        var jobId = accepted["job_id"]!.GetValue<Guid>();
+        var creator = await ScalarAsync<Guid>("SELECT created_by FROM reporting.export_jobs WHERE id = @id", ("id", jobId));
+        await ExecuteSqlAsync("UPDATE identity.user_roles SET branch_id = @branch WHERE user_id = @user", ("branch", other), ("user", creator));
+
+        await WithScopeAsync(sp => sp.GetRequiredService<ExportJobProcessor>().ProcessPendingAsync());
+
+        Assert.Equal("FAILED", await ScalarAsync<string>("SELECT status FROM reporting.export_jobs WHERE id = @id", ("id", jobId)));
+    }
+
+    [Fact]
+    public async Task ValuationJob_AfterTheCreatorLosesThePermissionOrTheBranch_CannotBeReadOrDownloaded()
+    {
+        using var _ = LowerSyncExportLimit();
+        var setup = await CompleteSetupAsync();
+        var other = await SecondBranchAsync();
+        var client = CreateBranchClient(setup.BranchId, PermissionCodes.ReportsInventoryRead, "reports.export");
+        var accepted = await OkAsync(await GetAsync(client, "/api/v1/reports/inventory-valuation?format=csv"), HttpStatusCode.Accepted);
+        var jobId = accepted["job_id"]!.GetValue<Guid>();
+        await WithScopeAsync(sp => sp.GetRequiredService<ExportJobProcessor>().ProcessPendingAsync());
+        var creator = await ScalarAsync<Guid>("SELECT created_by FROM reporting.export_jobs WHERE id = @id", ("id", jobId));
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(client, $"/api/v1/exports/{jobId}/download")).StatusCode);
+
+        await ExecuteSqlAsync("UPDATE identity.user_roles SET branch_id = @branch WHERE user_id = @user", ("branch", other), ("user", creator));
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(client, $"/api/v1/exports/{jobId}/download")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(client, $"/api/v1/exports/{jobId}")).StatusCode);
+
+        await ExecuteSqlAsync("UPDATE identity.user_roles SET branch_id = @branch WHERE user_id = @user", ("branch", setup.BranchId), ("user", creator));
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(client, $"/api/v1/exports/{jobId}/download")).StatusCode);
+        await RevokePermissionAsync(creator, PermissionCodes.ReportsInventoryRead);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(client, $"/api/v1/exports/{jobId}/download")).StatusCode);
     }
 }

@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- Export workers must be upgraded together with the API: the margin and inventory-valuation definitions only exist in the new version, so an older worker
+  marks those jobs `FAILED`. Stop the older workers before deploying; after a rollback, margin and inventory-valuation exports that ended `FAILED` must be
+  requested again.
+
 ### Added
 
 - Margin report (REP-04): `GET /reports/margin` with the dimensions of the sales report (default `category`, at most two) and the metrics `units`,

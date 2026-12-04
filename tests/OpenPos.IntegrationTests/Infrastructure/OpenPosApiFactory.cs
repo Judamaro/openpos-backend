@@ -43,6 +43,13 @@ public sealed class OpenPosApiFactory(string ownerConnectionString, string appCo
 
         builder.ConfigureTestServices(services =>
         {
+            // Outside an HTTP request (a worker scope opened by a test) the actor is the impersonable background one, as in the real worker host.
+            services.RemoveAll<ICurrentActor>();
+            services.AddScoped<ICurrentActor>(sp =>
+                sp.GetRequiredService<IHttpContextAccessor>().HttpContext is null
+                    ? new BackgroundActor()
+                    : new HttpContextCurrentActor(sp.GetRequiredService<IHttpContextAccessor>()));
+
             // A clock tests can move forward (lockout windows, token lifetimes) without sleeping.
             services.RemoveAll<IClock>();
             services.AddSingleton<TestClock>();

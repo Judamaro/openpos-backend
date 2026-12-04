@@ -238,11 +238,85 @@ public sealed class ReportingMarginTests(OpenPosFixture fixture) : ReportingTest
         await ProcessOutboxAsync();
         var parameters = new ReportParameters(ReportKind.Margin, new DateOnly(2026, 3, 10), new DateOnly(2026, 3, 10), ["category"], ["net", "margin_pct"], null, SalesBasis.SaleDate, "admin", null);
 
-        var table = await WithScopeAsync(sp => sp.GetServices<IReportDefinition>().Single(definition => definition.Name == "margin").BuildAsync(parameters.ToJson()));
+        var table = await WithScopeAsync(sp => WithActor(sp, setup.AdminUserId).GetServices<IReportDefinition>().Single(definition => definition.Name == "margin").BuildAsync(parameters.ToJson()));
 
         Assert.True(table.IsSuccess, table.IsFailure ? table.Error.Detail : null);
         Assert.Equal("Margen", table.Value.Title);
         Assert.Equal(["Categoría", "Neto (COP)", "Margen %"], table.Value.Columns.Select(column => column.DisplayHeader));
         Assert.Equal(75m, table.Value.Rows[0][2]);
+    }
+
+    private static IServiceProvider WithActor(IServiceProvider sp, Guid userId)
+    {
+        ((IActorImpersonation)sp.GetRequiredService<ICurrentActor>()).ActAs(userId, null);
+        return sp;
+    }
+
+    private async Task<(HttpClient Client, Guid UserId, Guid JobId)> QueueMarginJobAsync()
+    {
+        await CompleteSetupAsync();
+        var userId = Guid.CreateVersion7();
+        var client = CreateAuthenticatedClient(userId, Margin, "reports.export");
+        var today = await TodayAsync();
+        var accepted = await GetAsync(client, $"/api/v1/reports/margin?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}&format=csv");
+        var body = await OkAsync(accepted, HttpStatusCode.Accepted);
+        return (client, userId, body["job_id"]!.GetValue<Guid>());
+    }
+
+    [Fact]
+    public async Task Margin_Audit_RecordsTheCoveredBranches()
+    {
+        var setup = await CompleteSetupAsync();
+        var scoped = CreateBranchClient(setup.BranchId, Margin);
+        var today = await TodayAsync();
+
+        await ReportAsync(scoped, $"margin?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}");
+
+        var after = JsonNode.Parse((await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'reports.margin.read' LIMIT 1"))!)!;
+        Assert.Equal(setup.BranchId, after["branch_ids"]![0]!.GetValue<Guid>());
+        Assert.Null(after["branch_id"]);
+    }
+
+    [Fact]
+    public async Task MarginJob_WhenTheCreatorLosesTheMarginPermissionBeforeTheWorkerRuns_Fails()
+    {
+        using var _ = LowerSyncExportLimit();
+        var (client, userId, jobId) = await QueueMarginJobAsync();
+        await RevokePermissionAsync(userId, Margin);
+
+        await WithScopeAsync(sp => sp.GetRequiredService<ExportJobProcessor>().ProcessPendingAsync());
+
+        Assert.Equal("FAILED", await ScalarAsync<string>("SELECT status FROM reporting.export_jobs WHERE id = @id", ("id", jobId)));
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(client, $"/api/v1/exports/{jobId}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task MarginJob_AfterTheCreatorLosesThePermission_CannotBeReadOrDownloaded()
+    {
+        using var _ = LowerSyncExportLimit();
+        var (client, userId, jobId) = await QueueMarginJobAsync();
+        await WithScopeAsync(sp => sp.GetRequiredService<ExportJobProcessor>().ProcessPendingAsync());
+        Assert.Equal("COMPLETED", (await OkAsync(await GetAsync(client, $"/api/v1/exports/{jobId}")))["status"]!.GetValue<string>());
+        await RevokePermissionAsync(userId, Margin);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(client, $"/api/v1/exports/{jobId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(client, $"/api/v1/exports/{jobId}/download")).StatusCode);
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM platform.audit_log WHERE action = 'reports.margin.read' AND after::text LIKE '%download%'"));
+    }
+
+    [Fact]
+    public async Task MarginJob_Download_IsAuditedAsAMarginRead()
+    {
+        using var _ = LowerSyncExportLimit();
+        var (client, userId, jobId) = await QueueMarginJobAsync();
+        await WithScopeAsync(sp => sp.GetRequiredService<ExportJobProcessor>().ProcessPendingAsync());
+
+        var download = await GetAsync(client, $"/api/v1/exports/{jobId}/download");
+
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        var after = JsonNode.Parse((await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'reports.margin.read' AND after::text LIKE '%download%'"))!)!;
+        Assert.Equal(jobId, after["job_id"]!.GetValue<Guid>());
+        Assert.Equal("download", after["delivered"]!.GetValue<string>());
+        Assert.Equal(userId, await ScalarAsync<Guid>("SELECT actor_id FROM platform.audit_log WHERE action = 'reports.margin.read' AND after::text LIKE '%download%'"));
     }
 }

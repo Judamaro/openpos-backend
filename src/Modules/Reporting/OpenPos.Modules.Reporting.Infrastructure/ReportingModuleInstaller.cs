@@ -20,13 +20,14 @@ public sealed class ReportingModuleInstaller : IModuleInstaller
         services.AddScoped<IExportJobReader, ExportJobStore>();
         services.AddScoped<ExportJobStore>();
         services.AddScoped<ReportService>();
+        services.AddScoped<ReportAccess>();
         services.AddScoped<FactsRebuilder>();
         services.AddSingleton<DashboardCache>();
 
         // REP-02: every exportable report registers a definition the worker can rebuild by name (Cash registers its own).
-        services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Sales, provider.GetRequiredService<ReportService>()));
-        services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Payments, provider.GetRequiredService<ReportService>()));
-        services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Margin, provider.GetRequiredService<ReportService>()));
+        services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Sales, provider.GetRequiredService<ReportService>(), provider.GetRequiredService<ReportAccess>()));
+        services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Payments, provider.GetRequiredService<ReportService>(), provider.GetRequiredService<ReportAccess>()));
+        services.AddScoped<IReportDefinition>(provider => new ReportDefinition(ReportKind.Margin, provider.GetRequiredService<ReportService>(), provider.GetRequiredService<ReportAccess>()));
         services.AddScoped<IReportDefinition, InventoryValuationDefinition>();
         services.AddScoped<InventoryValuationService>();
         services.AddScoped<IReportExportService, ReportExportService>();

@@ -11,7 +11,9 @@ namespace OpenPos.Modules.Reporting.Application.Exports;
 /// <param name="actor">The caller.</param>
 /// <param name="clock">The clock.</param>
 /// <param name="permissions">The permissions of the caller.</param>
-internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore assets, ICurrentActor actor, IClock clock, IPermissionEvaluator permissions) :
+/// <param name="access">Rechecks the read permission and branch scope of margin and inventory valuation jobs.</param>
+/// <param name="audit">The audit trail (a margin download is a margin read).</param>
+internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore assets, ICurrentActor actor, IClock clock, IPermissionEvaluator permissions, ReportAccess access, IAuditLog audit) :
     IQueryHandler<GetExportJobQuery, ExportJobDto>,
     IQueryHandler<DownloadExportQuery, ExportDownload>
 {
@@ -24,7 +26,7 @@ internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore asset
             return ReportingErrors.ExportNotFound();
         }
 
-        if (!permissions.Has(ExportPermissions.For(job.Report)))
+        if (!permissions.Has(ExportPermissions.For(job.Report)) || !await StillAllowedAsync(job, cancellationToken))
         {
             return ReportingErrors.ExportNotFound();
         }
@@ -53,7 +55,7 @@ internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore asset
             return ReportingErrors.ExportNotFound();
         }
 
-        if (!permissions.Has(ExportPermissions.For(job.Report)))
+        if (!permissions.Has(ExportPermissions.For(job.Report)) || !await StillAllowedAsync(job, cancellationToken))
         {
             return ReportingErrors.ExportNotFound();
         }
@@ -69,6 +71,32 @@ internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore asset
         }
 
         var content = await assets.OpenAsync(assetId, cancellationToken);
-        return content is null ? ReportingErrors.ExportExpired() : new ExportDownload(content, job.FileName ?? $"export-{job.Id:N}");
+        if (content is null)
+        {
+            return ReportingErrors.ExportExpired();
+        }
+
+        if (job.Report == "margin")
+        {
+            await audit.RecordAsync(
+                new AuditEntry(PermissionCodes.ReportsMarginRead, "report", "margin", After: new { job_id = job.Id, format = job.Format, delivered = "download" }),
+                cancellationToken);
+        }
+
+        return new ExportDownload(content, job.FileName ?? $"export-{job.Id:N}");
+    }
+
+    // Margin and inventory valuation are rechecked against the branches stored with the job: the creator may have lost the role or the branch since.
+    private async Task<bool> StillAllowedAsync(ExportJob job, CancellationToken cancellationToken)
+    {
+        if (ReportAccess.ReadPermissionOf(job.Report) is not { } permission)
+        {
+            return true;
+        }
+
+        IReadOnlyList<Guid>? branchIds = job.Report == "margin"
+            ? ReportParameters.FromJson(job.Params).BranchIds
+            : InventoryValuationParameters.FromJson(job.Params).BranchIds;
+        return (await access.EnsureStillAllowedAsync(permission, branchIds, cancellationToken)).IsSuccess;
     }
 }

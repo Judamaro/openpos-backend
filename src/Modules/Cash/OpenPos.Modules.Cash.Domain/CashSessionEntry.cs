@@ -14,6 +14,9 @@ public sealed class CashSessionEntry : Entity<Guid>
     /// <summary>The source type of the entries that come from a cash movement.</summary>
     public const string MovementSource = "MOVEMENT";
 
+    /// <summary>The source type of the entries that come from a payment on a customer credit account.</summary>
+    public const string CustomerCreditSource = "CUSTOMER_CREDIT";
+
     /// <summary>Required by Entity Framework Core.</summary>
     private CashSessionEntry()
     {
@@ -34,7 +37,7 @@ public sealed class CashSessionEntry : Entity<Guid>
     /// <summary>Gets the positive amount.</summary>
     public decimal Amount { get; private set; }
 
-    /// <summary>Gets the type of the source document (<see cref="SaleSource"/> or <see cref="MovementSource"/>).</summary>
+    /// <summary>Gets the type of the source document (<see cref="SaleSource"/>, <see cref="MovementSource"/> or <see cref="CustomerCreditSource"/>).</summary>
     public string SourceType { get; private set; } = string.Empty;
 
     /// <summary>Gets the id of the source document.</summary>
@@ -68,6 +71,18 @@ public sealed class CashSessionEntry : Entity<Guid>
 
         return Build(sessionId, EntryType.SalePayment, methodId, kind, net, EntrySourceSale(saleId), seq);
     }
+
+    /// <summary>Builds the line of a payment on a customer credit account (CLI-04 RN-5).</summary>
+    /// <param name="sessionId">The session.</param>
+    /// <param name="paymentId">The credit payment (the source document).</param>
+    /// <param name="methodId">The payment method.</param>
+    /// <param name="kind">The kind of the payment method.</param>
+    /// <param name="amount">The amount received.</param>
+    /// <returns>The line, or a validation error.</returns>
+    public static Result<CashSessionEntry> ForCustomerCreditPayment(Guid sessionId, Guid paymentId, Guid methodId, PaymentKind kind, decimal amount) =>
+        amount <= 0
+            ? CashSessionErrors.InvalidPaymentAmount()
+            : Build(sessionId, EntryType.CustomerCreditPayment, methodId, kind, amount, (CustomerCreditSource, paymentId), 0);
 
     /// <summary>Builds the line of a sale refund.</summary>
     /// <param name="sessionId">The session.</param>

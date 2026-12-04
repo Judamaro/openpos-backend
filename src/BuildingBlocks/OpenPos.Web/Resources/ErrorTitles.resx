@@ -165,4 +165,8 @@
   <data name="LINE_IS_MODIFIER" xml:space="preserve"><value>Un modificador no se puede editar, borrar ni descontar directamente</value></data>
   <data name="MODIFIER_GROUP_INACTIVE" xml:space="preserve"><value>No se puede asignar un grupo de modificadores archivado</value></data>
   <data name="MODIFIER_CONSUMPTION_INVALID" xml:space="preserve"><value>La variante consumida no controla stock o tiene modificadores</value></data>
+  <data name="CREDIT_NOT_ALLOWED" xml:space="preserve"><value>El cliente no tiene crédito habilitado</value></data>
+  <data name="CREDIT_LIMIT_EXCEEDED" xml:space="preserve"><value>El cargo supera el cupo de crédito del cliente</value></data>
+  <data name="CUSTOMER_REQUIRED" xml:space="preserve"><value>La operación requiere un cliente identificado</value></data>
+  <data name="CREDIT_OVERPAYMENT" xml:space="preserve"><value>El abono supera el saldo del cliente</value></data>
 </root>

@@ -37,6 +37,7 @@ namespace OpenPos.Modules.Sales.Application.Receipts;
 /// <param name="ChangeTotal">The change returned.</param>
 /// <param name="OpensDrawer">Whether any payment method opens the cash drawer.</param>
 /// <param name="QrContent">What the QR code encodes: the public receipt URL (<c>/r/{sale_id}</c>; the public page is Fase 2, TIC-02).</param>
+/// <param name="CreditBalance">What the customer owes after a STORE_CREDIT sale ("Saldo pendiente", CLI-04 RN-7); null when the sale did not use store credit.</param>
 /// <param name="Template">The template of the register for the paper width (only when the client asked for it).</param>
 public sealed record ReceiptDocument(
     Guid SaleId,
@@ -70,4 +71,5 @@ public sealed record ReceiptDocument(
     [property: MoneyString] decimal ChangeTotal,
     bool OpensDrawer,
     string QrContent,
-    ReceiptTemplateRef? Template = null);
+    ReceiptTemplateRef? Template = null,
+    [property: MoneyString] decimal? CreditBalance = null);

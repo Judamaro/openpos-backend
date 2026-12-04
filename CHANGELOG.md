@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Customer credit accounts, "fiado" (CLI-04): `credit_enabled` and `credit_limit` per customer (`PUT /customers/{id}/credit`, new permission-gated and
+  audited with the previous value), the append-only `customer_credit_entries` ledger (`CHARGE`, `PAYMENT`, `REVERSAL`, `ADJUSTMENT`), manual
+  adjustments with a reason (`POST /customers/{id}/credit/adjustments`, `customers.credit.manage`), payments received in the open cash session
+  (`POST /customers/{id}/credit/payments`, `Idempotency-Key`, `CREDIT_OVERPAYMENT`), `GET /customers/{id}/credit` with cursor pagination, the printable
+  payment receipt, and `GET /customers` with `with_balance`. Sales paid with a `STORE_CREDIT` method charge the customer in the same transaction under a
+  row lock of the customer (two simultaneous sales cannot exceed the limit), a void writes the `REVERSAL`, and the sale receipt shows `credit_balance`
+  ("Saldo pendiente"). New cash ledger entry type `CUSTOMER_CREDIT_PAYMENT`: cash payments add to the expected cash and appear as
+  `customer_credit_payments` in the session summary and the Z report. Events `customer.credit_charged`, `customer.credit_payment_recorded` and
+  `customer.credit_adjusted`; error codes `CREDIT_NOT_ALLOWED`, `CREDIT_LIMIT_EXCEEDED`, `CUSTOMER_REQUIRED` and `CREDIT_OVERPAYMENT`. New permission
+  `customers.credit.payment` (not sensitive; cashier, supervisor, admin). Migrations: Customers `CustomerCreditAccounts`, Cash `CustomerCreditPaymentEntry`
+  (widens `cash_session_entries.type`), Sales `ReceiptCreditBalanceLine` (adds the "Saldo pendiente" block to the default 58 and 80 mm receipt templates
+  when they were never edited). A `STORE_CREDIT` payment method is created by the administrator (`POST /payment-methods`); none is seeded.
+
+### Changed
+
+- `GET /customers/{id}` and the customer export add `credit_enabled` and `credit_limit`; the cash session `summary` adds `customer_credit_payments`; the
+  receipt document adds `credit_balance`. A voided `STORE_CREDIT` payment no longer asks for a manual refund in `payment.refunded`.
+
 ## [0.3.0] - 2026-12-04
 
 Phase 2, advanced catalog and reports: product variants with option attributes, modifiers as sale sub-lines with stock consumption, the margin

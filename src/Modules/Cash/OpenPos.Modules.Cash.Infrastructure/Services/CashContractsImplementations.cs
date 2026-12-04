@@ -154,6 +154,33 @@ internal sealed class CashLedgerService(CashDbContext db, IDbSession session) : 
         return Result.Success();
     }
 
+    public async Task<Result> RecordCustomerCreditPaymentAsync(Guid sessionId, CustomerCreditPaymentEntry payment, CancellationToken cancellationToken = default)
+    {
+        var open = await EnsureOpenAsync(sessionId, cancellationToken);
+        if (open.IsFailure)
+        {
+            return open;
+        }
+
+        var already = await db.Entries.AsNoTracking().AnyAsync(
+            item => item.SourceType == CashSessionEntry.CustomerCreditSource && item.SourceId == payment.PaymentId && item.Type == EntryType.CustomerCreditPayment,
+            cancellationToken);
+        if (already)
+        {
+            return Result.Success();
+        }
+
+        var entry = CashSessionEntry.ForCustomerCreditPayment(sessionId, payment.PaymentId, payment.MethodId, ToDomain(payment.Kind), payment.Amount);
+        if (entry.IsFailure)
+        {
+            return entry.Error;
+        }
+
+        db.Entries.Add(entry.Value);
+        await db.SaveChangesAsync(cancellationToken);
+        return Result.Success();
+    }
+
     private async Task<Result> EnsureOpenAsync(Guid sessionId, CancellationToken cancellationToken)
     {
         var status = await session.QueryFirstOrDefaultAsync<string>("SELECT status FROM cash.cash_sessions WHERE id = @sessionId FOR SHARE", new { sessionId }, cancellationToken);

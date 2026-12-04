@@ -36,6 +36,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("catalog.sku_sequences", [], CounterRow),
         ("catalog.variant_daily_sales", [], Projection),
         ("catalog.variant_sales_stats", [], Projection),
+        ("customers.customer_credit_entries", ["version"], Ledger),
         ("customers.customer_product_stats", [], Projection),
         ("customers.customer_stats", [], Projection),
         ("identity.auth_sessions", [], Infrastructure),

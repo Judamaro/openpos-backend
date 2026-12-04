@@ -15,6 +15,7 @@ internal sealed class CompleteSaleHandler(
     ISalesUnitOfWork unitOfWork,
     ICashSessionGateway cashGate,
     ICashLedger cashLedger,
+    ICustomerCreditLedger customerCredit,
     LineSpecFactory specs,
     PaymentResolver paymentResolver,
     PricingSettingsProvider pricing,
@@ -91,6 +92,17 @@ internal sealed class CompleteSaleHandler(
         if (plan.IsFailure)
         {
             return plan.Error;
+        }
+
+        // CLI-04 RN-3: what is paid with STORE_CREDIT is charged to the customer, under the row lock of the customer account, in this transaction.
+        var storeCredit = plan.Value.Payments.Where(planned => planned.Input.Kind == PaymentKind.StoreCredit).Sum(planned => planned.Amount);
+        if (storeCredit > 0m)
+        {
+            var charged = await customerCredit.ChargeSaleAsync(sale.CustomerId, sale.Id, storeCredit, cancellationToken);
+            if (charged.IsFailure)
+            {
+                return charged.Error;
+            }
         }
 
         // Modifier sub-lines carry the variant of their parent: they never sell stock themselves, they only consume what their option says (CAT-05 RN-6).

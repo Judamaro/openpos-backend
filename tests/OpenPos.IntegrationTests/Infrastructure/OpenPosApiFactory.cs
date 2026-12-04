@@ -140,4 +140,7 @@ internal sealed class FaultInjectingCashLedger(ICashLedger inner, FaultInjector 
 
     public Task<Result> RecordSaleRefundAsync(Guid currentOpenSessionId, Guid saleId, IReadOnlyList<SaleRefundEntry> refunds, CancellationToken cancellationToken = default) =>
         inner.RecordSaleRefundAsync(currentOpenSessionId, saleId, refunds, cancellationToken);
+
+    public Task<Result> RecordCustomerCreditPaymentAsync(Guid sessionId, CustomerCreditPaymentEntry payment, CancellationToken cancellationToken = default) =>
+        inner.RecordCustomerCreditPaymentAsync(sessionId, payment, cancellationToken);
 }

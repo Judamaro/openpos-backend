@@ -76,6 +76,9 @@ internal static class DefaultTemplates
         {{#has_change}}
         {{#cols}}Cambio|{{change_total}}{{/cols}}
         {{/has_change}}
+        {{#has_credit_balance}}
+        {{#cols}}Saldo pendiente|{{credit_balance}}{{/cols}}
+        {{/has_credit_balance}}
         {{rule}}
         {{#center}}Gracias por su compra!{{/center}}
         {{#qr}}{{qr_content}}{{/qr}}
@@ -120,6 +123,9 @@ internal static class DefaultTemplates
         {{#has_change}}
         {{#cols}}Cambio|{{change_total}}{{/cols}}
         {{/has_change}}
+        {{#has_credit_balance}}
+        {{#cols}}Saldo pendiente|{{credit_balance}}{{/cols}}
+        {{/has_credit_balance}}
         {{rule}}
         {{#center}}Gracias por su compra!{{/center}}
         {{#qr}}{{qr_content}}{{/qr}}

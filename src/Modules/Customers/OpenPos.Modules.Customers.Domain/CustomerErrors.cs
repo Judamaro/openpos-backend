@@ -55,6 +55,47 @@ public static class CustomerErrors
     /// <returns>VALIDATION_FAILED on <c>fiscal_data</c>.</returns>
     public static Error FiscalDataNotObject() => Error.Validation("fiscal_data", "must be a JSON object", "invalid");
 
+    /// <summary>The customer cannot have, or use, a credit account.</summary>
+    /// <param name="detail">Why.</param>
+    /// <returns>CREDIT_NOT_ALLOWED.</returns>
+    public static Error CreditNotAllowed(string detail) => Error.From(ErrorCodes.CreditNotAllowed, detail: detail);
+
+    /// <summary>A STORE_CREDIT payment needs an identified customer (not Consumidor final).</summary>
+    /// <returns>CUSTOMER_REQUIRED.</returns>
+    public static Error CreditCustomerRequired() => Error.From(ErrorCodes.CustomerRequired, detail: "Paying with store credit requires an identified customer: Consumidor final has no credit account");
+
+    /// <summary>The charge would take the balance over the credit limit.</summary>
+    /// <param name="available">What can still be charged.</param>
+    /// <param name="limit">The credit limit.</param>
+    /// <param name="balance">What the customer owes.</param>
+    /// <returns>CREDIT_LIMIT_EXCEEDED with the extensions <c>available</c>, <c>limit</c> and <c>balance</c> (money strings).</returns>
+    public static Error CreditLimitExceeded(decimal available, decimal limit, decimal balance) =>
+        Error.From(ErrorCodes.CreditLimitExceeded, detail: $"The charge exceeds the credit limit: {Money(available)} available")
+            .WithExtension("available", Money(available))
+            .WithExtension("limit", Money(limit))
+            .WithExtension("balance", Money(balance));
+
+    /// <summary>The payment is larger than the balance owed.</summary>
+    /// <param name="balance">What the customer owes.</param>
+    /// <returns>CREDIT_OVERPAYMENT with the extension <c>balance</c>.</returns>
+    public static Error CreditOverpayment(decimal balance) =>
+        Error.From(ErrorCodes.CreditOverpayment, detail: $"The payment exceeds the balance owed ({Money(Math.Max(balance, 0m))})")
+            .WithExtension("balance", Money(balance));
+
+    /// <summary>The credit limit is not valid.</summary>
+    /// <returns>VALIDATION_FAILED on <c>limit</c>.</returns>
+    public static Error CreditLimitInvalid() => Error.Validation("limit", "must be zero or positive, with at most 4 decimals", "invalid");
+
+    /// <summary>The credit payment does not exist for the customer.</summary>
+    /// <returns>NOT_FOUND.</returns>
+    public static Error CreditPaymentNotFound() => Error.NotFound("Credit payment not found");
+
+    /// <summary>The payment amount is not positive.</summary>
+    /// <returns>VALIDATION_FAILED on <c>amount</c>.</returns>
+    public static Error CreditAmountInvalid() => Error.Validation("amount", "must be greater than zero, with at most 4 decimals", "invalid");
+
+    private static string Money(decimal value) => value.ToString("F4", CultureInfo.InvariantCulture);
+
     /// <summary>The document type and number must be sent together (document validation).</summary>
     /// <returns>INVALID_DOCUMENT.</returns>
     public static Error DocumentPairRequired() => InvalidDocument("document_type and document_number go together");

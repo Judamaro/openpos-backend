@@ -19,4 +19,7 @@ public enum EntryType
 
     /// <summary>A withdrawal to the vault.</summary>
     VaultDrop,
+
+    /// <summary>A payment received on a customer credit account (CLI-04 RN-5); cash ones add to the expected cash.</summary>
+    CustomerCreditPayment,
 }

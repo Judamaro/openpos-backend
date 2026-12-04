@@ -55,6 +55,7 @@ public static class PermissionCatalog
         [PermissionCodes.CustomersDelete] = "Delete or anonymize customers",
         [PermissionCodes.CustomersHistoryRead] = "Read purchase history of customers",
         [PermissionCodes.CustomersCreditManage] = "Manage customer credit",
+        [PermissionCodes.CustomersCreditPayment] = "Record payments on customer credit accounts",
         [PermissionCodes.PurchasingSuppliersRead] = "Read suppliers",
         [PermissionCodes.PurchasingSuppliersManage] = "Manage suppliers",
         [PermissionCodes.PurchasingOrdersManage] = "Create, edit, cancel and close purchase orders",

@@ -30,6 +30,10 @@ public sealed class CustomersModuleInstaller : IModuleInstaller
         services.AddSingleton<ICustomerDocumentValidator, ColombiaDocumentValidator>();
         services.AddSingleton<ICustomerDocumentValidator, GenericDocumentValidator>();
 
+        // CLI-04: credit accounts; Sales charges and reverses through the public ledger contract inside its own transaction.
+        services.AddScoped<ICustomerCreditRepository, CustomerCreditRepository>();
+        services.AddScoped<ICustomerCreditLedger, CustomerCreditLedgerService>();
+
         // Public contract (shares the caller's transaction through IDbSession).
         services.AddScoped<ICustomerDirectory, CustomerDirectory>();
 

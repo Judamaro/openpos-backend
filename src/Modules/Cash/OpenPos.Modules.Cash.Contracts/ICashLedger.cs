@@ -26,4 +26,14 @@ public interface ICashLedger
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or the error that prevents recording.</returns>
     Task<Result> RecordSaleRefundAsync(Guid currentOpenSessionId, Guid saleId, IReadOnlyList<SaleRefundEntry> refunds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Records a payment received on a customer credit account (CLI-04 RN-5) as an income of the session: cash payments add to the expected
+    /// cash, the others to the expected amount of their method. The session must be OPEN. Idempotent per payment id.
+    /// </summary>
+    /// <param name="sessionId">The open session that receives the payment.</param>
+    /// <param name="payment">The payment.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, or the error that prevents recording.</returns>
+    Task<Result> RecordCustomerCreditPaymentAsync(Guid sessionId, CustomerCreditPaymentEntry payment, CancellationToken cancellationToken = default);
 }

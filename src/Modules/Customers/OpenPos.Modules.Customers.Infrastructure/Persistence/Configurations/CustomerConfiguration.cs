@@ -26,6 +26,9 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
         builder.Property(customer => customer.Notes).HasMaxLength(1000);
         builder.Property(customer => customer.FiscalDataJson).HasColumnName("fiscal_data").HasColumnType("jsonb");
         builder.Property(customer => customer.SearchText).IsRequired();
+        builder.Property(customer => customer.CreditEnabled).HasDefaultValue(false);
+        builder.Property(customer => customer.CreditLimit).HasColumnType("numeric(19,4)").HasDefaultValue(0m);
+        builder.ToTable(table => table.HasCheckConstraint("ck_customers_credit_limit", "credit_limit >= 0"));
 
         // CLI-01 RN-2: each value is unique when present. The unique e-mail index is on lower(email) and, like the trigram index of the
         // search, is created with SQL in the migration.

@@ -19,3 +19,49 @@ public sealed record CustomerUpdated(Guid CustomerId, IReadOnlyList<string> Chan
 /// <param name="CustomerId">The customer id.</param>
 [IntegrationEventType("customer.anonymized")]
 public sealed record CustomerAnonymized(Guid CustomerId) : IIntegrationEvent;
+
+/// <summary>A sale was charged to the credit account of a customer (CLI-04).</summary>
+/// <param name="CustomerId">The customer.</param>
+/// <param name="EntryId">The ledger line.</param>
+/// <param name="SaleId">The sale.</param>
+/// <param name="Amount">What the sale charged.</param>
+/// <param name="BalanceAfter">What the customer owes after the charge.</param>
+[IntegrationEventType("customer.credit_charged")]
+public sealed record CustomerCreditCharged(
+    Guid CustomerId,
+    Guid EntryId,
+    Guid SaleId,
+    [property: MoneyString] decimal Amount,
+    [property: MoneyString] decimal BalanceAfter) : IIntegrationEvent;
+
+/// <summary>A customer paid ("abono") on the credit account; cash ones are in the drawer of the cash session (CLI-04).</summary>
+/// <param name="CustomerId">The customer.</param>
+/// <param name="PaymentId">The payment (the ledger line).</param>
+/// <param name="CashSessionId">The cash session that received the money.</param>
+/// <param name="MethodId">The payment method.</param>
+/// <param name="Amount">The amount paid.</param>
+/// <param name="BalanceAfter">What the customer owes after the payment.</param>
+/// <param name="Reference">The reference of the payment, if any.</param>
+[IntegrationEventType("customer.credit_payment_recorded")]
+public sealed record CustomerCreditPaymentRecorded(
+    Guid CustomerId,
+    Guid PaymentId,
+    Guid CashSessionId,
+    Guid MethodId,
+    [property: MoneyString] decimal Amount,
+    [property: MoneyString] decimal BalanceAfter,
+    string? Reference) : IIntegrationEvent;
+
+/// <summary>The credit account of a customer was corrected by hand (CLI-04).</summary>
+/// <param name="CustomerId">The customer.</param>
+/// <param name="EntryId">The ledger line.</param>
+/// <param name="Amount">The signed adjustment: positive owes more, negative owes less.</param>
+/// <param name="BalanceAfter">What the customer owes after the adjustment.</param>
+/// <param name="Reason">The reason.</param>
+[IntegrationEventType("customer.credit_adjusted")]
+public sealed record CustomerCreditAdjusted(
+    Guid CustomerId,
+    Guid EntryId,
+    [property: MoneyString] decimal Amount,
+    [property: MoneyString] decimal BalanceAfter,
+    string Reason) : IIntegrationEvent;

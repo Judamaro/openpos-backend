@@ -89,6 +89,8 @@ internal static class ReceiptTemplateData
             ["paid_total"] = Money(document.PaidTotal),
             ["change_total"] = Money(document.ChangeTotal),
             ["has_change"] = document.ChangeTotal > 0,
+            ["has_credit_balance"] = document.CreditBalance is not null,
+            ["credit_balance"] = document.CreditBalance is { } creditBalance ? Money(creditBalance) : string.Empty,
             ["qr_content"] = document.QrContent,
         };
 

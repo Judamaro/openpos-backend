@@ -437,6 +437,18 @@ public static class ErrorCodes
     /// <summary>Error code <c>MODIFIER_CONSUMPTION_INVALID</c> (the consumed variant does not track stock or has modifiers); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string ModifierConsumptionInvalid = "MODIFIER_CONSUMPTION_INVALID";
 
+    /// <summary>Error code <c>CREDIT_NOT_ALLOWED</c> (the customer has no credit account enabled, or cannot have one); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CreditNotAllowed = "CREDIT_NOT_ALLOWED";
+
+    /// <summary>Error code <c>CREDIT_LIMIT_EXCEEDED</c> (the charge would exceed the credit limit of the customer); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CreditLimitExceeded = "CREDIT_LIMIT_EXCEEDED";
+
+    /// <summary>Error code <c>CUSTOMER_REQUIRED</c> (the operation needs a customer other than Consumidor final); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CustomerRequired = "CUSTOMER_REQUIRED";
+
+    /// <summary>Error code <c>CREDIT_OVERPAYMENT</c> (the payment exceeds the balance owed); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CreditOverpayment = "CREDIT_OVERPAYMENT";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -586,6 +598,10 @@ public static class ErrorCodes
         [LineIsModifier] = ErrorType.Validation,
         [ModifierGroupInactive] = ErrorType.Conflict,
         [ModifierConsumptionInvalid] = ErrorType.Validation,
+        [CreditNotAllowed] = ErrorType.Conflict,
+        [CreditLimitExceeded] = ErrorType.Conflict,
+        [CustomerRequired] = ErrorType.Validation,
+        [CreditOverpayment] = ErrorType.Validation,
         [InternalError] = ErrorType.Failure,
     };
 

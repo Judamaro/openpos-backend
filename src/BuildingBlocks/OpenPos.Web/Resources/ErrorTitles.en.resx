@@ -165,4 +165,8 @@
   <data name="LINE_IS_MODIFIER" xml:space="preserve"><value>A modifier line cannot be edited, deleted or discounted directly</value></data>
   <data name="MODIFIER_GROUP_INACTIVE" xml:space="preserve"><value>An archived modifier group cannot be assigned</value></data>
   <data name="MODIFIER_CONSUMPTION_INVALID" xml:space="preserve"><value>The consumed variant does not track stock or has modifiers</value></data>
+  <data name="CREDIT_NOT_ALLOWED" xml:space="preserve"><value>The customer has no credit enabled</value></data>
+  <data name="CREDIT_LIMIT_EXCEEDED" xml:space="preserve"><value>The charge exceeds the credit limit of the customer</value></data>
+  <data name="CUSTOMER_REQUIRED" xml:space="preserve"><value>The operation requires an identified customer</value></data>
+  <data name="CREDIT_OVERPAYMENT" xml:space="preserve"><value>The payment exceeds the balance owed</value></data>
 </root>

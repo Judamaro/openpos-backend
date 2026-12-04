@@ -269,7 +269,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | --- | --- |
 | `payment_methods` | id, code, name, kind (`CASH`, `CARD`, `TRANSFER`, ...), requires_reference, opens_drawer, plugin_provider, branch_ids, status, version |
 | `cash_sessions` | id, register_id, number, status, opened_by, opening_float, suggested_float, counted_cash, float_left, expected_cash, cash_difference, closing_tolerance, closed_by, approved_by, version |
-| `cash_session_entries` | id, session_id, type (sale payment, refund, vault drop, movement), payment_method_id, amount, source_type, source_id |
+| `cash_session_entries` | id, session_id, type (sale payment, refund, vault drop, movement, customer credit payment), payment_method_id, amount, source_type, source_id |
 | `cash_movements` | id, session_id, number, type, amount, reason_code, authorized_by, is_automatic, reverses_id |
 | `cash_session_method_totals` | session_id, payment_method_id, expected_amount, counted_amount, difference |
 | `register_cash_settings`, `cash_movement_reasons`, `cash_session_counters` | Per-register policy (shared session, tolerance, thresholds), reasons, counters |
@@ -279,6 +279,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | Table | Main columns |
 | --- | --- |
 | `customers` | id, type, full_name, document_type, document_number, phone_e164, email, marketing_opt_in, consent_at, is_system (Consumidor final), status, anonymized_at, search_text, version |
+| `customer_credit_entries` | Append-only credit ledger (CLI-04): customer_id, type (`CHARGE`, `PAYMENT`, `REVERSAL`, `ADJUSTMENT`), amount, balance_after, sale_id, payment_method_id, cash_session_id, reference, note; `customers` also holds `credit_enabled` and `credit_limit` |
 | `customer_stats`, `customer_product_stats` | Purchases, total spent, average ticket, last purchase; units per product (fed by events) |
 
 ### `purchasing`
@@ -467,6 +468,11 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | Method | Route | Permission | Description |
 | --- | --- | --- | --- |
 | GET | `/customers/search` | `customers.read` | Accent-insensitive search by name, document, phone or e-mail |
+| GET | `/customers` | `customers.read` | Customers by name with `credit_enabled`, `credit_limit` and `balance`; `with_balance=true` keeps those that owe; `q`, cursor pagination |
+| PUT | `/customers/{id}/credit` | `customers.credit.manage` | Enables credit and sets the limit (audited with the previous value), `If-Match`; `CREDIT_NOT_ALLOWED` for Consumidor final and anonymized customers |
+| POST | `/customers/{id}/credit/adjustments` | `customers.credit.manage` | Positive or negative correction of the balance with a mandatory reason (audited) |
+| POST | `/customers/{id}/credit/payments` | `customers.credit.payment` | Payment ("abono") received in the caller's open cash session; `CREDIT_OVERPAYMENT` above the balance; `Idempotency-Key` |
+| GET | `/customers/{id}/credit`, `/{id}/credit/payments/{payment_id}/receipt` | `customers.read` | `{ enabled, limit, balance, available, entries[], next_cursor }` (newest first) and the printable proof of a payment |
 | POST | `/customers` | `customers.create` | Creates a customer (`CUSTOMER_DUPLICATE` carries `existing_id`) |
 | GET | `/customers/{id}`, `/{id}/stats`, `/{id}/export` | `customers.read` | Customer, statistics and the data held (habeas data) |
 | GET | `/customers/{id}/sales` | `customers.read` | Purchase history; lines need `customers.history.read` |
@@ -487,7 +493,7 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | PUT, DELETE | `/sales/{id}/lines/{lineId}/discount`, `/sales/{id}/discount` | `sales.discount.apply` | Line and document discount; above the role limit `sales.discount.apply_above_limit` (handler), `If-Match` |
 | GET | `/discount-reasons` | `sales.discount.apply` | Discount reasons |
 | POST | `/pricing/preview` | `pos.catalog.read` | Runs the totals engine without persisting anything |
-| POST | `/sales/{id}/complete` | `sales.create` | Checkout: payments, stock, ticket, cash ledger; `If-Match`, `Idempotency-Key` |
+| POST | `/sales/{id}/complete` | `sales.create` | Checkout: payments, stock, ticket, cash ledger; `STORE_CREDIT` payments charge the customer account under a row lock (`CUSTOMER_REQUIRED`, `CREDIT_NOT_ALLOWED`, `CREDIT_LIMIT_EXCEEDED` with `available`); a void reverses the charge; `If-Match`, `Idempotency-Key` |
 | POST | `/sales/{id}/void` | `sales.create` + `sales.void` (handler) | Voids a COMPLETED sale; `sales.void.closed_session` for a closed session, `Idempotency-Key` |
 | GET | `/sales/{id}/receipt` | `sales.create` | Receipt as JSON, or `format=text` or `escpos` for a printer; modifier sub-lines print under their parent with `+` and the amount when it is above zero |
 | POST | `/sales/{id}/reprint` | `sales.create` + `sales.receipt.reprint` (handler) | Receipt copy; the last sale of the open session is free |

@@ -281,6 +281,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | --- | --- |
 | `customers` | id, type, full_name, document_type, document_number, phone_e164, email, marketing_opt_in, consent_at, is_system (Consumidor final), status, anonymized_at, search_text, version |
 | `customer_credit_entries` | Append-only credit ledger (CLI-04): customer_id, type (`CHARGE`, `PAYMENT`, `REVERSAL`, `ADJUSTMENT`), amount, balance_after, sale_id, payment_method_id, cash_session_id, reference, note; `customers` also holds `credit_enabled` and `credit_limit` |
+| `customer_loyalty_entries`, `loyalty_settings` | Append-only points ledger (CLI-03): customer_id, type (`EARN`, `REDEEM`, `REVERSAL`, `REFUND`, `ADJUSTMENT`), points (signed), balance_after, sale_id, reason; and the single-row program settings |
 | `customer_stats`, `customer_product_stats` | Purchases, total spent, average ticket, last purchase; units per product (fed by events) |
 
 ### `purchasing`
@@ -499,6 +500,11 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | POST | `/sales/{id}/payments` | `sales.create` | Installment on a PARTIALLY_PAID sale in the caller's open session; completes the sale when the balance is paid; `SALE_NOT_PARTIALLY_PAID`; `If-Match`, `Idempotency-Key` |
 | POST | `/sales/{id}/cancel-layaway` | `sales.layaway.cancel` | Cancels a layaway (audited), releases the stock and refunds in cash or as customer credit (`refund_method_id`); `If-Match`, `Idempotency-Key` |
 | GET, PATCH | `/settings/sales` | `settings.payments.manage` | `layaway_min_deposit_percent` (default 20) and `layaway_days` (default 30); audited |
+| GET, PATCH | `/settings/loyalty` | `marketing.coupons.manage` | Loyalty program (CLI-03): `enabled`, `amount_per_point`, `point_value`, `min_points_to_redeem`; audited |
+| GET | `/customers/{id}/loyalty` | `customers.read` | Points balance and ledger, newest first, cursor pagination |
+| POST | `/customers/{id}/loyalty/adjustments` | `customers.credit.manage` | Positive or negative points correction with a reason (audited) |
+| PUT, DELETE | `/sales/{id}/loyalty`, `/sales/{id}/coupon` | `sales.discount.apply` | Redeems points or applies a coupon as the document discount (`INSUFFICIENT_POINTS`, `COUPON_INVALID` with `reason`, `DOCUMENT_DISCOUNT_TAKEN`, `LOYALTY_DISABLED`); `If-Match` |
+| GET, POST, GET, PATCH, DELETE | `/coupons`, `/coupons/{id}` | `marketing.coupons.manage` | Coupon CRUD (PERCENT or AMOUNT, dates, `min_purchase`, `max_uses`, `max_uses_per_customer`); `PATCH` with `If-Match`, `DELETE` only while unused |
 | POST | `/sales/{id}/void` | `sales.create` + `sales.void` (handler) | Voids a COMPLETED sale; `sales.void.closed_session` for a closed session, `Idempotency-Key` |
 | GET | `/sales/{id}/receipt` | `sales.create` | Receipt as JSON, or `format=text` or `escpos` for a printer; modifier sub-lines print under their parent with `+` and the amount when it is above zero |
 | POST | `/sales/{id}/reprint` | `sales.create` + `sales.receipt.reprint` (handler) | Receipt copy; the last sale of the open session is free |

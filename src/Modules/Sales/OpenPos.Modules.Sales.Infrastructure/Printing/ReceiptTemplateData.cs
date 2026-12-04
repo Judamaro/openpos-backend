@@ -96,6 +96,9 @@ internal static class ReceiptTemplateData
             ["layaway_paid"] = document.Layaway is { } layawayPaid ? Money(layawayPaid.Paid) : string.Empty,
             ["layaway_balance"] = document.Layaway is { } layawayBalance ? Money(layawayBalance.Balance) : string.Empty,
             ["layaway_expires"] = document.Layaway is { } layawayExpires ? LocalTime(layawayExpires.ExpiresAt, document.TimeZone).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : string.Empty,
+            ["has_loyalty"] = document.Loyalty is not null,
+            ["loyalty_earned"] = document.Loyalty is { } loyaltyEarned ? loyaltyEarned.Earned.ToString(CultureInfo.InvariantCulture) : string.Empty,
+            ["loyalty_balance"] = document.Loyalty is { } loyaltyBalance ? loyaltyBalance.Balance.ToString(CultureInfo.InvariantCulture) : string.Empty,
             ["qr_content"] = document.QrContent,
         };
 

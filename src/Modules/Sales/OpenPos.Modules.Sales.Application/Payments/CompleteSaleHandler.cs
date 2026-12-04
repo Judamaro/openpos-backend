@@ -20,6 +20,7 @@ internal sealed class CompleteSaleHandler(
     PaymentResolver paymentResolver,
     PricingSettingsProvider pricing,
     SaleCompletionSupport completion,
+    SaleMarketingSettlement marketing,
     ITicketNumberAllocator tickets,
     ICurrencyLock currencyLock,
     ICurrentActor actor,
@@ -101,6 +102,13 @@ internal sealed class CompleteSaleHandler(
             {
                 return charged.Error;
             }
+        }
+
+        // CLI-03: points and coupon are redeemed again under their locks and the points of the sale are earned, before the ticket number is taken.
+        var settled = await marketing.SettleAsync(sale, storeCredit, now, cancellationToken);
+        if (settled.IsFailure)
+        {
+            return settled.Error;
         }
 
         var stock = await completion.RecordStockAsync(sale, cancellationToken);

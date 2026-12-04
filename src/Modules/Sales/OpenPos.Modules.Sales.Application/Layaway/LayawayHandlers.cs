@@ -20,6 +20,7 @@ internal sealed class LayawayHandlers(
     PricingSettingsProvider pricing,
     ISalesSettingsStore salesSettings,
     SaleCompletionSupport completion,
+    SaleMarketingSettlement marketing,
     IInventoryLedger inventory,
     ITicketNumberAllocator tickets,
     ICurrencyLock currencyLock,
@@ -204,6 +205,13 @@ internal sealed class LayawayHandlers(
             if (released.IsFailure)
             {
                 return released.Error;
+            }
+
+            // CLI-03: points and coupon are redeemed again under their locks and the points of the sale are earned, as in complete.
+            var settled = await marketing.SettleAsync(sale, 0m, now, cancellationToken);
+            if (settled.IsFailure)
+            {
+                return settled.Error;
             }
 
             var stock = await completion.RecordStockAsync(sale, cancellationToken);

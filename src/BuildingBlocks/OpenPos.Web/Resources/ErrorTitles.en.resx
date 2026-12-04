@@ -172,4 +172,8 @@
   <data name="DEPOSIT_TOO_LOW" xml:space="preserve"><value>The deposit is below the minimum of the layaway</value></data>
   <data name="METHOD_NOT_ALLOWED" xml:space="preserve"><value>The payment method cannot be used for this operation</value></data>
   <data name="SALE_NOT_PARTIALLY_PAID" xml:space="preserve"><value>The sale is not a layaway in progress</value></data>
+  <data name="INSUFFICIENT_POINTS" xml:space="preserve"><value>The customer does not have enough points to redeem</value></data>
+  <data name="COUPON_INVALID" xml:space="preserve"><value>The coupon cannot be used on this sale</value></data>
+  <data name="DOCUMENT_DISCOUNT_TAKEN" xml:space="preserve"><value>The sale already has a document discount</value></data>
+  <data name="LOYALTY_DISABLED" xml:space="preserve"><value>The loyalty program is not enabled</value></data>
 </root>

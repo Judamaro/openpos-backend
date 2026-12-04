@@ -172,4 +172,8 @@
   <data name="DEPOSIT_TOO_LOW" xml:space="preserve"><value>El abono inicial es menor que el mínimo del separado</value></data>
   <data name="METHOD_NOT_ALLOWED" xml:space="preserve"><value>El método de pago no se puede usar en esta operación</value></data>
   <data name="SALE_NOT_PARTIALLY_PAID" xml:space="preserve"><value>La venta no es un separado en curso</value></data>
+  <data name="INSUFFICIENT_POINTS" xml:space="preserve"><value>Los puntos del cliente no alcanzan para redimir</value></data>
+  <data name="COUPON_INVALID" xml:space="preserve"><value>El cupón no se puede usar en esta venta</value></data>
+  <data name="DOCUMENT_DISCOUNT_TAKEN" xml:space="preserve"><value>La venta ya tiene un descuento de documento</value></data>
+  <data name="LOYALTY_DISABLED" xml:space="preserve"><value>El programa de fidelización no está habilitado</value></data>
 </root>

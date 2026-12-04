@@ -44,6 +44,12 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, M
     /// <summary>Gets the single-row sales settings.</summary>
     public DbSet<SalesSettings> SalesSettings => Set<SalesSettings>();
 
+    /// <summary>Gets the coupons.</summary>
+    public DbSet<Coupon> Coupons => Set<Coupon>();
+
+    /// <summary>Gets the uses of the coupons.</summary>
+    public DbSet<CouponRedemption> CouponRedemptions => Set<CouponRedemption>();
+
     internal DbSet<DiscountReasonRow> DiscountReasons => Set<DiscountReasonRow>();
 
     internal DbSet<VoidReasonRow> VoidReasons => Set<VoidReasonRow>();

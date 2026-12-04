@@ -65,3 +65,28 @@ public sealed record CustomerCreditAdjusted(
     [property: MoneyString] decimal Amount,
     [property: MoneyString] decimal BalanceAfter,
     string Reason) : IIntegrationEvent;
+
+/// <summary>A completed sale earned loyalty points for the customer (CLI-03).</summary>
+/// <param name="CustomerId">The customer.</param>
+/// <param name="EntryId">The ledger line.</param>
+/// <param name="SaleId">The sale.</param>
+/// <param name="Points">The points earned.</param>
+/// <param name="BalanceAfter">The points the customer has after the earn.</param>
+[IntegrationEventType("loyalty.points_earned")]
+public sealed record LoyaltyPointsEarned(Guid CustomerId, Guid EntryId, Guid SaleId, int Points, int BalanceAfter) : IIntegrationEvent;
+
+/// <summary>A sale redeemed loyalty points of the customer as a discount (CLI-03).</summary>
+/// <param name="CustomerId">The customer.</param>
+/// <param name="EntryId">The ledger line.</param>
+/// <param name="SaleId">The sale.</param>
+/// <param name="Points">The points redeemed.</param>
+/// <param name="Amount">The discount they gave.</param>
+/// <param name="BalanceAfter">The points the customer has after the redemption.</param>
+[IntegrationEventType("loyalty.points_redeemed")]
+public sealed record LoyaltyPointsRedeemed(
+    Guid CustomerId,
+    Guid EntryId,
+    Guid SaleId,
+    int Points,
+    [property: MoneyString] decimal Amount,
+    int BalanceAfter) : IIntegrationEvent;

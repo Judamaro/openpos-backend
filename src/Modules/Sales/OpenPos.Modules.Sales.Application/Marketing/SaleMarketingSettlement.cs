@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Sales.Application.Marketing;
+
+/// <summary>
+/// What a sale takes from and gives to the marketing programs when it completes, shared by <c>complete</c> (PAG-01) and by the last payment of a
+/// layaway (PAG-03 RN-3), and what a void gives back (CLI-03 RN-2 to RN-6). It runs in the transaction of the sale, so a rejection leaves nothing behind.
+/// </summary>
+/// <param name="coupons">The coupons.</param>
+/// <param name="loyalty">The loyalty ledger of the customers.</param>
+/// <param name="events">The event bus.</param>
+internal sealed class SaleMarketingSettlement(ICouponRepository coupons, ICustomerLoyaltyLedger loyalty, IEventBus events)
+{
+    /// <summary>
+    /// Redeems the points and the coupon of the sale, both checked again under their locks (the balance changed, or the last use was taken, since they
+    /// were applied), and then earns the points of the sale: <c>floor(basis / amount_per_point)</c> over the total net of what was paid with STORE_CREDIT.
+    /// The total is already net of a LOYALTY discount, so the redeemed amount is not subtracted twice.
+    /// </summary>
+    /// <param name="sale">The sale being completed, priced.</param>
+    /// <param name="storeCreditPaid">What the sale pays with STORE_CREDIT.</param>
+    /// <param name="now">The completion instant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, or INSUFFICIENT_POINTS, LOYALTY_DISABLED, CUSTOMER_REQUIRED or COUPON_INVALID.</returns>
+    public async Task<Result> SettleAsync(Sale sale, decimal storeCreditPaid, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (sale.HasDocumentDiscount && sale.DocDiscountSource == DocDiscountSource.Loyalty && sale.EffectiveLoyaltyPoints() is var points and > 0)
+        {
+            var redeemed = await loyalty.RedeemAsync(sale.CustomerId, sale.Id, points, sale.DocDiscountAmount, cancellationToken);
+            if (redeemed.IsFailure)
+            {
+                return redeemed.Error;
+            }
+        }
+
+        if (sale.HasDocumentDiscount && sale.DocDiscountSource == DocDiscountSource.Coupon && sale.DocDiscountCouponId is { } couponId)
+        {
+            var used = await RedeemCouponAsync(sale, couponId, now, cancellationToken);
+            if (used.IsFailure)
+            {
+                return used.Error;
+            }
+        }
+
+        if (sale.CustomerId != CustomerIds.ConsumidorFinal)
+        {
+            await loyalty.EarnAsync(sale.CustomerId, sale.Id, sale.Total - storeCreditPaid, cancellationToken);
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>Gives back what the void of a sale releases: the points it redeemed and earned, and the use of its coupon (RN-4 and RN-6).</summary>
+    /// <param name="sale">The voided sale.</param>
+    /// <param name="now">The void instant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, or the error of the ledger.</returns>
+    public async Task<Result> ReverseAsync(Sale sale, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (sale.CustomerId != CustomerIds.ConsumidorFinal)
+        {
+            var reversed = await loyalty.ReverseSaleAsync(sale.Id, cancellationToken);
+            if (reversed.IsFailure)
+            {
+                return reversed.Error;
+            }
+        }
+
+        if (sale.DocDiscountSource == DocDiscountSource.Coupon && sale.DocDiscountCouponId is not null && await coupons.FindRedemptionAsync(sale.Id, cancellationToken) is { } redemption)
+        {
+            redemption.Release(now);
+        }
+
+        return Result.Success();
+    }
+
+    private async Task<Result> RedeemCouponAsync(Sale sale, Guid couponId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        // The lock of the coupon row first: the uses are counted after it, so two sales for the last use are serialized and the second one sees the first.
+        if (await coupons.LockAsync(couponId, cancellationToken) is not { } coupon)
+        {
+            return SaleErrors.CouponInvalid(CouponInvalidReason.NotFound);
+        }
+
+        if (await coupons.FindRedemptionAsync(sale.Id, cancellationToken) is not null)
+        {
+            return Result.Success();
+        }
+
+        var hasCustomer = sale.CustomerId != CustomerIds.ConsumidorFinal;
+        var uses = (await coupons.CountUsesAsync([couponId], cancellationToken)).GetValueOrDefault(couponId);
+        var customerUses = hasCustomer && coupon.MaxUsesPerCustomer is not null ? await coupons.CountCustomerUsesAsync(couponId, sale.CustomerId, cancellationToken) : 0;
+        if (CouponRules.Check(coupon, now, sale.PurchaseAmount, hasCustomer, uses, customerUses) is { } reason)
+        {
+            return SaleErrors.CouponInvalid(reason);
+        }
+
+        coupons.AddRedemption(CouponRedemption.Create(couponId, sale.Id, sale.CustomerId, sale.DocDiscountAmount, now));
+        await events.PublishAsync(new CouponRedeemed(couponId, coupon.Code, sale.Id, sale.CustomerId, sale.DocDiscountAmount), sale.BranchId, cancellationToken);
+        return Result.Success();
+    }
+}

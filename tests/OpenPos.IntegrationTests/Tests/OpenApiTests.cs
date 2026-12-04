@@ -142,7 +142,8 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         // Supplier products are an upsert collection serialized by per-variant advisory locks (COM-01), not a versioned row.
         // The modifier groups of a product are replaced as a whole set (CAT-05); the product version does not move with them.
         // The sales settings are one row of two independent knobs that is created on first use; PATCH sends only what changes and the last writer wins (PAG-03).
-        Assert.Equal(["PATCH /api/v1/settings/sales", "PUT /api/v1/settings/business/logo", "PUT /api/v1/products/{id:guid}/modifier-groups", "PUT /api/v1/stock-counts/{id:guid}/lines", "PUT /api/v1/suppliers/{id:guid}/products"], withoutIfMatch);
+        // The loyalty program settings are one row like the sales settings (CLI-03).
+        Assert.Equal(["PATCH /api/v1/settings/loyalty", "PATCH /api/v1/settings/sales", "PUT /api/v1/settings/business/logo", "PUT /api/v1/products/{id:guid}/modifier-groups", "PUT /api/v1/stock-counts/{id:guid}/lines", "PUT /api/v1/suppliers/{id:guid}/products"], withoutIfMatch);
     }
 
     [Fact]

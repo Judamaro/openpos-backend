@@ -40,6 +40,7 @@ namespace OpenPos.Modules.Sales.Application.Receipts;
 /// <param name="CreditBalance">What the customer owes after a STORE_CREDIT sale ("Saldo pendiente", CLI-04 RN-7); null when the sale did not use store credit.</param>
 /// <param name="Template">The template of the register for the paper width (only when the client asked for it).</param>
 /// <param name="Layaway">Total, paid, balance and expiry of a layaway in progress (PAG-03 RN-8); null otherwise.</param>
+/// <param name="Loyalty">The points the sale earned and the balance after them (CLI-03 RN-8); null when it earned none.</param>
 public sealed record ReceiptDocument(
     Guid SaleId,
     string? TicketNumber,
@@ -74,7 +75,8 @@ public sealed record ReceiptDocument(
     string QrContent,
     ReceiptTemplateRef? Template = null,
     [property: MoneyString] decimal? CreditBalance = null,
-    ReceiptLayaway? Layaway = null);
+    ReceiptLayaway? Layaway = null,
+    ReceiptLoyalty? Loyalty = null);
 
 /// <summary>The figures of a layaway on its receipt: what the sale costs, what was paid, what is left and when the layaway expires.</summary>
 /// <param name="Total">The total of the sale.</param>
@@ -86,3 +88,8 @@ public sealed record ReceiptLayaway(
     [property: MoneyString] decimal Paid,
     [property: MoneyString] decimal Balance,
     DateTimeOffset ExpiresAt);
+
+/// <summary>The loyalty points of a sale on its receipt: what it earned and what the customer has after it.</summary>
+/// <param name="Earned">The points the sale earned.</param>
+/// <param name="Balance">The points the customer has after the sale.</param>
+public sealed record ReceiptLoyalty(int Earned, int Balance);

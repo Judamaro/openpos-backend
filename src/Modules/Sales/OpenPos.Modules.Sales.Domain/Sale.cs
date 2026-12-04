@@ -191,6 +191,18 @@ public sealed class Sale : AggregateRoot<Guid>
     /// <summary>Gets the doc discount authorized by.</summary>
     public Guid? DocDiscountAuthorizedBy { get; private set; }
 
+    /// <summary>Where the document discount comes from (CLI-03 RN-7); <see cref="DocDiscountSource.Manual"/> while there is none.</summary>
+    public DocDiscountSource DocDiscountSource { get; private set; } = DocDiscountSource.Manual;
+
+    /// <summary>The loyalty points the LOYALTY document discount redeems, or null.</summary>
+    public int? DocDiscountPoints { get; private set; }
+
+    /// <summary>The coupon of the COUPON document discount, or null.</summary>
+    public Guid? DocDiscountCouponId { get; private set; }
+
+    /// <summary>The code of the coupon of the COUPON document discount (a snapshot for the receipt and the API), or null.</summary>
+    public string? DocDiscountCouponCode { get; private set; }
+
     /// <summary>The part of the document discount that the engine distributed (sum of the line shares).</summary>
     public decimal DocDiscountAmount { get; private set; }
 
@@ -493,18 +505,112 @@ public sealed class Sale : AggregateRoot<Guid>
             return SaleErrors.NothingDiscountable();
         }
 
-        var valid = ValidateDiscount(discount, _lines.Where(line => !line.NoDiscount).Sum(line => line.GrossAmount - line.DiscountAmount));
+        var taken = EnsureDocumentDiscountFree(DocDiscountSource.Manual);
+        if (taken.IsFailure)
+        {
+            return taken;
+        }
+
+        var valid = ValidateDiscount(discount, DiscountableBase);
         if (valid.IsFailure)
         {
             return valid;
         }
 
-        DocDiscountType = discount.Kind;
-        DocDiscountValue = discount.Value;
-        DocDiscountReason = reasonCode;
-        DocDiscountAuthorizedBy = null;
+        PutDocumentDiscount(discount, DocDiscountSource.Manual, reasonCode, null, null, null);
         Changed(now);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Sets (replaces) the LOYALTY document discount (CLI-03 RN-3): an AMOUNT worth the points redeemed, no reason and no role limit. DOCUMENT_DISCOUNT_TAKEN
+    /// when a manual or coupon discount is there; DISCOUNT_EXCEEDS_AMOUNT when it is worth more than what can be discounted.
+    /// </summary>
+    /// <param name="points">The points to redeem.</param>
+    /// <param name="amount">What they are worth.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or the error.</returns>
+    public Result SetLoyaltyDiscount(int points, decimal amount, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        var taken = EnsureDocumentDiscountFree(DocDiscountSource.Loyalty);
+        if (taken.IsFailure)
+        {
+            return taken;
+        }
+
+        if (_lines.Count == 0 || _lines.All(line => line.NoDiscount))
+        {
+            return SaleErrors.NothingDiscountable();
+        }
+
+        var discount = new DiscountInput(DiscountKind.Amount, amount);
+        var valid = ValidateDiscount(discount, DiscountableBase);
+        if (valid.IsFailure)
+        {
+            return valid;
+        }
+
+        PutDocumentDiscount(discount, DocDiscountSource.Loyalty, null, points, null, null);
+        Changed(now);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Sets (replaces) the COUPON document discount (CLI-03 RN-6): a PERCENT as it is, an AMOUNT capped to what can be discounted; no reason and no role
+    /// limit. DOCUMENT_DISCOUNT_TAKEN when a manual or loyalty discount is there.
+    /// </summary>
+    /// <param name="coupon">The coupon, already validated against the sale.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or the error.</returns>
+    public Result SetCouponDiscount(Coupon coupon, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        var taken = EnsureDocumentDiscountFree(DocDiscountSource.Coupon);
+        if (taken.IsFailure)
+        {
+            return taken;
+        }
+
+        if (_lines.Count == 0 || _lines.All(line => line.NoDiscount) || DiscountableBase <= 0m)
+        {
+            return SaleErrors.NothingDiscountable();
+        }
+
+        PutDocumentDiscount(CouponRules.DiscountFor(coupon, DiscountableBase), DocDiscountSource.Coupon, null, null, coupon.Id, coupon.Code);
+        Changed(now);
+        return Result.Success();
+    }
+
+    /// <summary>The amount the lines that accept a discount are worth after their own discounts: the base of the document discount.</summary>
+    public decimal DiscountableBase => _lines.Where(line => !line.NoDiscount).Sum(line => line.GrossAmount - line.DiscountAmount);
+
+    /// <summary>The purchase amount a coupon minimum is compared with: every line after its own discount, before the document discount.</summary>
+    public decimal PurchaseAmount => _lines.Sum(line => line.GrossAmount - line.DiscountAmount);
+
+    /// <summary>
+    /// The loyalty points the sale redeems when it completes: the points of the discount, reduced in proportion when the engine ended up discounting
+    /// less than it was asked (a line removed after the points were applied), rounded up so a point is never given for free.
+    /// </summary>
+    /// <returns>The points, zero when there is no LOYALTY discount or nothing was discounted.</returns>
+    public int EffectiveLoyaltyPoints()
+    {
+        if (DocDiscountSource != DocDiscountSource.Loyalty || DocDiscountPoints is not { } points || DocDiscountValue is not { } asked || asked <= 0m)
+        {
+            return 0;
+        }
+
+        return DocDiscountAmount >= asked ? points : (int)decimal.Ceiling(points * DocDiscountAmount / asked);
     }
 
     /// <summary>Clear document discount.</summary>
@@ -518,10 +624,29 @@ public sealed class Sale : AggregateRoot<Guid>
             return editable.Error;
         }
 
-        DocDiscountType = null;
-        DocDiscountValue = null;
-        DocDiscountReason = null;
-        DocDiscountAuthorizedBy = null;
+        ResetDocumentDiscount();
+        Changed(now);
+        return Result.Success();
+    }
+
+    /// <summary>Removes the document discount of one source (CLI-03): NOT_FOUND when the discount there is of another source or there is none.</summary>
+    /// <param name="source">The source to remove.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or the error.</returns>
+    public Result ClearDocumentDiscountOf(DocDiscountSource source, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        if (!HasDocumentDiscount || DocDiscountSource != source)
+        {
+            return SaleErrors.NoDocumentDiscountOf(source);
+        }
+
+        ResetDocumentDiscount();
         Changed(now);
         return Result.Success();
     }
@@ -555,8 +680,19 @@ public sealed class Sale : AggregateRoot<Guid>
             return editable.Error;
         }
 
+        var dropsLoyalty = customerId != CustomerId && DocDiscountSource == DocDiscountSource.Loyalty && HasDocumentDiscount;
         CustomerId = customerId;
-        LastActivityAt = now;
+        if (dropsLoyalty)
+        {
+            // The points belong to the previous customer: the discount goes away with them (CLI-03 RN-3).
+            ResetDocumentDiscount();
+            Changed(now);
+        }
+        else
+        {
+            LastActivityAt = now;
+        }
+
         return Result.Success();
     }
 
@@ -852,7 +988,8 @@ public sealed class Sale : AggregateRoot<Guid>
     /// </summary>
     private void CopyDocumentDiscount(List<Sale> children)
     {
-        if (DocDiscountType is not { } kind || DocDiscountValue is not { } value)
+        // Only a manual discount follows the parts: the points and the coupon are redeemed by one sale and cannot be redeemed twice (CLI-03).
+        if (DocDiscountType is not { } kind || DocDiscountValue is not { } value || DocDiscountSource != DocDiscountSource.Manual)
         {
             return;
         }
@@ -1263,10 +1400,34 @@ public sealed class Sale : AggregateRoot<Guid>
         if (_lines.Count == 0)
         {
             // An empty cart keeps no document discount.
-            DocDiscountType = null;
-            DocDiscountValue = null;
-            DocDiscountReason = null;
-            DocDiscountAuthorizedBy = null;
+            ResetDocumentDiscount();
         }
+    }
+
+    private Result EnsureDocumentDiscountFree(DocDiscountSource wanted) =>
+        HasDocumentDiscount && DocDiscountSource != wanted ? SaleErrors.DocumentDiscountTaken(DocDiscountSource) : Result.Success();
+
+    private void PutDocumentDiscount(DiscountInput discount, DocDiscountSource source, string? reasonCode, int? points, Guid? couponId, string? couponCode)
+    {
+        DocDiscountType = discount.Kind;
+        DocDiscountValue = discount.Value;
+        DocDiscountReason = reasonCode;
+        DocDiscountAuthorizedBy = null;
+        DocDiscountSource = source;
+        DocDiscountPoints = points;
+        DocDiscountCouponId = couponId;
+        DocDiscountCouponCode = couponCode;
+    }
+
+    private void ResetDocumentDiscount()
+    {
+        DocDiscountType = null;
+        DocDiscountValue = null;
+        DocDiscountReason = null;
+        DocDiscountAuthorizedBy = null;
+        DocDiscountSource = DocDiscountSource.Manual;
+        DocDiscountPoints = null;
+        DocDiscountCouponId = null;
+        DocDiscountCouponCode = null;
     }
 }

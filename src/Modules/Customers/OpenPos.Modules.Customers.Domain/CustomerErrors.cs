@@ -94,6 +94,41 @@ public static class CustomerErrors
     /// <returns>VALIDATION_FAILED on <c>amount</c>.</returns>
     public static Error CreditAmountInvalid() => Error.Validation("amount", "must be greater than zero, with at most 4 decimals", "invalid");
 
+    /// <summary>The loyalty program is not enabled.</summary>
+    /// <returns>LOYALTY_DISABLED.</returns>
+    public static Error LoyaltyDisabled() => Error.From(ErrorCodes.LoyaltyDisabled, detail: "The loyalty program is not enabled");
+
+    /// <summary>The points of the request are not a positive whole number.</summary>
+    /// <returns>VALIDATION_FAILED on <c>points</c>.</returns>
+    public static Error PointsInvalid() => Error.Validation("points", "must be a positive whole number", "invalid");
+
+    /// <summary>The adjustment of points is not valid (zero or out of range).</summary>
+    /// <returns>VALIDATION_FAILED on <c>points</c>.</returns>
+    public static Error PointsAdjustmentInvalid() => Error.Validation("points", "must be a non-zero whole number", "invalid");
+
+    /// <summary>The customer does not have the points to redeem, or the request is below the minimum.</summary>
+    /// <param name="balance">The points the customer has.</param>
+    /// <param name="minimum">The fewest points that can be redeemed.</param>
+    /// <param name="requested">The points asked for.</param>
+    /// <returns>INSUFFICIENT_POINTS with the extensions <c>balance</c>, <c>min_points_to_redeem</c> and <c>requested</c>.</returns>
+    public static Error InsufficientPoints(int balance, int minimum, int requested) =>
+        Error.From(
+                ErrorCodes.InsufficientPoints,
+                detail: requested < minimum && requested <= balance
+                    ? $"At least {minimum} points must be redeemed"
+                    : $"The customer has {Math.Max(balance, 0)} points, {requested} requested")
+            .WithExtension("balance", balance)
+            .WithExtension("min_points_to_redeem", minimum)
+            .WithExtension("requested", requested);
+
+    /// <summary>The loyalty account cannot take the operation (anonymized customer).</summary>
+    /// <returns>INVALID_STATE.</returns>
+    public static Error LoyaltyNotAllowed() => Error.From(ErrorCodes.InvalidState, detail: "An anonymized customer cannot hold loyalty points");
+
+    /// <summary>Loyalty points need an identified customer (not Consumidor final).</summary>
+    /// <returns>CUSTOMER_REQUIRED.</returns>
+    public static Error LoyaltyCustomerRequired() => Error.From(ErrorCodes.CustomerRequired, detail: "Loyalty points need an identified customer: Consumidor final has no points");
+
     private static string Money(decimal value) => value.ToString("F4", CultureInfo.InvariantCulture);
 
     /// <summary>The document type and number must be sent together (document validation).</summary>

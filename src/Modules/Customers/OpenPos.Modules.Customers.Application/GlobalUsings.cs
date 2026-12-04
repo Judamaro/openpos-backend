@@ -9,6 +9,7 @@ global using OpenPos.Application.Abstractions.Pagination;
 global using OpenPos.Modules.Cash.Contracts;
 global using OpenPos.Modules.Customers.Application.Abstractions;
 global using OpenPos.Modules.Customers.Application.Credit;
+global using OpenPos.Modules.Customers.Application.Loyalty;
 global using OpenPos.Modules.Identity.Contracts;
 global using OpenPos.Modules.Customers.Application.History;
 global using OpenPos.Modules.Customers.Application.Services;

@@ -243,6 +243,69 @@ namespace OpenPos.Modules.Customers.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Customers.Domain.CustomerLoyaltyEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("BalanceAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("balance_after");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("integer")
+                        .HasColumnName("points");
+
+                    b.Property<Guid?>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("type");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_loyalty_entries");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_customer_loyalty_entries_customer_id");
+
+                    b.HasIndex("SaleId", "Type")
+                        .IsUnique()
+                        .HasDatabaseName("ix_customer_loyalty_entries_sale_id_type")
+                        .HasFilter("sale_id IS NOT NULL");
+
+                    b.ToTable("customer_loyalty_entries", "customers", t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_loyalty_entries_points", "points <> 0 AND (type = 'ADJUSTMENT' OR (type IN ('EARN', 'REFUND') AND points > 0) OR (type IN ('REDEEM', 'REVERSAL') AND points < 0))");
+                        });
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Customers.Domain.CustomerProductStat", b =>
                 {
                     b.Property<Guid>("CustomerId")
@@ -318,6 +381,60 @@ namespace OpenPos.Modules.Customers.Infrastructure.Persistence.Migrations
                         .HasName("pk_customer_stats");
 
                     b.ToTable("customer_stats", "customers");
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Customers.Domain.LoyaltySettings", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountPerPoint")
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("amount_per_point");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<int>("MinPointsToRedeem")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_points_to_redeem");
+
+                    b.Property<decimal>("PointValue")
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("point_value");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_loyalty_settings");
+
+                    b.ToTable("loyalty_settings", "customers", t =>
+                        {
+                            t.HasCheckConstraint("ck_loyalty_settings_rules", "amount_per_point > 0 AND point_value > 0 AND min_points_to_redeem >= 0");
+
+                            t.HasCheckConstraint("ck_loyalty_settings_single_row", "id = 1");
+                        });
                 });
 #pragma warning restore 612, 618
         }

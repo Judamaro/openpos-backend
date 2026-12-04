@@ -16,6 +16,7 @@ internal sealed class VoidSaleHandler(
     IInventoryLedger inventory,
     ICashLedger cashLedger,
     ICustomerCreditLedger customerCredit,
+    SaleMarketingSettlement marketing,
     ICashSessionGateway cash,
     ITerminalDirectory terminals,
     ICurrentActor actor,
@@ -100,6 +101,13 @@ internal sealed class VoidSaleHandler(
             {
                 return creditReversed.Error;
             }
+        }
+
+        // CLI-03 RN-4 and RN-6: the points earned are reversed, the points redeemed are given back and the use of the coupon is released.
+        var marketingReversed = await marketing.ReverseAsync(sale, now, cancellationToken);
+        if (marketingReversed.IsFailure)
+        {
+            return marketingReversed.Error;
         }
 
         var cashRefunds = sale.Payments

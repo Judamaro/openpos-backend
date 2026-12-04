@@ -33,9 +33,22 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   `sale.layaway_cancelled`; error codes `DEPOSIT_TOO_LOW`, `METHOD_NOT_ALLOWED` and `SALE_NOT_PARTIALLY_PAID`. New sensitive permission
   `sales.layaway.cancel` (supervisor and admin). Migrations: Sales `LayawayPartialPayments` (sale columns, `CANCELLED` status, `sales_settings`, and the
   "SEPARADO" block in the default receipt templates when they were never edited), Inventory `StockReservations`.
+- Loyalty points and coupons (CLI-03). Points: a single program (`GET`/`PATCH /settings/loyalty`, `marketing.coupons.manage`, audited, off by default;
+  `amount_per_point`, `point_value`, `min_points_to_redeem`), the append-only `customer_loyalty_entries` ledger (`EARN`, `REDEEM`, `REVERSAL`, `REFUND`,
+  `ADJUSTMENT`), `GET /customers/{id}/loyalty` with cursor pagination and `POST /customers/{id}/loyalty/adjustments` (`customers.credit.manage`, reason
+  required, audited). A sale redeems points with `PUT`/`DELETE /sales/{id}/loyalty`; the points are redeemed and the earned ones (floor of the net total
+  paid with money over `amount_per_point`) credited at completion under the customer row lock, also when the last layaway payment completes the sale, and
+  a void reverses both. Coupons live in Sales (`GET`/`POST /coupons`, `GET`/`PATCH`/`DELETE /coupons/{id}`, `marketing.coupons.manage`): PERCENT or AMOUNT,
+  validity dates, minimum purchase, `max_uses`, `max_uses_per_customer`, applied with `PUT`/`DELETE /sales/{id}/coupon`, consumed at completion under a
+  lock of the coupon (two sales cannot take the last use) and released on void. Receipts show "Puntos ganados" and "Saldo de puntos". Events
+  `loyalty.points_earned`, `loyalty.points_redeemed`, `coupon.created`, `coupon.updated` and `coupon.redeemed`; error codes `INSUFFICIENT_POINTS`,
+  `COUPON_INVALID` (with a `reason`), `DOCUMENT_DISCOUNT_TAKEN` and `LOYALTY_DISABLED`. Migrations: Customers `LoyaltyPoints`, Sales `LoyaltyAndCoupons`
+  (adds the loyalty block to the default receipt templates when they were never edited).
 
 ### Changed
 
+- The document discount of a sale has a `source` (`MANUAL`, `LOYALTY` or `COUPON`, with `loyalty_points`, `coupon_id` and `coupon_code`); a sale holds only
+  one, and a second one returns `DOCUMENT_DISCOUNT_TAKEN` (409). Loyalty and coupon discounts are not limited by the cashier discount limit.
 - New sale status `CANCELLED` (PARTIALLY_PAID to CANCELLED) and the transitions DRAFT to PARTIALLY_PAID and PARTIALLY_PAID to COMPLETED. `SaleDto` adds
   `layaway_expires_at`, `layaway_balance`, `cancelled_at`, `cancel_reason` and `cancelled_by`; `SaleSummaryDto` adds `paid_total`, `balance`, `expires_at`
   and `expired`; the receipt document `ticket_number` can be null (a layaway has none yet) and adds `layaway`. `ICashLedger.RecordSalePaymentsAsync` takes

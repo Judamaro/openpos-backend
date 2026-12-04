@@ -36,6 +36,7 @@ internal sealed class SalesUniqueViolationMapper : IExceptionMapper
         return pg.ConstraintName switch
         {
             "pk_sales" => SaleErrors.IdTaken(),
+            "ix_coupons_code" => SaleErrors.CouponCodeTaken(),
             "pk_payments" => Error.Validation("payments", "a payment id is already in use", "id_taken"),
             _ => null,
         };

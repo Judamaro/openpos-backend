@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Customers.Domain;
+
+/// <summary>Pure rules of the loyalty program (CLI-03): the earn arithmetic, the redemption value and the balance checks.</summary>
+public static class LoyaltyRules
+{
+    /// <summary>The largest amount of points of a line or a balance.</summary>
+    public const int MaxPoints = 1_000_000_000;
+
+    /// <summary>Whether a rate (amount per point or value of a point) is valid: positive, at most 4 decimals and within the money range.</summary>
+    /// <param name="rate">The rate.</param>
+    /// <returns><c>true</c> when valid.</returns>
+    public static bool IsValidRate(decimal rate) => rate > 0m && decimal.Round(rate, 4) == rate && rate <= CreditRules.MaxAmount;
+
+    /// <summary>The points a sale earns: <c>floor(basis / amount_per_point)</c> (CLI-03 RN-2). The basis is the total net of what was paid with STORE_CREDIT.</summary>
+    /// <param name="basis">The amount that earns points; zero or negative earns nothing.</param>
+    /// <param name="amountPerPoint">How much earns one point.</param>
+    /// <returns>The points, zero or more.</returns>
+    public static int Earned(decimal basis, decimal amountPerPoint)
+    {
+        if (basis <= 0m || amountPerPoint <= 0m)
+        {
+            return 0;
+        }
+
+        var points = decimal.Floor(basis / amountPerPoint);
+        return points >= MaxPoints ? MaxPoints : (int)points;
+    }
+
+    /// <summary>The discount that redeeming points gives.</summary>
+    /// <param name="points">The points.</param>
+    /// <param name="pointValue">What a point is worth.</param>
+    /// <returns>The amount, <c>points x point_value</c>.</returns>
+    public static decimal Value(int points, decimal pointValue) => points * pointValue;
+
+    /// <summary>Checks that a customer can redeem points (RN-3): the program is on, the points are positive, reach the minimum and do not exceed the balance.</summary>
+    /// <param name="program">The program.</param>
+    /// <param name="balance">The balance of points of the customer.</param>
+    /// <param name="points">The points to redeem.</param>
+    /// <returns>Success, LOYALTY_DISABLED, a validation error or INSUFFICIENT_POINTS.</returns>
+    public static Result CheckRedeem(LoyaltyProgramView program, int balance, int points)
+    {
+        if (!program.Enabled)
+        {
+            return CustomerErrors.LoyaltyDisabled();
+        }
+
+        if (points is <= 0 or > MaxPoints)
+        {
+            return CustomerErrors.PointsInvalid();
+        }
+
+        return points > balance || points < program.MinPointsToRedeem
+            ? CustomerErrors.InsufficientPoints(balance, program.MinPointsToRedeem, points)
+            : Result.Success();
+    }
+}

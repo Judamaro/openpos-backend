@@ -162,6 +162,53 @@ public static class SaleErrors
     /// <returns>PRODUCT_NOT_DISCOUNTABLE.</returns>
     public static Error NothingDiscountable() => Error.From(ErrorCodes.ProductNotDiscountable, detail: "No line of the sale can be discounted");
 
+    /// <summary>The sale already has a document discount of another source (CLI-03 RN-7).</summary>
+    /// <param name="current">The source of the discount that is there.</param>
+    /// <returns>DOCUMENT_DISCOUNT_TAKEN with the extension <c>source</c>.</returns>
+    public static Error DocumentDiscountTaken(DocDiscountSource current) =>
+        Error.From(ErrorCodes.DocumentDiscountTaken, detail: $"The sale already has a {current.ToString().ToUpperInvariant()} document discount: remove it first")
+            .WithExtension("source", current.ToString().ToUpperInvariant());
+
+    /// <summary>The sale has no discount of the source asked to remove.</summary>
+    /// <param name="source">The source.</param>
+    /// <returns>NOT_FOUND.</returns>
+    public static Error NoDocumentDiscountOf(DocDiscountSource source) => Error.NotFound($"The sale has no {source.ToString().ToUpperInvariant()} discount");
+
+    /// <summary>A coupon cannot be used on the sale (CLI-03 RN-6).</summary>
+    /// <param name="reason">Why.</param>
+    /// <returns>COUPON_INVALID with the extension <c>reason</c>.</returns>
+    public static Error CouponInvalid(CouponInvalidReason reason) =>
+        Error.From(ErrorCodes.CouponInvalid, detail: CouponDetail(reason)).WithExtension("reason", CouponRules.ReasonName(reason));
+
+    /// <summary>The coupon does not exist.</summary>
+    /// <returns>NOT_FOUND.</returns>
+    public static Error CouponNotFound() => Error.NotFound("Coupon not found");
+
+    /// <summary>Another coupon already has the code.</summary>
+    /// <returns>VALIDATION_FAILED on <c>code</c>.</returns>
+    public static Error CouponCodeTaken() => Error.Validation("code", "is already in use by another coupon", "code_taken");
+
+    /// <summary>The coupon was used by a sale and cannot be deleted.</summary>
+    /// <returns>INVALID_STATE.</returns>
+    public static Error CouponInUse() => Error.From(ErrorCodes.InvalidState, detail: "The coupon was used by a sale: archive it instead of deleting it");
+
+    /// <summary>Applying coupons or points needs an identified customer.</summary>
+    /// <returns>CUSTOMER_REQUIRED.</returns>
+    public static Error LoyaltyCustomerRequired() => Error.From(ErrorCodes.CustomerRequired, detail: "Redeeming points needs an identified customer: assign one to the sale first");
+
+    private static string CouponDetail(CouponInvalidReason reason) =>
+        reason switch
+        {
+            CouponInvalidReason.NotFound => "No coupon has that code",
+            CouponInvalidReason.Inactive => "The coupon is not active",
+            CouponInvalidReason.NotStarted => "The coupon is not valid yet",
+            CouponInvalidReason.Expired => "The coupon has expired",
+            CouponInvalidReason.MinPurchase => "The purchase is below the minimum of the coupon",
+            CouponInvalidReason.Exhausted => "The coupon reached its maximum number of uses",
+            CouponInvalidReason.CustomerRequired => "The coupon limits the uses per customer: assign an identified customer to the sale",
+            _ => "The customer reached the maximum number of uses of the coupon",
+        };
+
     /// <summary>The percentage is out of range.</summary>
     /// <param name="field">The name of the field.</param>
     /// <returns>VALIDATION_FAILED.</returns>

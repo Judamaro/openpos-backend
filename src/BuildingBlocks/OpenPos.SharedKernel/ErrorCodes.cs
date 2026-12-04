@@ -458,6 +458,18 @@ public static class ErrorCodes
     /// <summary>Error code <c>SALE_NOT_PARTIALLY_PAID</c> (the operation needs a layaway sale in PARTIALLY_PAID); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SaleNotPartiallyPaid = "SALE_NOT_PARTIALLY_PAID";
 
+    /// <summary>Error code <c>INSUFFICIENT_POINTS</c> (the customer does not have the loyalty points to redeem, or fewer than the minimum); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string InsufficientPoints = "INSUFFICIENT_POINTS";
+
+    /// <summary>Error code <c>COUPON_INVALID</c> (the coupon cannot be used on the sale; the <c>reason</c> extension says why); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CouponInvalid = "COUPON_INVALID";
+
+    /// <summary>Error code <c>DOCUMENT_DISCOUNT_TAKEN</c> (the sale already has a document discount of another source); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string DocumentDiscountTaken = "DOCUMENT_DISCOUNT_TAKEN";
+
+    /// <summary>Error code <c>LOYALTY_DISABLED</c> (the loyalty program is not enabled); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string LoyaltyDisabled = "LOYALTY_DISABLED";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -611,6 +623,10 @@ public static class ErrorCodes
         [CreditLimitExceeded] = ErrorType.Conflict,
         [CustomerRequired] = ErrorType.Validation,
         [CreditOverpayment] = ErrorType.Validation,
+        [InsufficientPoints] = ErrorType.Validation,
+        [CouponInvalid] = ErrorType.Validation,
+        [DocumentDiscountTaken] = ErrorType.Conflict,
+        [LoyaltyDisabled] = ErrorType.Conflict,
         [DepositTooLow] = ErrorType.Validation,
         [MethodNotAllowed] = ErrorType.Validation,
         [SaleNotPartiallyPaid] = ErrorType.Conflict,

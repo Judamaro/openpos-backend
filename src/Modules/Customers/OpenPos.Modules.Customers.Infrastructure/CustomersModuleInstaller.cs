@@ -34,6 +34,10 @@ public sealed class CustomersModuleInstaller : IModuleInstaller
         services.AddScoped<ICustomerCreditRepository, CustomerCreditRepository>();
         services.AddScoped<ICustomerCreditLedger, CustomerCreditLedgerService>();
 
+        // CLI-03: loyalty points; Sales earns, redeems and reverses through the public ledger contract inside its own transaction.
+        services.AddScoped<ILoyaltyRepository, LoyaltyRepository>();
+        services.AddScoped<ICustomerLoyaltyLedger, LoyaltyLedgerService>();
+
         // Public contract (shares the caller's transaction through IDbSession).
         services.AddScoped<ICustomerDirectory, CustomerDirectory>();
 

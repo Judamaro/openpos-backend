@@ -19,6 +19,7 @@ global using OpenPos.Infrastructure;
 global using OpenPos.Infrastructure.Persistence;
 global using OpenPos.Modules.Customers.Application.Abstractions;
 global using OpenPos.Modules.Customers.Application.Credit;
+global using OpenPos.Modules.Customers.Application.Loyalty;
 global using OpenPos.Modules.Customers.Application.Customers;
 global using OpenPos.Modules.Customers.Application.History;
 global using OpenPos.Modules.Customers.Application.Services;

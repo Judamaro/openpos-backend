@@ -86,6 +86,10 @@ internal static class DefaultTemplates
         {{#bold}}{{#cols}}Saldo|{{layaway_balance}}{{/cols}}{{/bold}}
         {{#cols}}Vence|{{layaway_expires}}{{/cols}}
         {{/has_layaway}}
+        {{#has_loyalty}}
+        {{#cols}}Puntos ganados|{{loyalty_earned}}{{/cols}}
+        {{#cols}}Saldo de puntos|{{loyalty_balance}}{{/cols}}
+        {{/has_loyalty}}
         {{rule}}
         {{#center}}Gracias por su compra!{{/center}}
         {{#qr}}{{qr_content}}{{/qr}}
@@ -140,6 +144,10 @@ internal static class DefaultTemplates
         {{#bold}}{{#cols}}Saldo|{{layaway_balance}}{{/cols}}{{/bold}}
         {{#cols}}Vence|{{layaway_expires}}{{/cols}}
         {{/has_layaway}}
+        {{#has_loyalty}}
+        {{#cols}}Puntos ganados|{{loyalty_earned}}{{/cols}}
+        {{#cols}}Saldo de puntos|{{loyalty_balance}}{{/cols}}
+        {{/has_loyalty}}
         {{rule}}
         {{#center}}Gracias por su compra!{{/center}}
         {{#qr}}{{qr_content}}{{/qr}}

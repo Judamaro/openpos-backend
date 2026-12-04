@@ -95,12 +95,20 @@ public sealed record SaleLineDto(
 /// <param name="Amount">The amount.</param>
 /// <param name="ReasonCode">The reason code.</param>
 /// <param name="AuthorizedBy">The authorized by.</param>
+/// <param name="Source">MANUAL, LOYALTY or COUPON (CLI-03 RN-7): there is one document discount per sale.</param>
+/// <param name="LoyaltyPoints">The points a LOYALTY discount redeems.</param>
+/// <param name="CouponId">The coupon of a COUPON discount.</param>
+/// <param name="CouponCode">The code of the coupon of a COUPON discount.</param>
 public sealed record DocumentDiscountDto(
     DiscountKind Type,
     [property: MoneyString] decimal Value,
     [property: MoneyString] decimal Amount,
     string? ReasonCode,
-    Guid? AuthorizedBy);
+    Guid? AuthorizedBy,
+    string Source = "MANUAL",
+    int? LoyaltyPoints = null,
+    Guid? CouponId = null,
+    string? CouponCode = null);
 
 /// <summary>Response model: tax breakdown.</summary>
 /// <param name="Name">The name.</param>
@@ -245,7 +253,7 @@ internal static class SaleDtoMapper
         sale.PaidTotal,
         sale.ChangeTotal,
         sale.DocDiscountType is { } kind && sale.DocDiscountValue is { } value
-            ? new DocumentDiscountDto(kind, value, sale.DocDiscountAmount, sale.DocDiscountReason, sale.DocDiscountAuthorizedBy)
+            ? new DocumentDiscountDto(kind, value, sale.DocDiscountAmount, sale.DocDiscountReason, sale.DocDiscountAuthorizedBy, sale.DocDiscountSource.ToString().ToUpperInvariant(), sale.DocDiscountPoints, sale.DocDiscountCouponId, sale.DocDiscountCouponCode)
             : null,
         [.. sale.Lines.OrderBy(line => line.LineNo).Select(ToDto)],
         [.. sale.TaxBreakdown.Select(entry => new TaxBreakdownDto(entry.Name, entry.Type, entry.Rate, entry.FiscalCode, entry.TaxableBase, entry.TaxAmount))],

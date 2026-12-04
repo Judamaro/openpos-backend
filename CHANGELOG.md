@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Export workers must be upgraded together with the API: the margin and inventory-valuation definitions only exist in the new version, so an older worker
   marks those jobs `FAILED`. Stop the older workers before deploying; after a rollback, margin and inventory-valuation exports that ended `FAILED` must be
   requested again.
+- An older API does not recheck access to margin and inventory-valuation exports. Before rolling back (or while an older API serves the same database),
+  retire those exports so the older version cannot deliver them:
+  `UPDATE reporting.export_jobs SET expires_at = now() WHERE report IN ('margin', 'inventory-valuation') AND status = 'COMPLETED';` (the expiry job then
+  deletes the files) and `UPDATE reporting.export_jobs SET status = 'FAILED', error = 'retired before rollback' WHERE report IN ('margin', 'inventory-valuation') AND status IN ('PENDING', 'PROCESSING');`.
 
 ### Added
 

@@ -78,9 +78,18 @@ internal sealed class ExportJobHandlers(IExportJobReader jobs, IAssetStore asset
 
         if (job.Report == "margin")
         {
-            await audit.RecordAsync(
-                new AuditEntry(PermissionCodes.ReportsMarginRead, "report", "margin", After: new { job_id = job.Id, format = job.Format, delivered = "download" }),
-                cancellationToken);
+            try
+            {
+                await audit.RecordAsync(
+                    new AuditEntry(PermissionCodes.ReportsMarginRead, "report", "margin", After: new { job_id = job.Id, format = job.Format, delivered = "download" }),
+                    cancellationToken);
+            }
+            catch
+            {
+                // The file is only handed over once the read is on the audit trail; otherwise its stream is closed here.
+                await content.DisposeAsync();
+                throw;
+            }
         }
 
         return new ExportDownload(content, job.FileName ?? $"export-{job.Id:N}");

@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   retire those exports so the older version cannot deliver them:
   `UPDATE reporting.export_jobs SET expires_at = now() WHERE report IN ('margin', 'inventory-valuation') AND status = 'COMPLETED';` (the expiry job then
   deletes the files) and `UPDATE reporting.export_jobs SET status = 'FAILED', error = 'retired before rollback' WHERE report IN ('margin', 'inventory-valuation') AND status IN ('PENDING', 'PROCESSING');`.
+  A worker of this version only completes a job that is still `PROCESSING`, so a job retired while it was being built stays `FAILED` and its file is
+  deleted; the retirement can therefore run with the current workers still up.
 
 ### Added
 

@@ -319,4 +319,40 @@ public sealed class ReportingMarginTests(OpenPosFixture fixture) : ReportingTest
         Assert.Equal("download", after["delivered"]!.GetValue<string>());
         Assert.Equal(userId, await ScalarAsync<Guid>("SELECT actor_id FROM platform.audit_log WHERE action = 'reports.margin.read' AND after::text LIKE '%download%'"));
     }
+    [Fact]
+    public async Task MarginJob_RetiredWhileTheWorkerBuildsIt_StaysFailedAndItsFileIsDiscarded()
+    {
+        using var _ = LowerSyncExportLimit();
+        var (_, _, jobId) = await QueueMarginJobAsync();
+        var assetsBefore = await ScalarAsync<long>("SELECT count(*) FROM platform.assets");
+        using var factory = Fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IExportBundleDefinition>(_ => new RetiringDefinition(Fixture.ConnectionString, jobId))));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ExportJobProcessor>().ProcessPendingAsync();
+        }
+
+        Assert.Equal("FAILED", await ScalarAsync<string>("SELECT status FROM reporting.export_jobs WHERE id = @id", ("id", jobId)));
+        Assert.Null(await ScalarAsync<Guid?>("SELECT asset_id FROM reporting.export_jobs WHERE id = @id", ("id", jobId)));
+        Assert.Equal(assetsBefore, await ScalarAsync<long>("SELECT count(*) FROM platform.assets"));
+    }
+
+    // Stands in for the margin definition and runs the documented retirement statement while the job is being built.
+    private sealed class RetiringDefinition(string connectionString, Guid jobId) : IExportBundleDefinition
+    {
+        public string Name => "margin";
+
+        public async Task<ExportBundle> BuildAsync(string parametersJson, CancellationToken cancellationToken = default)
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync(cancellationToken);
+            await using var command = new NpgsqlCommand(
+                "UPDATE reporting.export_jobs SET status = 'FAILED', error = 'retired before rollback' WHERE id = @id AND status IN ('PENDING', 'PROCESSING')",
+                connection);
+            command.Parameters.AddWithValue("id", jobId);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+            return new ExportBundle(new ExportedFile("a;b\n"u8.ToArray(), "text/csv", "margin.csv"), 1);
+        }
+    }
 }

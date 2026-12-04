@@ -49,3 +49,19 @@ public sealed record SaleDiscountApplied(
     Guid ActorId,
     Guid AuthorizedBy,
     bool ViaOverrideToken) : IIntegrationEvent;
+
+/// <summary>A DRAFT sale was split into several child DRAFT sales that are charged separately (POS-05). The parent is terminal and never reaches reports.</summary>
+/// <param name="SaleId">The original sale (now SPLIT).</param>
+/// <param name="BranchId">The branch identifier.</param>
+/// <param name="RegisterId">The register identifier.</param>
+/// <param name="CashSessionId">The cash session identifier.</param>
+/// <param name="CashierId">The cashier that split the sale.</param>
+/// <param name="ChildSaleIds">The child sales, in the order of the parts.</param>
+[IntegrationEventType("sale.split")]
+public sealed record SaleSplit(
+    Guid SaleId,
+    Guid BranchId,
+    Guid RegisterId,
+    Guid CashSessionId,
+    Guid CashierId,
+    IReadOnlyList<Guid> ChildSaleIds) : IIntegrationEvent;

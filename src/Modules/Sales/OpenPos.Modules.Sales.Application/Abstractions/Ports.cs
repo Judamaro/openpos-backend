@@ -33,8 +33,17 @@ public interface ISaleRepository
     Task<IReadOnlySet<Guid>> FindExistingPaymentIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Ids of DRAFT sales whose last activity is before <paramref name="cutoff"/>, locked with <c>FOR UPDATE SKIP LOCKED</c> (a sale being edited
-    /// right now is skipped), at most <paramref name="limit"/>.
+    /// Takes the parking lock of a register (a transaction-scoped advisory lock) so that counting and adding PARKED sales is serialized per
+    /// register (POS-02 RN-3). Call it before <see cref="CountParkedAsync"/>.
+    /// </summary>
+    Task LockRegisterParkingAsync(Guid registerId, CancellationToken cancellationToken);
+
+    /// <summary>How many sales of the register are PARKED right now (committed rows, read after <see cref="LockRegisterParkingAsync"/>).</summary>
+    Task<int> CountParkedAsync(Guid registerId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Ids of DRAFT or PARKED sales whose last activity is before <paramref name="cutoff"/>, locked with <c>FOR UPDATE SKIP LOCKED</c> (a sale being
+    /// edited right now is skipped), at most <paramref name="limit"/>.
     /// </summary>
     Task<IReadOnlyList<Guid>> ClaimStaleDraftIdsAsync(DateTimeOffset cutoff, int limit, CancellationToken cancellationToken);
 }

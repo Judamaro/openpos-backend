@@ -329,6 +329,81 @@ public static class ErrorCodes
     /// <summary>Error code <c>MAINTENANCE_MODE</c> (a restore is running); maps to <see cref="ErrorType.Unavailable"/>.</summary>
     public const string MaintenanceMode = "MAINTENANCE_MODE";
 
+    /// <summary>Error code <c>BRANCH_CODE_TAKEN</c> (the branch code is already used); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BranchCodeTaken = "BRANCH_CODE_TAKEN";
+
+    /// <summary>Error code <c>REGISTER_CODE_TAKEN</c> (the register code is already used in the branch); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string RegisterCodeTaken = "REGISTER_CODE_TAKEN";
+
+    /// <summary>Error code <c>TICKET_PREFIX_TAKEN</c> (the ticket prefix is already used by another register); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string TicketPrefixTaken = "TICKET_PREFIX_TAKEN";
+
+    /// <summary>Error code <c>BRANCH_IS_MAIN</c> (the main branch cannot be deactivated); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BranchIsMain = "BRANCH_IS_MAIN";
+
+    /// <summary>Error code <c>BRANCH_HAS_ACTIVE_REGISTERS</c> (the branch still has active registers); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BranchHasActiveRegisters = "BRANCH_HAS_ACTIVE_REGISTERS";
+
+    /// <summary>Error code <c>BRANCH_INACTIVE</c> (the branch is inactive); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string BranchInactive = "BRANCH_INACTIVE";
+
+    /// <summary>Error code <c>REGISTER_INACTIVE</c> (the register is inactive); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string RegisterInactive = "REGISTER_INACTIVE";
+
+    /// <summary>Error code <c>REGISTER_HAS_OPEN_SESSION</c> (the register has an OPEN or CLOSING cash session); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string RegisterHasOpenSession = "REGISTER_HAS_OPEN_SESSION";
+
+    /// <summary>Error code <c>TICKET_NUMBER_DECREASE</c> (the next ticket number can only increase); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string TicketNumberDecrease = "TICKET_NUMBER_DECREASE";
+
+    /// <summary>Error code <c>COUNT_ALREADY_OPEN</c> (the branch already has a physical count in progress); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CountAlreadyOpen = "COUNT_ALREADY_OPEN";
+
+    /// <summary>Error code <c>COUNT_NOT_EDITABLE</c> (the count status does not allow the action); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CountNotEditable = "COUNT_NOT_EDITABLE";
+
+    /// <summary>Error code <c>COUNT_APPROVAL_REQUIRED</c> (the count is worth more than the approval threshold); maps to <see cref="ErrorType.Forbidden"/>.</summary>
+    public const string CountApprovalRequired = "COUNT_APPROVAL_REQUIRED";
+
+    /// <summary>Error code <c>TRANSFER_SAME_BRANCH</c> (origin and destination are the same branch); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string TransferSameBranch = "TRANSFER_SAME_BRANCH";
+
+    /// <summary>Error code <c>TRANSFER_OVER_RECEIPT</c> (a line received more than was sent); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string TransferOverReceipt = "TRANSFER_OVER_RECEIPT";
+
+    /// <summary>Error code <c>TRANSFER_NOT_EDITABLE</c> (the transfer status does not allow the action); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string TransferNotEditable = "TRANSFER_NOT_EDITABLE";
+
+    /// <summary>Error code <c>PARKED_LIMIT_EXCEEDED</c> (the register already holds the maximum of parked sales); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string ParkedLimitExceeded = "PARKED_LIMIT_EXCEEDED";
+
+    /// <summary>Error code <c>SALE_REGISTER_MISMATCH</c> (a parked sale can only be resumed from its own register); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SaleRegisterMismatch = "SALE_REGISTER_MISMATCH";
+
+    /// <summary>Error code <c>SPLIT_INCOMPLETE</c> (the parts of a split do not assign every line quantity exactly); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string SplitIncomplete = "SPLIT_INCOMPLETE";
+
+    /// <summary>Error code <c>SUPPLIER_DUPLICATE</c> (the tax id or the code of the supplier is already used); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SupplierDuplicate = "SUPPLIER_DUPLICATE";
+
+    /// <summary>Error code <c>SUPPLIER_IN_USE</c> (the supplier has purchase orders or receipts and cannot be deleted); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SupplierInUse = "SUPPLIER_IN_USE";
+
+    /// <summary>Error code <c>SUPPLIER_INACTIVE</c> (the supplier is inactive and takes no new orders or receipts); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SupplierInactive = "SUPPLIER_INACTIVE";
+
+    /// <summary>Error code <c>PO_NOT_EDITABLE</c> (the purchase order status does not allow the action); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string PoNotEditable = "PO_NOT_EDITABLE";
+
+    /// <summary>Error code <c>PO_NOT_RECEIVABLE</c> (the purchase order is not approved or partially received); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string PoNotReceivable = "PO_NOT_RECEIVABLE";
+
+    /// <summary>Error code <c>OVER_RECEIPT_NOT_ALLOWED</c> (the receipt exceeds what is pending on the purchase order and needs over-receive authorization); maps to <see cref="ErrorType.Forbidden"/>.</summary>
+    public const string OverReceiptNotAllowed = "OVER_RECEIPT_NOT_ALLOWED";
+
+    /// <summary>Error code <c>RECEIPT_NOT_EDITABLE</c> (the goods receipt status does not allow the action); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string ReceiptNotEditable = "RECEIPT_NOT_EDITABLE";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -442,6 +517,31 @@ public static class ErrorCodes
         [ProviderUnavailable] = ErrorType.Unavailable,
         [MaintenanceMode] = ErrorType.Unavailable,
         [PluginHookTimeout] = ErrorType.GatewayTimeout,
+        [BranchCodeTaken] = ErrorType.Conflict,
+        [RegisterCodeTaken] = ErrorType.Conflict,
+        [TicketPrefixTaken] = ErrorType.Conflict,
+        [BranchIsMain] = ErrorType.Conflict,
+        [BranchHasActiveRegisters] = ErrorType.Conflict,
+        [BranchInactive] = ErrorType.Conflict,
+        [RegisterInactive] = ErrorType.Conflict,
+        [RegisterHasOpenSession] = ErrorType.Conflict,
+        [TicketNumberDecrease] = ErrorType.Validation,
+        [CountAlreadyOpen] = ErrorType.Conflict,
+        [CountNotEditable] = ErrorType.Conflict,
+        [CountApprovalRequired] = ErrorType.Forbidden,
+        [TransferSameBranch] = ErrorType.Validation,
+        [TransferOverReceipt] = ErrorType.Validation,
+        [TransferNotEditable] = ErrorType.Conflict,
+        [ParkedLimitExceeded] = ErrorType.Validation,
+        [SaleRegisterMismatch] = ErrorType.Conflict,
+        [SplitIncomplete] = ErrorType.Validation,
+        [SupplierDuplicate] = ErrorType.Conflict,
+        [SupplierInUse] = ErrorType.Conflict,
+        [SupplierInactive] = ErrorType.Conflict,
+        [PoNotEditable] = ErrorType.Conflict,
+        [PoNotReceivable] = ErrorType.Conflict,
+        [OverReceiptNotAllowed] = ErrorType.Forbidden,
+        [ReceiptNotEditable] = ErrorType.Conflict,
         [InternalError] = ErrorType.Failure,
     };
 

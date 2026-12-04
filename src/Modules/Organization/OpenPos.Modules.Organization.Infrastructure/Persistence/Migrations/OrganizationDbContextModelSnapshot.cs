@@ -404,6 +404,57 @@ namespace OpenPos.Modules.Organization.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Organization.Domain.RetiredTicketPrefix", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("prefix");
+
+                    b.Property<Guid>("RegisterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("register_id");
+
+                    b.Property<DateTimeOffset>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_retired_ticket_prefixes");
+
+                    b.HasIndex("Prefix")
+                        .IsUnique()
+                        .HasDatabaseName("ix_retired_ticket_prefixes_prefix");
+
+                    b.HasIndex("RegisterId")
+                        .HasDatabaseName("ix_retired_ticket_prefixes_register_id");
+
+                    b.ToTable("retired_ticket_prefixes", "organization");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Organization.Domain.Terminal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -553,6 +604,16 @@ namespace OpenPos.Modules.Organization.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_registers_branches_branch_id");
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Organization.Domain.RetiredTicketPrefix", b =>
+                {
+                    b.HasOne("OpenPos.Modules.Organization.Domain.Register", null)
+                        .WithMany()
+                        .HasForeignKey("RegisterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retired_ticket_prefixes_registers_register_id");
                 });
 
             modelBuilder.Entity("OpenPos.Modules.Organization.Domain.Terminal", b =>

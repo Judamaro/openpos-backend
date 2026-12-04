@@ -64,6 +64,6 @@ public sealed class ErrorCodesTests
         Assert.True(PermissionCodes.IsSensitive(PermissionCodes.SalesVoid));
         Assert.True(PermissionCodes.IsSensitive(PermissionCodes.CatalogPricesUpdate));
         Assert.False(PermissionCodes.IsSensitive(PermissionCodes.CatalogRead));
-        Assert.Equal(73, PermissionCodes.All.Count);
+        Assert.Equal(74, PermissionCodes.All.Count);
     }
 }

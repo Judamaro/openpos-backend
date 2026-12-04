@@ -11,6 +11,11 @@ internal sealed class OrganizationUnitOfWork(OrganizationDbContext db, IDbSessio
     public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 
     /// <inheritdoc />
+    public void SetExpectedVersion<TEntity>(TEntity entity, int expectedVersion)
+        where TEntity : class, IVersioned =>
+        db.SetExpectedVersion(entity, expectedVersion);
+
+    /// <inheritdoc />
     public Task LockSetupAsync(CancellationToken cancellationToken) =>
         session.ExecuteAsync("SELECT pg_advisory_xact_lock(@key)", new { key = SetupLock.Key }, cancellationToken);
 }

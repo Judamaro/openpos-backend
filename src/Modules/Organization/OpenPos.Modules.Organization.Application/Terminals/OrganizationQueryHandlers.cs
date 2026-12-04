@@ -15,16 +15,30 @@ internal sealed class OrganizationQueryHandlers(IBranchRepository branches, IReg
     IQueryHandler<GetTerminalQuery, TerminalDto>
 {
     /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<BranchDto>>> Handle(ListBranchesQuery query, CancellationToken cancellationToken) =>
-        Result<IReadOnlyList<BranchDto>>.Success((await branches.ListAsync(cancellationToken)).Select(BranchDto.From).ToList());
+    public async Task<Result<IReadOnlyList<BranchDto>>> Handle(ListBranchesQuery query, CancellationToken cancellationToken)
+    {
+        if (!StatusFilter.TryParse<BranchStatus>(query.Status, out var status))
+        {
+            return StatusFilter.Invalid();
+        }
+
+        return Result<IReadOnlyList<BranchDto>>.Success((await branches.ListAsync(status, cancellationToken)).Select(BranchDto.From).ToList());
+    }
 
     /// <inheritdoc />
     public async Task<Result<BranchDto>> Handle(GetBranchQuery query, CancellationToken cancellationToken) =>
         await branches.GetAsync(query.Id, cancellationToken) is { } branch ? BranchDto.From(branch) : BranchErrors.NotFound();
 
     /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<RegisterDto>>> Handle(ListRegistersQuery query, CancellationToken cancellationToken) =>
-        Result<IReadOnlyList<RegisterDto>>.Success((await registers.ListAsync(query.BranchId, cancellationToken)).Select(RegisterDto.From).ToList());
+    public async Task<Result<IReadOnlyList<RegisterDto>>> Handle(ListRegistersQuery query, CancellationToken cancellationToken)
+    {
+        if (!StatusFilter.TryParse<RegisterStatus>(query.Status, out var status))
+        {
+            return StatusFilter.Invalid();
+        }
+
+        return Result<IReadOnlyList<RegisterDto>>.Success((await registers.ListAsync(query.BranchId, status, cancellationToken)).Select(RegisterDto.From).ToList());
+    }
 
     /// <inheritdoc />
     public async Task<Result<RegisterDto>> Handle(GetRegisterQuery query, CancellationToken cancellationToken) =>

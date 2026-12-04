@@ -21,13 +21,21 @@ internal sealed class BranchDirectory(IDbSession session) : IBranchDirectory
         (await session.QueryAsync<BranchRow>(BranchSelect + " ORDER BY name", cancellationToken: cancellationToken)).Select(row => Map(row)!).ToList();
 
     /// <inheritdoc />
-    public async Task<RegisterInfo?> GetRegisterAsync(Guid registerId, CancellationToken cancellationToken = default)
+    public Task<RegisterInfo?> GetRegisterAsync(Guid registerId, CancellationToken cancellationToken = default) =>
+        ReadRegisterAsync(registerId, string.Empty, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<RegisterInfo?> GetRegisterSharedLockAsync(Guid registerId, CancellationToken cancellationToken = default) =>
+        ReadRegisterAsync(registerId, " FOR SHARE OF r", cancellationToken);
+
+    private async Task<RegisterInfo?> ReadRegisterAsync(Guid registerId, string lockClause, CancellationToken cancellationToken)
     {
         var row = await session.QuerySingleOrDefaultAsync<RegisterRow>(
-            "SELECT id, branch_id, code, name, ticket_prefix, status FROM organization.registers WHERE id = @registerId",
+            "SELECT r.id, r.branch_id, r.code, r.name, r.ticket_prefix, r.status, b.status AS branch_status "
+            + "FROM organization.registers r JOIN organization.branches b ON b.id = r.branch_id WHERE r.id = @registerId" + lockClause,
             new { registerId },
             cancellationToken);
-        return row is null ? null : new RegisterInfo(row.Id, row.BranchId, row.Code, row.Name, row.TicketPrefix, row.Status == "ACTIVE");
+        return row is null ? null : new RegisterInfo(row.Id, row.BranchId, row.Code, row.Name, row.TicketPrefix, row.Status == "ACTIVE" && row.BranchStatus == "ACTIVE");
     }
 
     private static BranchInfo? Map(BranchRow? row) =>
@@ -61,5 +69,7 @@ internal sealed class BranchDirectory(IDbSession session) : IBranchDirectory
         public string TicketPrefix { get; set; } = string.Empty;
 
         public string Status { get; set; } = string.Empty;
+
+        public string BranchStatus { get; set; } = string.Empty;
     }
 }

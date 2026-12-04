@@ -12,9 +12,7 @@ public sealed class SensitivePermissionAuditTests
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> NotImplementedYet = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        [PermissionCodes.InventoryCountApprove] = "INV-04 physical counts (phase 2)",
         [PermissionCodes.CustomersCreditManage] = "CLI-04 customer store credit (phase 2)",
-        [PermissionCodes.PurchasingReceiptsOverReceive] = "COM-02 purchase receipts (phase 2)",
         [PermissionCodes.PluginsManage] = "API-03 out-of-process plugins (phase 2)",
         [PermissionCodes.SystemKeysManage] = "SEG-04 field-level encryption keys (phase 3)",
     };

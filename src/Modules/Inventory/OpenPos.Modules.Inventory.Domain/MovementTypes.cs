@@ -24,4 +24,12 @@ public static class MovementTypes
     /// <returns>True when the quantity is non-zero and its sign suits the type.</returns>
     public static bool AllowsSign(MovementType type, decimal quantity) =>
         quantity != 0 && (IsEntry(type) ? quantity > 0 : !IsExit(type) || quantity < 0);
+
+    /// <summary>
+    /// Types that record what was physically found, so an exit must never be rejected for lack of stock (INV-04 RN-9): the count reflects
+    /// reality even where the system believed there was more or less, and whatever the variant's <c>allow_negative_stock</c> says.
+    /// </summary>
+    /// <param name="type">The movement type.</param>
+    /// <returns>True when the type may take on_hand below zero.</returns>
+    public static bool IgnoresNegativeStockRule(MovementType type) => type == MovementType.CountAdjust;
 }

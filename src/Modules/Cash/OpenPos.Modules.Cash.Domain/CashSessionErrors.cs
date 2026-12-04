@@ -112,9 +112,9 @@ public static class CashSessionErrors
     /// <returns>UNAUTHENTICATED.</returns>
     public static Error Unauthenticated() => Error.From(ErrorCodes.Unauthenticated);
 
-    /// <summary>The register is not active.</summary>
-    /// <returns>VALIDATION_FAILED on <c>register_id</c>.</returns>
-    public static Error RegisterInactive() => Error.Validation("register_id", "the register is not active", "register_inactive");
+    /// <summary>The register, or its branch, is not active.</summary>
+    /// <returns>REGISTER_INACTIVE.</returns>
+    public static Error RegisterInactive() => Error.From(ErrorCodes.RegisterInactive, detail: "The register (or its branch) is not active");
 
     /// <summary>A terminal tried to open the session of another register.</summary>
     /// <returns>FORBIDDEN.</returns>

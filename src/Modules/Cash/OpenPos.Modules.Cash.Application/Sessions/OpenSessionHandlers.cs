@@ -68,7 +68,8 @@ internal sealed class OpenSessionHandlers(
             return CashSessionErrors.Unauthenticated();
         }
 
-        var register = await branches.GetRegisterAsync(command.RegisterId, cancellationToken);
+        // FOR SHARE on the register row: deactivating the register (FOR UPDATE) cannot interleave with this opening.
+        var register = await branches.GetRegisterSharedLockAsync(command.RegisterId, cancellationToken);
         if (register is null)
         {
             return RegisterCashSettingsErrors.RegisterNotFound();

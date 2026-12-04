@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Inventory.Infrastructure.Persistence;
 
-/// <summary>DbContext of the <c>inventory</c> schema: stock levels, the append-only movement ledger, adjustments, alerts and discrepancies.</summary>
+/// <summary>DbContext of the <c>inventory</c> schema: stock levels, the append-only movement ledger, adjustments, physical counts, transfers, alerts and discrepancies.</summary>
 /// <param name="options">EF Core options.</param>
 /// <param name="services">Shared services of the module contexts (audit stamps, versioning).</param>
 internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options, ModuleDbContextServices? services = null)
@@ -34,6 +34,21 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     /// <summary>Gets the single-row inventory settings.</summary>
     public DbSet<InventorySettings> InventorySettings => Set<InventorySettings>();
+
+    /// <summary>Gets the physical counts.</summary>
+    public DbSet<StockCount> StockCounts => Set<StockCount>();
+
+    /// <summary>Gets the lines of the physical counts.</summary>
+    public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
+
+    /// <summary>Gets the stock transfers between branches.</summary>
+    public DbSet<StockTransfer> StockTransfers => Set<StockTransfer>();
+
+    /// <summary>Gets the lines of the stock transfers.</summary>
+    public DbSet<StockTransferLine> StockTransferLines => Set<StockTransferLine>();
+
+    /// <summary>Gets the counters behind the count and transfer numbers.</summary>
+    internal DbSet<DocumentCounterRow> DocumentCounters => Set<DocumentCounterRow>();
 
     /// <summary>Gets the per-branch adjustment counters.</summary>
     internal DbSet<AdjustmentCounterRow> AdjustmentCounters => Set<AdjustmentCounterRow>();

@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Inventory.Infrastructure;
 
-/// <summary>Installer of the Inventory module (schema <c>inventory</c>): stock ledger, adjustments, sale stock contract and low-stock alerts.</summary>
+/// <summary>Installer of the Inventory module (schema <c>inventory</c>): stock ledger, adjustments, physical counts, branch transfers, sale stock contract and low-stock alerts.</summary>
 public sealed class InventoryModuleInstaller : IModuleInstaller
 {
     /// <inheritdoc />
@@ -22,9 +22,17 @@ public sealed class InventoryModuleInstaller : IModuleInstaller
         services.AddScoped<IStockAlertRepository>(sp => sp.GetRequiredService<InventoryStore>());
         services.AddScoped<IInventorySettingsStore>(sp => sp.GetRequiredService<InventoryStore>());
         services.AddScoped<IInventoryQueries, InventoryQueries>();
+        services.AddScoped<StockDocumentStore>();
+        services.AddScoped<IStockCountRepository>(sp => sp.GetRequiredService<StockDocumentStore>());
+        services.AddScoped<IStockTransferRepository>(sp => sp.GetRequiredService<StockDocumentStore>());
+        services.AddScoped<IStockCountQueries, StockCountQueries>();
+        services.AddScoped<IStockTransferQueries, StockTransferQueries>();
 
         services.AddScoped<StockLedgerEngine>();
         services.AddScoped<AdjustmentPoster>();
+        services.AddScoped<CountPoster>();
+        services.AddScoped<TrackedVariantLoader>();
+        services.AddScoped<BranchGate>();
 
         // Public contracts (share the caller's transaction through IDbSession). Replaces the null availability Catalog registers with
         // TryAdd, whatever the installer order is.
@@ -41,5 +49,10 @@ public sealed class InventoryModuleInstaller : IModuleInstaller
         services.AddModuleMigrator<InventoryDbContext>("Inventory", 120, InventoryDbContext.SchemaName);
 
     /// <inheritdoc />
-    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapInventoryEndpoints();
+    public void MapEndpoints(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapInventoryEndpoints();
+        endpoints.MapStockCountEndpoints();
+        endpoints.MapStockTransferEndpoints();
+    }
 }

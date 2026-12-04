@@ -138,7 +138,9 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         }
 
         Assert.True(checkedOperations >= 20, $"only {checkedOperations} PUT/PATCH operations found");
-        Assert.Equal(["PUT /api/v1/settings/business/logo"], withoutIfMatch);
+        // Count lines are recorded by several people in parallel (INV-04): the count row is locked instead of versioned.
+        // Supplier products are an upsert collection serialized by per-variant advisory locks (COM-01), not a versioned row.
+        Assert.Equal(["PUT /api/v1/settings/business/logo", "PUT /api/v1/stock-counts/{id:guid}/lines", "PUT /api/v1/suppliers/{id:guid}/products"], withoutIfMatch);
     }
 
     [Fact]

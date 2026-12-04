@@ -93,4 +93,24 @@ public sealed class Terminal : AggregateRoot<Guid>
 
         return Result.Success();
     }
+
+    /// <summary>Renames the device (CFG-04 RN-9).</summary>
+    /// <param name="name">New display name, 1 to 60 characters.</param>
+    /// <returns>True when the name changed, false when it was the same; VALIDATION_FAILED when it is blank or too long.</returns>
+    public Result<bool> Rename(string? name)
+    {
+        var trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length is < 1 or > 60)
+        {
+            return Error.Validation("name", "is required and at most 60 characters");
+        }
+
+        if (trimmed == Name)
+        {
+            return false;
+        }
+
+        Name = trimmed;
+        return true;
+    }
 }

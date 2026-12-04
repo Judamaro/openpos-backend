@@ -69,13 +69,14 @@ openpos-backend
 | Module | PostgreSQL schema | Responsibility |
 | --- | --- | --- |
 | Platform | `platform` | Outbox, inbox, idempotency keys, hash-chained audit log, assets, backups and restore, audit archives, system state, full export |
-| Organization | `organization` | First-run setup, business settings, currencies, branches, registers (ticket numbering), terminals and pairing |
+| Organization | `organization` | First-run setup, business settings, currencies, branch and register administration (ticket numbering and retired prefixes), terminals and pairing |
 | Identity | `identity` | Users, roles and permissions, password and PIN login, refresh rotation, supervisor overrides, API keys, security policy |
 | Catalog | `catalog` | Categories, products and variants, barcodes, tax rates and profiles, CSV import/export, POS lookup and search |
-| Inventory | `inventory` | Stock levels and the append-only stock ledger, adjustments, low-stock alerts, discrepancies |
+| Inventory | `inventory` | Stock levels and the append-only stock ledger, adjustments, physical counts, transfers between branches, low-stock alerts, discrepancies |
 | Cash | `cash` | Payment methods, cash sessions (open, declare, close, Z report), cash movements and the session ledger |
 | Customers | `customers` | Customer directory, purchase history and statistics, anonymization |
-| Sales | `sales` | Cart, pricing engine, discounts, checkout and payments, voids, receipts, printers and print templates |
+| Purchasing | `purchasing` | Suppliers and their products, purchase orders, goods receipts that enter the stock |
+| Sales | `sales` | Cart, parked and split sales, pricing engine, discounts, checkout and payments, voids, receipts, printers and print templates |
 | Reporting | `reporting` | Sales and payment facts, reports, dashboard, asynchronous export jobs |
 
 Layer and module rules, enforced by `tests/OpenPos.ArchitectureTests` for every `OpenPos.Modules.*` assembly:
@@ -216,10 +217,11 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | --- | --- |
 | `business_settings` | legal_name, trade_name, tax_id, country_code, base_currency, timezone, locale, prices_include_tax, rounding_mode, cash_rounding_increment, logo_asset_id, currency_locked_at, version |
 | `currencies`, `currency_denominations` | ISO 4217 reference data: code, name, minor_units, symbol; bills and coins per currency |
-| `branches` | id, code, name, address, timezone, status, is_main, version |
+| `branches` | id, code, name, address, phone, timezone, fiscal_establishment_code, status, is_main, version |
 | `registers` | id, branch_id, code, name, ticket_prefix, next_ticket_number, status, version |
 | `terminals` | id, register_id, name, device_token_hash, platform, last_seen_at, status, paired_at, revoked_at |
 | `terminal_pairing_codes` | code_hash, register_id, expires_at, used_at |
+| `retired_ticket_prefixes` | prefix (unique ignoring case), register_id, retired_at: prefixes a register stopped using, so numbers already issued are never repeated |
 
 ### `identity`
 
@@ -254,6 +256,9 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | `stock_levels` | branch_id, variant_id, on_hand, reserved, avg_cost, low_stock_threshold, version |
 | `stock_movements` | id, branch_id, variant_id, type, quantity, unit_cost, balance_after, source_type, source_id, reason_code, offline_origin |
 | `stock_adjustments`, `stock_adjustment_lines` | Adjustment document (number per branch, status, reason, reverses_id) and its lines |
+| `stock_counts`, `stock_count_lines` | Physical count (number per branch, scope, status, uncounted policy) with the expected and counted quantity of each line; one OPEN or SUBMITTED count per branch |
+| `stock_transfers`, `stock_transfer_lines` | Transfer between branches (global number, status, has_discrepancy) with quantity sent, unit cost, received and short per line |
+| `stock_document_counters` | Row-locked counters of the count and transfer numbers |
 | `stock_alerts`, `stock_discrepancies` | Low-stock alerts; shortages created by offline sales on tracked variants |
 | `adjustment_reasons`, `inventory_settings` | Reason catalog; approval threshold |
 
@@ -275,11 +280,20 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | `customers` | id, type, full_name, document_type, document_number, phone_e164, email, marketing_opt_in, consent_at, is_system (Consumidor final), status, anonymized_at, search_text, version |
 | `customer_stats`, `customer_product_stats` | Purchases, total spent, average ticket, last purchase; units per product (fed by events) |
 
+### `purchasing`
+
+| Table | Main columns |
+| --- | --- |
+| `suppliers`, `supplier_products` | Supplier (name, normalized tax id, code, payment terms, status) and the variants it sells (supplier SKU, last cost, preferred flag, one preferred supplier per variant) |
+| `purchase_orders`, `purchase_order_lines` | Order (number `PO-`, supplier, branch, status, subtotal) and its lines (quantity ordered and received, unit cost) |
+| `goods_receipts`, `goods_receipt_lines` | Receipt (number `GR-`, optional order, status, total, authorized_by) and its lines |
+| `document_counters` | Row-locked counters of the order and receipt numbers |
+
 ### `sales`
 
 | Table | Main columns |
 | --- | --- |
-| `sales` | id, branch_id, register_id, cash_session_id, cashier_id, customer_id, status, ticket_number, currency, subtotal, discount_total, tax_total, total, rounding_adjustment, paid_total, change_total, completed_at, voided_at, void_reason, authorized_by, version |
+| `sales` | id, branch_id, register_id, cash_session_id, cashier_id, customer_id, status, ticket_number, currency, subtotal, discount_total, tax_total, total, rounding_adjustment, paid_total, change_total, completed_at, voided_at, void_reason, authorized_by, parked_at, parked_by, parked_label, split_from_id, split_into, version |
 | `sale_lines` | id, sale_id, line_no, variant_id, sku and name snapshots, quantity, unit_price, unit_cost_snapshot, discount, net_amount, tax_amount, total, tax_profile_snapshot |
 | `sale_line_taxes` | sale_line_id, tax_rate_id, sequence, name, rate, base, amount |
 | `payments` | id, sale_id, cash_session_id, method_id, kind_snapshot, position, amount, tendered_amount, change_amount, reference, card_brand, last4, status |
@@ -312,10 +326,14 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | PATCH | `/settings/business` | `settings.business.update` | Partial update, `If-Match` |
 | PUT | `/settings/business/logo` | `settings.business.update` | Logo upload (PNG, JPG or SVG up to 1 MB) |
 | GET | `/currencies`, `/currencies/{code}/denominations` | (auth) | Currencies and their bills and coins |
-| GET | `/branches`, `/branches/{id}` | `settings.branches.manage` | Branches |
-| GET | `/registers`, `/registers/{id}` | `settings.branches.manage` | Registers |
+| GET | `/branches`, `/branches/{id}` | `settings.branches.manage` | Branches (`status` filter) |
+| POST, PATCH | `/branches`, `/branches/{id}` | `settings.branches.manage` | Creates or updates a branch (the code is immutable), `If-Match` on PATCH |
+| POST | `/branches/{id}/deactivate`, `/activate`, `/make-main` | `settings.branches.manage` | Branch actions, `If-Match`; the main branch or one with active registers cannot be deactivated |
+| GET | `/registers`, `/registers/{id}` | `settings.branches.manage` | Registers (`branch_id` and `status` filters) |
+| POST, PATCH | `/registers`, `/registers/{id}` | `settings.branches.manage` | Creates or updates a register; `next_ticket_number` only goes up; `If-Match` on PATCH |
+| POST | `/registers/{id}/deactivate`, `/activate` | `settings.branches.manage` | Deactivation revokes the terminals and needs no open cash session; `If-Match` |
 | POST | `/registers/{id}/pairing-codes` | `settings.branches.manage` | 8-character pairing code valid 10 minutes |
-| GET | `/terminals`, `/terminals/{id}` | `settings.branches.manage` | Terminals |
+| GET, PATCH | `/terminals`, `/terminals/{id}` | `settings.branches.manage` | Terminals; PATCH renames, `If-Match` |
 | POST | `/terminals/pair` | public | Exchanges a pairing code for a terminal; the device token is shown once |
 | POST | `/terminals/{id}/revoke` | `settings.branches.manage` | Revokes the device token and the sessions of the terminal |
 | POST | `/terminals/current/heartbeat` | public (`X-Device-Token`) | Terminal liveness |
@@ -386,6 +404,30 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET, POST | `/stock-discrepancies`, `/stock-discrepancies/{id}/resolve` | `inventory.read`, `inventory.adjust` | Shortages from offline sales |
 | GET, POST | `/stock-alerts`, `/stock-alerts/{id}/dismiss` | `inventory.read` | Low-stock alerts |
 | GET, PUT | `/settings/inventory` | `inventory.read`, `inventory.settings.update` | Approval threshold, `If-Match` on PUT |
+| GET, POST | `/stock-counts`, `/stock-counts/{id}` | `inventory.read`, `inventory.adjust` | Physical counts (FULL or PARTIAL); blind while OPEN unless `inventory.count.approve` |
+| PUT | `/stock-counts/{id}/lines` | `inventory.adjust` | Records counted quantities, SET or ADD, up to 500 items |
+| POST | `/stock-counts/{id}/submit`, `/reopen`, `/cancel` | `inventory.adjust` | Count transitions, optional `If-Match` |
+| POST | `/stock-counts/{id}/post` | `inventory.adjust` + `inventory.count.approve` (handler) | One `COUNT_ADJUST` per difference, atomically; `Idempotency-Key` |
+| GET, POST | `/stock-transfers`, `/stock-transfers/{id}` | `inventory.read`, `inventory.transfer.dispatch` | Transfers between branches (`branch_id`, `direction`, `status` filters) |
+| PUT | `/stock-transfers/{id}/lines` | `inventory.transfer.dispatch` | Replaces the lines of a DRAFT, `If-Match` |
+| POST | `/stock-transfers/{id}/dispatch`, `/cancel` | `inventory.transfer.dispatch` | Dispatch writes `TRANSFER_OUT` at the origin average cost; `Idempotency-Key` on dispatch |
+| POST | `/stock-transfers/{id}/receive` | `inventory.transfer.receive` | Single receipt, writes `TRANSFER_IN` at the dispatch cost, shortfalls flagged; `Idempotency-Key` |
+
+### Purchasing
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET, POST | `/suppliers` | `purchasing.suppliers.read`, `purchasing.suppliers.manage` | Suppliers (`q`, `status`); duplicate tax id or code is `SUPPLIER_DUPLICATE` |
+| GET, PATCH, DELETE | `/suppliers/{id}` | `purchasing.suppliers.read`, `purchasing.suppliers.manage` | One supplier; PATCH `If-Match` (`status` deactivates); DELETE only without documents |
+| GET, PUT | `/suppliers/{id}/products` | `purchasing.suppliers.read`, `purchasing.suppliers.manage` | Variants the supplier sells, last cost and preferred flag |
+| GET, POST | `/purchase-orders`, `/purchase-orders/{id}` | `purchasing.suppliers.read`, `purchasing.orders.manage` | Purchase orders (`supplier_id`, `branch_id`, `status`) |
+| PATCH, PUT | `/purchase-orders/{id}`, `/purchase-orders/{id}/lines` | `purchasing.orders.manage` | Header and lines of a DRAFT, `If-Match` |
+| POST | `/purchase-orders/{id}/approve` | `purchasing.orders.approve` | Approves a DRAFT |
+| POST | `/purchase-orders/{id}/cancel`, `/close` | `purchasing.orders.manage` | Cancels an order without receipts, or closes what is pending |
+| GET, POST | `/goods-receipts`, `/goods-receipts/{id}` | `purchasing.suppliers.read`, `purchasing.receipts.create` | Receipts against an order, or direct with `purchasing.receipts.direct` |
+| PUT | `/goods-receipts/{id}/lines` | `purchasing.receipts.create` | Replaces the lines of a DRAFT, `If-Match` |
+| POST | `/goods-receipts/{id}/post` | `purchasing.receipts.post` + `purchasing.receipts.over_receive` (handler) | Enters the stock, updates the order and the supplier cost in one transaction; `Idempotency-Key` |
+| POST | `/goods-receipts/{id}/cancel` | `purchasing.receipts.create` | Cancels a DRAFT |
 
 ### Cash
 
@@ -419,9 +461,11 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | Method | Route | Permission | Description |
 | --- | --- | --- | --- |
 | POST | `/sales` | `sales.create` | Creates a DRAFT in the open cash session of the terminal's register, `Idempotency-Key` |
-| GET | `/sales` | `sales.create` | Search by ticket, dates, total, customer, payment reference or card last four (`reference_last4`) and status |
+| GET | `/sales` | `sales.create` | Search by ticket, dates, total, customer, payment reference or card last four (`reference_last4`), register and status (`PARKED` lists the parked sales) |
 | GET | `/sales/{id}` | `sales.create` | Sale with lines, taxes and totals (ETag = version) |
 | POST | `/sales/{id}/customer`, `/discard` | `sales.create` | Assigns the customer or discards a DRAFT, `If-Match` |
+| POST | `/sales/{id}/park`, `/resume` | `sales.create` | Parks a DRAFT (at most 20 per register) or resumes it from the same register, `If-Match` |
+| POST | `/sales/{id}/split` | `sales.create` | Splits a DRAFT into 2 to 10 child DRAFT sales, `If-Match`, `Idempotency-Key` |
 | POST, PATCH, DELETE | `/sales/{id}/lines`, `/lines/{lineId}` | `sales.create` | Add, change quantity or price, remove; `sales.price.override` and `sales.line.remove_after_print` (handler), `If-Match` |
 | PUT, DELETE | `/sales/{id}/lines/{lineId}/discount`, `/sales/{id}/discount` | `sales.discount.apply` | Line and document discount; above the role limit `sales.discount.apply_above_limit` (handler), `If-Match` |
 | GET | `/discount-reasons` | `sales.discount.apply` | Discount reasons |
@@ -1500,7 +1544,7 @@ dotnet test --solution OpenPos.slnx
 | Project | Container | Covers |
 | --- | --- | --- |
 | `OpenPos.SharedKernel.Tests` | no | Value objects, rounding, barcode check digits, Luhn and PAN redaction, phone normalization, error catalog |
-| `OpenPos.Modules.<Module>.Tests` (Identity, Organization, Catalog, Inventory, Cash, Customers, Sales, Reporting, Platform) | no | Domain and application rules of each module: policies, aggregates and state machines, the stock ledger, the expected-cash formula, the CSV import planner, backup retention and the encrypted file format, business-day cuts |
+| `OpenPos.Modules.<Module>.Tests` (Identity, Organization, Catalog, Inventory, Cash, Customers, Purchasing, Sales, Reporting, Platform) | no | Domain and application rules of each module: policies, aggregates and state machines, the stock ledger, the expected-cash formula, the CSV import planner, backup retention and the encrypted file format, business-day cuts |
 | `OpenPos.ArchitectureTests` | no | The dependency rules above, endpoint access metadata, card-data names, sealed handlers, audited sensitive permissions, event payloads |
 | `OpenPos.IntegrationTests` | yes | The real API host over PostgreSQL: dispatcher pipeline, idempotency, outbox/inbox, audit chain, Problem Details, authorization, least-privilege role, setup, auth, catalog, inventory, cash, sales, reporting, backups and restore, OpenAPI coverage, rate limiting |
 
@@ -1539,7 +1583,7 @@ target is missed. Results go to `BenchmarkDotNet.Artifacts/` (ignored by git).
 Every module has its own `DbContext` and migrations history in its schema. Migrations run at startup when `Database:MigrateOnStartup` is `true`
 (the default for a local run) or, in compose, in the one-shot `migrate` job (`pos migrate`). In both cases `MigrationRunner` takes a PostgreSQL
 advisory lock, so concurrent replicas never migrate at once, applies the modules in order (Platform, Organization, Identity, Catalog, Inventory, Cash,
-Customers, Sales, Reporting) and sets the `openpos_app` password when `Database:AppRolePassword` is given. `/health/ready` is unhealthy while a migration is pending.
+Customers, Purchasing, Sales, Reporting) and sets the `openpos_app` password when `Database:AppRolePassword` is given. `/health/ready` is unhealthy while a migration is pending.
 
 Create a migration from the repository root (needs `dotnet tool restore`, which installs the pinned `dotnet-ef`). The module's Infrastructure project is also the startup project, and each one has a design-time factory:
 
@@ -1551,7 +1595,7 @@ dotnet ef migrations add <Name> \
   --output-dir Persistence/Migrations
 ```
 
-Replace `Sales` with the module (`Platform`, `Organization`, `Identity`, `Catalog`, `Inventory`, `Cash`, `Customers`, `Sales` or `Reporting`) and `SalesDbContext` with its context.
+Replace `Sales` with the module (`Platform`, `Organization`, `Identity`, `Catalog`, `Inventory`, `Cash`, `Customers`, `Purchasing`, `Sales` or `Reporting`) and `SalesDbContext` with its context.
 
 ## Code style
 

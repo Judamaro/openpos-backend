@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Sales.Infrastructure.Jobs;
 
-/// <summary>POS-01 RN-7: every 15 minutes, DRAFT sales without activity for 24 hours are discarded (with lines) or deleted (without).</summary>
+/// <summary>POS-01 RN-7 and POS-02 RN-5: every 15 minutes, DRAFT and PARKED sales without activity for 24 hours are discarded (with lines) or deleted (without).</summary>
 /// <param name="dispatcher">The dispatcher.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class DraftPurgeJob(IDispatcher dispatcher, ILogger<DraftPurgeJob> logger) : IScheduledJob

@@ -129,4 +129,29 @@
   <data name="PROVIDER_UNAVAILABLE" xml:space="preserve"><value>The provider is unavailable</value></data>
   <data name="PLUGIN_HOOK_TIMEOUT" xml:space="preserve"><value>The plugin hook timed out</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Internal server error</value></data>
+  <data name="BRANCH_CODE_TAKEN" xml:space="preserve"><value>The branch code is already in use</value></data>
+  <data name="REGISTER_CODE_TAKEN" xml:space="preserve"><value>The register code is already in use in the branch</value></data>
+  <data name="TICKET_PREFIX_TAKEN" xml:space="preserve"><value>The ticket prefix is already used by another register</value></data>
+  <data name="BRANCH_IS_MAIN" xml:space="preserve"><value>The main branch cannot be deactivated</value></data>
+  <data name="BRANCH_HAS_ACTIVE_REGISTERS" xml:space="preserve"><value>The branch still has active registers</value></data>
+  <data name="BRANCH_INACTIVE" xml:space="preserve"><value>The branch is inactive</value></data>
+  <data name="REGISTER_INACTIVE" xml:space="preserve"><value>The register is inactive</value></data>
+  <data name="REGISTER_HAS_OPEN_SESSION" xml:space="preserve"><value>The register has an open cash session</value></data>
+  <data name="TICKET_NUMBER_DECREASE" xml:space="preserve"><value>The ticket number can only increase</value></data>
+  <data name="COUNT_ALREADY_OPEN" xml:space="preserve"><value>The branch already has a physical count in progress</value></data>
+  <data name="COUNT_NOT_EDITABLE" xml:space="preserve"><value>The count status does not allow this action</value></data>
+  <data name="COUNT_APPROVAL_REQUIRED" xml:space="preserve"><value>The count is above the threshold and needs approval</value></data>
+  <data name="TRANSFER_SAME_BRANCH" xml:space="preserve"><value>The origin and destination of the transfer are the same branch</value></data>
+  <data name="TRANSFER_OVER_RECEIPT" xml:space="preserve"><value>Cannot receive more than was sent</value></data>
+  <data name="TRANSFER_NOT_EDITABLE" xml:space="preserve"><value>The transfer status does not allow this action</value></data>
+  <data name="PARKED_LIMIT_EXCEEDED" xml:space="preserve"><value>The register already holds the maximum of parked sales</value></data>
+  <data name="SALE_REGISTER_MISMATCH" xml:space="preserve"><value>The sale belongs to another register</value></data>
+  <data name="SPLIT_INCOMPLETE" xml:space="preserve"><value>The parts do not assign every quantity of the sale exactly</value></data>
+  <data name="SUPPLIER_DUPLICATE" xml:space="preserve"><value>A supplier with that tax id or code already exists</value></data>
+  <data name="SUPPLIER_IN_USE" xml:space="preserve"><value>The supplier has orders or receipts and cannot be deleted</value></data>
+  <data name="SUPPLIER_INACTIVE" xml:space="preserve"><value>The supplier is inactive</value></data>
+  <data name="PO_NOT_EDITABLE" xml:space="preserve"><value>The purchase order status does not allow this action</value></data>
+  <data name="PO_NOT_RECEIVABLE" xml:space="preserve"><value>The purchase order cannot receive goods</value></data>
+  <data name="OVER_RECEIPT_NOT_ALLOWED" xml:space="preserve"><value>The receipt exceeds what is pending and needs authorization</value></data>
+  <data name="RECEIPT_NOT_EDITABLE" xml:space="preserve"><value>The goods receipt status does not allow this action</value></data>
 </root>

@@ -79,3 +79,88 @@ public sealed record StockReplenished(Guid BranchId, Guid VariantId, string Sku,
 [IntegrationEventType("stock.negative_detected")]
 public sealed record StockNegativeDetected(Guid BranchId, Guid VariantId, string Sku, Guid? SaleId, [property: QuantityString] decimal OnHand, [property: QuantityString] decimal QuantityShort, Guid DiscrepancyId)
     : IIntegrationEvent;
+
+/// <summary>A physical count was posted: its differences became COUNT_ADJUST movements (INV-04).</summary>
+/// <param name="CountId">Count posted.</param>
+/// <param name="BranchId">Branch counted.</param>
+/// <param name="Number">Sequential number of the count in its branch.</param>
+/// <param name="LinesAdjusted">Number of lines that wrote a movement.</param>
+/// <param name="UnitsIn">Units that entered the stock (surpluses).</param>
+/// <param name="UnitsOut">Units that left the stock (shortfalls), as a positive quantity.</param>
+/// <param name="ValueDifference">Net value of the differences: Σ difference × unit cost (negative when stock was lost).</param>
+[IntegrationEventType("stock.count_posted")]
+public sealed record StockCountPosted(
+    Guid CountId,
+    Guid BranchId,
+    long Number,
+    int LinesAdjusted,
+    [property: QuantityString] decimal UnitsIn,
+    [property: QuantityString] decimal UnitsOut,
+    [property: MoneyString] decimal ValueDifference) : IIntegrationEvent;
+
+/// <summary>Stock left the origin branch in a transfer (INV-05).</summary>
+/// <param name="TransferId">Transfer dispatched.</param>
+/// <param name="Number">Sequential number of the transfer.</param>
+/// <param name="FromBranchId">Origin branch.</param>
+/// <param name="ToBranchId">Destination branch.</param>
+/// <param name="LineCount">Number of lines.</param>
+/// <param name="Units">Units sent.</param>
+/// <param name="Value">Σ quantity × unit cost of what was sent.</param>
+[IntegrationEventType("stock.transfer_dispatched")]
+public sealed record StockTransferDispatched(
+    Guid TransferId,
+    long Number,
+    Guid FromBranchId,
+    Guid ToBranchId,
+    int LineCount,
+    [property: QuantityString] decimal Units,
+    [property: MoneyString] decimal Value) : IIntegrationEvent;
+
+/// <summary>The destination received a transfer (INV-05).</summary>
+/// <param name="TransferId">Transfer received.</param>
+/// <param name="Number">Sequential number of the transfer.</param>
+/// <param name="FromBranchId">Origin branch.</param>
+/// <param name="ToBranchId">Destination branch.</param>
+/// <param name="UnitsSent">Units sent.</param>
+/// <param name="UnitsReceived">Units that arrived.</param>
+/// <param name="HasDiscrepancy">Whether less arrived than was sent.</param>
+[IntegrationEventType("stock.transfer_received")]
+public sealed record StockTransferReceived(
+    Guid TransferId,
+    long Number,
+    Guid FromBranchId,
+    Guid ToBranchId,
+    [property: QuantityString] decimal UnitsSent,
+    [property: QuantityString] decimal UnitsReceived,
+    bool HasDiscrepancy) : IIntegrationEvent;
+
+/// <summary>One line of a transfer that arrived short.</summary>
+/// <param name="LineId">The transfer line.</param>
+/// <param name="VariantId">Variant that fell short.</param>
+/// <param name="Sku">SKU of the variant.</param>
+/// <param name="QuantitySent">Quantity sent.</param>
+/// <param name="QuantityReceived">Quantity that arrived.</param>
+/// <param name="QuantityShort">Quantity that did not arrive.</param>
+public sealed record TransferShortLine(
+    Guid LineId,
+    Guid VariantId,
+    string Sku,
+    [property: QuantityString] decimal QuantitySent,
+    [property: QuantityString] decimal QuantityReceived,
+    [property: QuantityString] decimal QuantityShort);
+
+/// <summary>A transfer arrived with less than was sent; the missing goods do not return to the origin (INV-05 RN-5).</summary>
+/// <param name="TransferId">Transfer received.</param>
+/// <param name="Number">Sequential number of the transfer.</param>
+/// <param name="FromBranchId">Origin branch.</param>
+/// <param name="ToBranchId">Destination branch.</param>
+/// <param name="UnitsShort">Total units that did not arrive.</param>
+/// <param name="Lines">The lines that fell short.</param>
+[IntegrationEventType("stock.transfer_discrepancy")]
+public sealed record StockTransferDiscrepancy(
+    Guid TransferId,
+    long Number,
+    Guid FromBranchId,
+    Guid ToBranchId,
+    [property: QuantityString] decimal UnitsShort,
+    IReadOnlyList<TransferShortLine> Lines) : IIntegrationEvent;

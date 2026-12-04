@@ -217,7 +217,7 @@ public sealed partial class BusinessSettings : AggregateRoot<Guid>
 
     private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static bool IsKnownTimezone(string id)
+    internal static bool IsKnownTimezone(string id)
     {
         if (string.IsNullOrWhiteSpace(id))
         {

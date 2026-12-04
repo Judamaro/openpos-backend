@@ -21,6 +21,12 @@ public interface ITerminalRepository
     /// <returns>The terminal, or null when none matches.</returns>
     Task<Terminal?> FindByTokenHashAsync(string deviceTokenHash, CancellationToken cancellationToken);
 
+    /// <summary>The active terminals of a register (tracked).</summary>
+    /// <param name="registerId">Identifier of the register.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The terminals that were not revoked.</returns>
+    Task<IReadOnlyList<Terminal>> ListActiveOfRegisterAsync(Guid registerId, CancellationToken cancellationToken);
+
     /// <summary>The terminals ordered by name, not tracked.</summary>
     /// <param name="registerId">Optional register filter.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

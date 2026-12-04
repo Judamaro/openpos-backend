@@ -40,6 +40,8 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(sale => sale.DocDiscountValue).HasColumnType("numeric(19,4)");
         builder.Property(sale => sale.DocDiscountReason).HasMaxLength(40);
         builder.Property(sale => sale.DocDiscountAmount).HasColumnType("numeric(19,4)");
+        builder.Property(sale => sale.ParkedLabel).HasMaxLength(Sale.MaxParkLabelLength);
+        builder.PrimitiveCollection(sale => sale.SplitInto).HasColumnType("uuid[]");
 
         builder.HasMany(sale => sale.Lines).WithOne().HasForeignKey(line => line.SaleId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(sale => sale.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
@@ -50,6 +52,8 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.HasIndex(sale => new { sale.CustomerId, sale.CompletedAt }).IsDescending(false, true);
         builder.HasIndex(sale => new { sale.BranchId, sale.CompletedAt });
         builder.HasIndex(sale => new { sale.RegisterId, sale.TicketNumber }).IsUnique().HasFilter("ticket_number IS NOT NULL");
-        builder.HasIndex(sale => sale.LastActivityAt).HasFilter("status = 'DRAFT'");
+        builder.HasIndex(sale => sale.LastActivityAt).HasFilter("status IN ('DRAFT', 'PARKED')");
+        builder.HasIndex(sale => sale.RegisterId).HasFilter("status = 'PARKED'");
+        builder.HasIndex(sale => sale.SplitFromId).HasFilter("split_from_id IS NOT NULL");
     }
 }

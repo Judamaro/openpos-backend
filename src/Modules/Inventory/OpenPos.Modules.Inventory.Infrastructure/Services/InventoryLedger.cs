@@ -21,6 +21,7 @@ internal sealed class InventoryLedger(
     ICurrentActor actor) : IInventoryLedger
 {
     private const string SaleSource = "SALE";
+    private const string ReceiptSource = "GOODS_RECEIPT";
 
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<SaleStockLine>>> RecordSaleAsync(SaleStockRequest request, CancellationToken cancellationToken = default)
@@ -126,6 +127,50 @@ internal sealed class InventoryLedger(
 
         await engine.CommitAsync(prepared.Value, cancellationToken);
         await store.ResolveDiscrepanciesOfSaleAsync(saleId, actor.UserId, "The sale was voided", clock.UtcNow, cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> RecordPurchaseReceiptAsync(PurchaseStockRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.Lines.Count == 0)
+        {
+            return StockLevelErrors.LinesRequired();
+        }
+
+        for (var index = 0; index < request.Lines.Count; index++)
+        {
+            var line = request.Lines[index];
+            if (line.Quantity <= 0 || decimal.Round(line.Quantity, 3) != line.Quantity)
+            {
+                return StockLevelErrors.InvalidSaleQuantity(index);
+            }
+
+            if (line.UnitCost < 0 || decimal.Round(line.UnitCost, 4) != line.UnitCost)
+            {
+                return StockLevelErrors.InvalidPurchaseCost(index);
+            }
+        }
+
+        await using var scope = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
+
+        // Called again for the same receipt (a retry of the caller): the stock already entered, do not enter it twice.
+        var recorded = (await store.GetMovementsBySourceAsync(ReceiptSource, request.ReceiptId, cancellationToken)).Any(movement => movement.Type == MovementType.PurchaseReceipt);
+        if (!recorded)
+        {
+            var intents = request.Lines
+                .Select(line => new MovementIntent(line.VariantId, MovementType.PurchaseReceipt, line.Quantity, line.UnitCost, ReceiptSource, request.ReceiptId, null, null))
+                .ToList();
+            var prepared = await engine.PrepareAsync(new PostingRequest(request.BranchId, OfflineOrigin: false, intents), cancellationToken);
+            if (prepared.IsFailure)
+            {
+                return prepared.Error;
+            }
+
+            await engine.CommitAsync(prepared.Value, cancellationToken);
+        }
+
         await scope.CommitAsync(cancellationToken);
         return Result.Success();
     }

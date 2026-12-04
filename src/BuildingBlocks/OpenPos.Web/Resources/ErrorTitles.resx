@@ -129,4 +129,29 @@
   <data name="PROVIDER_UNAVAILABLE" xml:space="preserve"><value>El proveedor no está disponible</value></data>
   <data name="PLUGIN_HOOK_TIMEOUT" xml:space="preserve"><value>El plugin excedió el tiempo de espera</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Error interno del servidor</value></data>
+  <data name="BRANCH_CODE_TAKEN" xml:space="preserve"><value>El código de sucursal ya está en uso</value></data>
+  <data name="REGISTER_CODE_TAKEN" xml:space="preserve"><value>El código de caja ya está en uso en la sucursal</value></data>
+  <data name="TICKET_PREFIX_TAKEN" xml:space="preserve"><value>El prefijo de ticket ya lo usa otra caja</value></data>
+  <data name="BRANCH_IS_MAIN" xml:space="preserve"><value>La sucursal principal no se puede desactivar</value></data>
+  <data name="BRANCH_HAS_ACTIVE_REGISTERS" xml:space="preserve"><value>La sucursal tiene cajas activas</value></data>
+  <data name="BRANCH_INACTIVE" xml:space="preserve"><value>La sucursal está inactiva</value></data>
+  <data name="REGISTER_INACTIVE" xml:space="preserve"><value>La caja está inactiva</value></data>
+  <data name="REGISTER_HAS_OPEN_SESSION" xml:space="preserve"><value>La caja tiene una sesión de caja abierta</value></data>
+  <data name="TICKET_NUMBER_DECREASE" xml:space="preserve"><value>El consecutivo de tickets solo puede subir</value></data>
+  <data name="COUNT_ALREADY_OPEN" xml:space="preserve"><value>La sucursal ya tiene un conteo físico en curso</value></data>
+  <data name="COUNT_NOT_EDITABLE" xml:space="preserve"><value>El estado del conteo no admite esta acción</value></data>
+  <data name="COUNT_APPROVAL_REQUIRED" xml:space="preserve"><value>El conteo supera el umbral y requiere aprobación</value></data>
+  <data name="TRANSFER_SAME_BRANCH" xml:space="preserve"><value>El origen y el destino de la transferencia son la misma sucursal</value></data>
+  <data name="TRANSFER_OVER_RECEIPT" xml:space="preserve"><value>No se puede recibir más de lo enviado</value></data>
+  <data name="TRANSFER_NOT_EDITABLE" xml:space="preserve"><value>El estado de la transferencia no admite esta acción</value></data>
+  <data name="PARKED_LIMIT_EXCEEDED" xml:space="preserve"><value>La caja ya tiene el máximo de ventas pausadas</value></data>
+  <data name="SALE_REGISTER_MISMATCH" xml:space="preserve"><value>La venta pertenece a otra caja</value></data>
+  <data name="SPLIT_INCOMPLETE" xml:space="preserve"><value>Las partes no reparten exactamente toda la cantidad de la venta</value></data>
+  <data name="SUPPLIER_DUPLICATE" xml:space="preserve"><value>Ya existe un proveedor con ese NIT o código</value></data>
+  <data name="SUPPLIER_IN_USE" xml:space="preserve"><value>El proveedor tiene órdenes o recepciones y no se puede eliminar</value></data>
+  <data name="SUPPLIER_INACTIVE" xml:space="preserve"><value>El proveedor está inactivo</value></data>
+  <data name="PO_NOT_EDITABLE" xml:space="preserve"><value>El estado de la orden de compra no admite esta acción</value></data>
+  <data name="PO_NOT_RECEIVABLE" xml:space="preserve"><value>La orden de compra no admite recepciones</value></data>
+  <data name="OVER_RECEIPT_NOT_ALLOWED" xml:space="preserve"><value>Se recibe más de lo pendiente y se requiere autorización</value></data>
+  <data name="RECEIPT_NOT_EDITABLE" xml:space="preserve"><value>El estado de la recepción no admite esta acción</value></data>
 </root>

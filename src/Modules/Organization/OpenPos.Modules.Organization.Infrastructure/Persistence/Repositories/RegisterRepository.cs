@@ -14,6 +14,34 @@ internal sealed class RegisterRepository(OrganizationDbContext db) : IRegisterRe
         db.Registers.SingleOrDefaultAsync(register => register.Id == id, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Register>> ListAsync(Guid? branchId, CancellationToken cancellationToken) =>
-        await db.Registers.AsNoTracking().Where(register => branchId == null || register.BranchId == branchId).OrderBy(register => register.Name).ToListAsync(cancellationToken);
+    public async Task<IReadOnlyList<Register>> ListAsync(Guid? branchId, RegisterStatus? status, CancellationToken cancellationToken) =>
+        await db.Registers.AsNoTracking()
+            .Where(register => (branchId == null || register.BranchId == branchId) && (status == null || register.Status == status))
+            .OrderBy(register => register.Name)
+            .ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> HasActiveInBranchAsync(Guid branchId, CancellationToken cancellationToken) =>
+        db.Registers.AnyAsync(register => register.BranchId == branchId && register.Status == RegisterStatus.Active, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> CodeExistsAsync(Guid branchId, string code, CancellationToken cancellationToken) =>
+        db.Registers.AnyAsync(register => register.BranchId == branchId && register.Code.ToLower() == code.ToLower(), cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<bool> TicketPrefixExistsAsync(string prefix, Guid? exceptRegisterId, CancellationToken cancellationToken) =>
+        await db.Registers.AnyAsync(register => register.TicketPrefix.ToLower() == prefix.ToLower() && register.Id != exceptRegisterId, cancellationToken)
+        || await db.RetiredTicketPrefixes.AnyAsync(retired => retired.Prefix.ToLower() == prefix.ToLower() && retired.RegisterId != exceptRegisterId, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task RetirePrefixAsync(Guid registerId, string retiredPrefix, string adoptedPrefix, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var own = await db.RetiredTicketPrefixes.Where(retired => retired.RegisterId == registerId && retired.Prefix.ToLower() == adoptedPrefix.ToLower()).ToListAsync(cancellationToken);
+        db.RetiredTicketPrefixes.RemoveRange(own);
+        db.RetiredTicketPrefixes.Add(RetiredTicketPrefix.Retire(registerId, retiredPrefix, now));
+    }
+
+    /// <inheritdoc />
+    public async Task LockAsync(Guid registerId, CancellationToken cancellationToken) =>
+        _ = await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM organization.registers WHERE id = {registerId} FOR UPDATE").ToListAsync(cancellationToken);
 }

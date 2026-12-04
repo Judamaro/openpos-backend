@@ -31,6 +31,16 @@ internal sealed class SessionGatewayRow
         new DateTimeOffset(DateTime.SpecifyKind(OpenedAt, DateTimeKind.Utc), TimeSpan.Zero));
 }
 
+/// <summary><see cref="ICashSessionProbe"/>: a plain read in the caller's transaction.</summary>
+internal sealed class CashSessionProbe(IDbSession session) : ICashSessionProbe
+{
+    public async Task<bool> HasActiveSessionAsync(Guid registerId, CancellationToken cancellationToken = default) =>
+        await session.QueryFirstOrDefaultAsync<int?>(
+            "SELECT 1 FROM cash.cash_sessions WHERE register_id = @registerId AND status IN ('OPEN', 'CLOSING') LIMIT 1",
+            new { registerId },
+            cancellationToken) is not null;
+}
+
 /// <summary><see cref="ICashSessionGateway"/>: the session row is locked <c>FOR SHARE</c> in the caller's transaction.</summary>
 internal sealed class CashSessionGateway(IDbSession session) : ICashSessionGateway
 {

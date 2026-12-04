@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Purchasing\OpenPos.Modules.Purchasing.Domain\OpenPos.Modules.Purchasing.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Purchasing\OpenPos.Modules.Purchasing.Application\OpenPos.Modules.Purchasing.Application.csproj" />
+  </ItemGroup>
+</Project>

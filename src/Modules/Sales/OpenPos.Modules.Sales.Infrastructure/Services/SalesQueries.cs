@@ -16,10 +16,20 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
         new("id", "s.id", SortType.Guid, row => row.Id),
         "-completed_at");
 
+    /// <summary>The sorts of <c>GET /sales?status=PARKED</c> (POS-02 RN-6); the default is the most recently parked first.</summary>
+    public static readonly SortDefinition<SummaryRow> ParkedSort = new(
+        [
+            new("parked_at", "s.parked_at", SortType.Timestamp, row => row.ParkedAt!.Value),
+            new("total", "s.total", SortType.Decimal, row => row.Total),
+        ],
+        new("id", "s.id", SortType.Guid, row => row.Id),
+        "-parked_at");
+
     public async Task<Result<CursorPage<SaleSummaryDto>>> SearchAsync(SaleSearchCriteria criteria, CancellationToken cancellationToken)
     {
+        var parked = criteria.Status == SaleStatus.Parked;
         var limit = PageLimits.Normalize(criteria.Limit);
-        Result<SortPlan<SummaryRow>> planned = Sort.Prepare(criteria.Sort, criteria.Cursor);
+        Result<SortPlan<SummaryRow>> planned = (parked ? ParkedSort : Sort).Prepare(criteria.Sort, criteria.Cursor);
         if (planned.IsFailure)
         {
             return planned.Error;
@@ -37,6 +47,7 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
                 status = criteria.Status is { } status ? status.ToString().ToUpperInvariant() switch { "PARTIALLYPAID" => "PARTIALLY_PAID", "VOIDPENDINGFISCAL" => "VOID_PENDING_FISCAL", var other => other } : null,
                 branchId = criteria.BranchId,
                 cashierId = criteria.CashierId,
+                registerId = criteria.RegisterId,
                 last4 = string.IsNullOrWhiteSpace(criteria.ReferenceLast4) ? null : criteria.ReferenceLast4.Trim(),
                 take = limit + 1,
             });
@@ -45,10 +56,12 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
         var rows = (await session.QueryAsync<SummaryRow>(
             $"""
             SELECT s.id, s.ticket_number, s.status, s.total, s.currency, s.customer_id, s.cashier_id, s.register_id, s.cash_session_id,
-                   s.completed_at, s.voided_at, s.reprint_count
+                   s.completed_at, s.voided_at, s.reprint_count, s.parked_label, s.parked_at, s.parked_by
               FROM sales.sales s
-             WHERE s.ticket_number IS NOT NULL AND s.completed_at IS NOT NULL
-               AND s.status IN ('COMPLETED', 'VOIDED', 'VOID_PENDING_FISCAL')
+             WHERE {(parked
+                 ? "s.status = 'PARKED'"
+                 : "s.ticket_number IS NOT NULL AND s.completed_at IS NOT NULL AND s.status IN ('COMPLETED', 'VOIDED', 'VOID_PENDING_FISCAL')")}
+               AND (@registerId::uuid IS NULL OR s.register_id = @registerId)
                AND (@ticket::text IS NULL OR upper(s.ticket_number) = upper(@ticket))
                AND (@from::timestamptz IS NULL OR s.completed_at >= @from)
                AND (@to::timestamptz IS NULL OR s.completed_at < @to)
@@ -102,6 +115,12 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
 
         public int ReprintCount { get; set; }
 
+        public string? ParkedLabel { get; set; }
+
+        public DateTime? ParkedAt { get; set; }
+
+        public Guid? ParkedBy { get; set; }
+
         public SaleSummaryDto ToDto() => new(
             Id,
             TicketNumber,
@@ -114,6 +133,9 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
             CashSessionId,
             CompletedAt is { } completed ? new DateTimeOffset(DateTime.SpecifyKind(completed, DateTimeKind.Utc)) : null,
             VoidedAt is { } voided ? new DateTimeOffset(DateTime.SpecifyKind(voided, DateTimeKind.Utc)) : null,
-            ReprintCount);
+            ReprintCount,
+            ParkedLabel,
+            ParkedAt is { } parkedAt ? new DateTimeOffset(DateTime.SpecifyKind(parkedAt, DateTimeKind.Utc)) : null,
+            ParkedBy);
     }
 }

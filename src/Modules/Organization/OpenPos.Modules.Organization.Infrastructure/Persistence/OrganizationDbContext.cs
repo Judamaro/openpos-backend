@@ -26,6 +26,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
     /// <summary>Gets the cash registers.</summary>
     public DbSet<Register> Registers => Set<Register>();
 
+    /// <summary>Gets the ticket prefixes that registers stopped using.</summary>
+    public DbSet<RetiredTicketPrefix> RetiredTicketPrefixes => Set<RetiredTicketPrefix>();
+
     /// <summary>Gets the paired terminals.</summary>
     public DbSet<Terminal> Terminals => Set<Terminal>();
 

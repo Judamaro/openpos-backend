@@ -18,6 +18,7 @@ internal static class SalesPaymentEndpoints
                 [FromQuery(Name = "reference_last4")] string? referenceLast4,
                 string? status,
                 [FromQuery(Name = "branch_id")] Guid? branchId,
+                [FromQuery(Name = "register_id")] Guid? registerId,
                 int? limit,
                 string? cursor,
                 string? sort,
@@ -25,10 +26,10 @@ internal static class SalesPaymentEndpoints
                 CancellationToken ct) =>
                 ParseStatus(status, out var saleStatus)
                     ? (await dispatcher.Query(
-                        new SearchSalesQuery(new SaleSearchCriteria(ticketNumber, from, to, total, customerId, referenceLast4, saleStatus, branchId, null, limit, cursor, sort)),
+                        new SearchSalesQuery(new SaleSearchCriteria(ticketNumber, from, to, total, customerId, referenceLast4, saleStatus, branchId, null, limit, cursor, sort, registerId)),
                         ct)).ToHttpResult(page => Results.Ok(new { data = page.Data, next_cursor = page.NextCursor }))
                     : Error.Validation("status", "is not a sale status", "invalid").ToProblem())
-            .WithSummary("Searches sales by ticket_number, from/to, total, customer_id, reference_last4 (last 4 of a payment reference) and status; cursor pagination, sort (see the parameter), branch scope")
+            .WithSummary("Searches sales by ticket_number, from/to, total, customer_id, reference_last4 (last 4 of a payment reference), register_id and status; cursor pagination, sort (see the parameter), branch scope. status=PARKED lists the parked sales (parked_label, parked_at, total), newest parked first, sortable by parked_at or total, whoever parked them")
             .WithSort(SalesQueries.Sort.Description)
             .RequirePermission(PermissionCodes.SalesCreate);
 

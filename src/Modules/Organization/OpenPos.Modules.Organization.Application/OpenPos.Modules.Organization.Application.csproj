@@ -5,6 +5,7 @@
     <ProjectReference Include="..\OpenPos.Modules.Organization.Contracts\OpenPos.Modules.Organization.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Cash\OpenPos.Modules.Cash.Contracts\OpenPos.Modules.Cash.Contracts.csproj" />
     <ProjectReference Include="..\..\Identity\OpenPos.Modules.Identity.Contracts\OpenPos.Modules.Identity.Contracts.csproj" />
     <ProjectReference Include="..\..\Platform\OpenPos.Modules.Platform.Contracts\OpenPos.Modules.Platform.Contracts.csproj" />
   </ItemGroup>

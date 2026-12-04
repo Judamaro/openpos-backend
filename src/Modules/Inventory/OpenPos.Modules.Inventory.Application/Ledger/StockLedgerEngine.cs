@@ -55,7 +55,7 @@ public sealed class StockLedgerEngine(ICatalogReader catalog, IStockLedgerStore 
             var cost = intent.UnitCost ?? (level.AvgCost > 0 ? level.AvgCost : variant.Cost);
             var available = level.Available;
             var applied = level.Apply(
-                new MovementInput(intent.Type, intent.Quantity, intent.Quantity > 0 ? cost : null, variant.AllowNegativeStock || request.OfflineOrigin, threshold),
+                new MovementInput(intent.Type, intent.Quantity, intent.Quantity > 0 ? cost : null, variant.AllowNegativeStock || request.OfflineOrigin || MovementTypes.IgnoresNegativeStockRule(intent.Type), threshold),
                 now);
             if (applied.IsFailure)
             {

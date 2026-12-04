@@ -298,14 +298,25 @@ public sealed class SaleTests
         Assert.True(SaleStatusRules.CanTransition(SaleStatus.Completed, SaleStatus.VoidPendingFiscal));
         Assert.True(SaleStatusRules.CanTransition(SaleStatus.VoidPendingFiscal, SaleStatus.Voided));
 
-        // Fase 2 states are declared and unreachable.
+        // POS-02 and POS-05 transitions; PARTIALLY_PAID is declared for Fase 3 and unreachable.
+        Assert.True(SaleStatusRules.CanTransition(SaleStatus.Draft, SaleStatus.Parked));
+        Assert.True(SaleStatusRules.CanTransition(SaleStatus.Parked, SaleStatus.Draft));
+        Assert.True(SaleStatusRules.CanTransition(SaleStatus.Parked, SaleStatus.Discarded));
+        Assert.True(SaleStatusRules.CanTransition(SaleStatus.Draft, SaleStatus.Split));
         foreach (var status in Enum.GetValues<SaleStatus>())
         {
-            Assert.False(SaleStatusRules.CanTransition(status, SaleStatus.Parked));
-            Assert.False(SaleStatusRules.CanTransition(status, SaleStatus.Split));
             Assert.False(SaleStatusRules.CanTransition(status, SaleStatus.PartiallyPaid));
-            Assert.False(SaleStatusRules.CanTransition(status, SaleStatus.Draft));
+            Assert.False(SaleStatusRules.CanTransition(SaleStatus.Split, status));
+            Assert.False(SaleStatusRules.CanTransition(status, SaleStatus.Draft) && status != SaleStatus.Parked);
+            Assert.False(SaleStatusRules.CanTransition(status, SaleStatus.Parked) && status != SaleStatus.Draft);
+            Assert.False(SaleStatusRules.CanTransition(status, SaleStatus.Split) && status != SaleStatus.Draft);
         }
+
+        Assert.False(SaleStatusRules.CanTransition(SaleStatus.Parked, SaleStatus.Completed));
+        Assert.False(SaleStatusRules.CanTransition(SaleStatus.Parked, SaleStatus.Split));
+        Assert.Equal(new[] { SaleStatus.Draft, SaleStatus.Parked }, Enum.GetValues<SaleStatus>().Where(SaleStatusRules.IsPurgeable));
+        Assert.True(SaleStatusRules.BlocksSessionClosing(SaleStatus.Parked));
+        Assert.False(SaleStatusRules.BlocksSessionClosing(SaleStatus.Split));
 
         Assert.False(SaleStatusRules.CanTransition(SaleStatus.Discarded, SaleStatus.Completed));
         Assert.False(SaleStatusRules.CanTransition(SaleStatus.Voided, SaleStatus.Completed));

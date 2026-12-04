@@ -10,7 +10,7 @@ namespace OpenPos.IntegrationTests.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 {
-    private static readonly string[] Schemas = ["cash", "catalog", "customers", "identity", "inventory", "organization", "platform", "reporting", "sales"];
+    private static readonly string[] Schemas = ["cash", "catalog", "customers", "identity", "inventory", "organization", "platform", "purchasing", "reporting", "sales"];
 
     private static readonly string[] StandardColumns = ["created_at", "updated_at", "created_by", "version"];
 
@@ -44,6 +44,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("identity.pin_attempts", [], Infrastructure),
         ("inventory.stock_movements", [], Ledger),
         ("inventory.stock_adjustment_counters", [], CounterRow),
+        ("inventory.stock_document_counters", [], CounterRow),
         ("organization.terminal_pairing_codes", [], Infrastructure),
         ("platform.assets", [], "stored file metadata, immutable once written"),
         ("platform.audit_log", [], Ledger),
@@ -54,6 +55,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("platform.outbox", [], Infrastructure),
         ("platform.rate_limit_counters", [], "rate limit window counters, upserted per request and purged after an hour by the worker"),
         ("platform.system_state", [], Infrastructure),
+        ("purchasing.document_counters", [], CounterRow),
         ("reporting.export_jobs", [], Infrastructure),
         ("reporting.payments_daily_facts", [], Projection),
         ("reporting.payments_void_facts", [], Projection),
@@ -66,6 +68,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("inventory.__ef_migrations_history", [], EfHistory),
         ("organization.__ef_migrations_history", [], EfHistory),
         ("platform.__ef_migrations_history", [], EfHistory),
+        ("purchasing.__ef_migrations_history", [], EfHistory),
         ("reporting.__ef_migrations_history", [], EfHistory),
         ("sales.__ef_migrations_history", [], EfHistory),
         ("sales.payments", ["version"], "insert-only apart from the capture status (UPDATE is granted on status and updated_at only)"),

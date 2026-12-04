@@ -36,6 +36,7 @@ public sealed class CashModuleInstaller : IModuleInstaller
 
         // Public contracts (share the caller's transaction through IDbSession).
         services.AddScoped<ICashSessionGateway, CashSessionGateway>();
+        services.AddScoped<ICashSessionProbe, CashSessionProbe>();
         services.AddScoped<ICashLedger, CashLedgerService>();
         services.AddScoped<IPaymentMethodCatalog, PaymentMethodCatalog>();
 

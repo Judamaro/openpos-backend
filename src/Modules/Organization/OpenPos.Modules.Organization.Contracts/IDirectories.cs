@@ -61,7 +61,7 @@ public sealed record BranchInfo(Guid Id, string Code, string Name, string? Timez
 /// <param name="Code">Code of the register.</param>
 /// <param name="Name">Display name.</param>
 /// <param name="TicketPrefix">Prefix of its ticket numbers.</param>
-/// <param name="IsActive">Whether the register can be used.</param>
+/// <param name="IsActive">Whether the register can be used: it is active and so is its branch.</param>
 public sealed record RegisterInfo(Guid Id, Guid BranchId, string Code, string Name, string TicketPrefix, bool IsActive);
 
 /// <summary>Resolves branches and registers for the other modules.</summary>
@@ -88,4 +88,13 @@ public interface IBranchDirectory
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The register, or null when unknown.</returns>
     Task<RegisterInfo?> GetRegisterAsync(Guid registerId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Finds a register like <see cref="GetRegisterAsync"/> and keeps its row locked <c>FOR SHARE</c> until the caller's transaction ends, so the
+    /// register cannot be deactivated while the caller (for example opening a cash session) relies on it being active.
+    /// </summary>
+    /// <param name="registerId">Identifier of the register.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The register, or null when unknown.</returns>
+    Task<RegisterInfo?> GetRegisterSharedLockAsync(Guid registerId, CancellationToken cancellationToken = default);
 }

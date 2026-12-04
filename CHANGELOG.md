@@ -7,6 +7,54 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.2.0] - Unreleased
+
+Phase 2, store operations: branch and register administration, physical counts, transfers between branches, parking and splitting of sales, and
+the new Purchasing module (suppliers, purchase orders and goods receipts).
+
+Migrations (forward-only, applied by `pos migrate`; all additive): Organization `CaseInsensitiveCodeIndexes` and `RetiredTicketPrefixes`,
+Inventory `StockCountsAndTransfers`, Sales `ParkAndSplit` and the first migration of the new `purchasing` schema (`Initial`). The permission
+catalog is seeded after every migration, so `purchasing.orders.manage` appears on an existing installation without extra steps.
+
+### Added
+
+- Branches and registers (CFG-04): `POST /branches`, `PATCH /branches/{id}`, `POST /branches/{id}/deactivate|activate|make-main`, `POST /registers`,
+  `PATCH /registers/{id}`, `POST /registers/{id}/deactivate|activate`, `PATCH /terminals/{id}` (rename) and the `status` filter of
+  `GET /branches` and `GET /registers`, all with `settings.branches.manage`, `If-Match` and audit. Deactivating a register revokes its terminals;
+  `next_ticket_number` can only go up and a ticket prefix a register stopped using cannot be taken by another register.
+- Physical counts (INV-04): `/stock-counts` (create FULL or PARTIAL, `PUT /{id}/lines` SET or ADD, `submit`, `reopen`, `post`, `cancel`, list and
+  detail with blind count). Posting writes one `COUNT_ADJUST` movement per difference; above the adjustment approval threshold it needs
+  `inventory.count.approve` or a supervisor override. Event `stock.count_posted`.
+- Transfers between branches (INV-05): `/stock-transfers` (create, `PUT /{id}/lines`, `dispatch`, `receive`, `cancel`, list by branch,
+  direction and status). Dispatch and receipt use `inventory.transfer.dispatch` and `inventory.transfer.receive`; a shortfall at reception sets
+  `has_discrepancy`. Events `stock.transfer_dispatched`, `stock.transfer_received` and `stock.transfer_discrepancy`.
+- Parked sales (POS-02): `POST /sales/{id}/park` and `POST /sales/{id}/resume`, at most 20 parked sales per register, `GET /sales?status=PARKED&register_id=`
+  (also `register_id` as a filter of the other statuses). The 24-hour draft purge also discards stale parked sales. New sale fields `parked_at`,
+  `parked_by`, `parked_label`, `split_from_id`, `split_into`.
+- Split sale (POS-05): `POST /sales/{id}/split` into 2 to 10 child DRAFT sales with line and document discounts carried over (amounts prorated);
+  the original becomes `SPLIT`. Event `sale.split`.
+- Purchasing (COM-01, COM-02, COM-03): `/suppliers` (CRUD, `?q=`, `GET|PUT /{id}/products`), `/purchase-orders` (create, `PATCH`, `PUT /{id}/lines`,
+  `approve`, `cancel`, `close`) and `/goods-receipts` (create against an order or direct, `PUT /{id}/lines`, `post`, `cancel`). Posting a receipt
+  enters the stock as `PURCHASE_RECEIPT` movements (recalculating the average cost), updates the order and the supplier last cost in one transaction.
+  Events `supplier.created`, `supplier.updated`, `purchase_order.approved`, `purchase_order.closed` and `purchase_receipt.posted`.
+- New permission `purchasing.orders.manage` (create, edit, cancel and close purchase orders; not sensitive; granted to the administrator and
+  supervisor roles). Reading orders and receipts uses `purchasing.suppliers.read`.
+- Events `branch.created|updated|deactivated|activated` and `register.created|updated|deactivated|activated`.
+- New error codes (each with Spanish and English titles): `BRANCH_CODE_TAKEN`, `REGISTER_CODE_TAKEN`, `TICKET_PREFIX_TAKEN`, `BRANCH_IS_MAIN`,
+  `BRANCH_HAS_ACTIVE_REGISTERS`, `BRANCH_INACTIVE`, `REGISTER_INACTIVE`, `REGISTER_HAS_OPEN_SESSION`, `TICKET_NUMBER_DECREASE`,
+  `COUNT_ALREADY_OPEN`, `COUNT_NOT_EDITABLE`, `COUNT_APPROVAL_REQUIRED`, `TRANSFER_SAME_BRANCH`, `TRANSFER_OVER_RECEIPT`, `TRANSFER_NOT_EDITABLE`,
+  `PARKED_LIMIT_EXCEEDED`, `SALE_REGISTER_MISMATCH`, `SPLIT_INCOMPLETE`, `SUPPLIER_DUPLICATE`, `SUPPLIER_IN_USE`, `SUPPLIER_INACTIVE`,
+  `PO_NOT_EDITABLE`, `PO_NOT_RECEIVABLE`, `OVER_RECEIPT_NOT_ALLOWED` and `RECEIPT_NOT_EDITABLE`.
+
+### Changed
+
+- Opening a cash session or creating a pairing code on an inactive register (or a register of an inactive branch) answers `409 REGISTER_INACTIVE`;
+  before, opening a session answered `422 VALIDATION_FAILED` on `register_id`.
+- Branch codes, register codes (within a branch) and ticket prefixes are unique ignoring case (the indexes are now on `lower(...)`).
+- `If-Match` is optional on the transition actions of counts, transfers and purchase orders and receipts (`submit`, `reopen`, `post`, `dispatch`,
+  `receive`, `approve`, `cancel`, `close`): it is checked when sent and every response carries the `ETag`.
+- Branch and register deactivation and creation are serialized with row locks, so a branch never ends up inactive with an active register.
+
 ## [0.1.0] - 2026-12-03
 
 First MVP of the OpenPOS backend (.NET 10, PostgreSQL 17, modular monolith, REST API under `/api/v1`).

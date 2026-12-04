@@ -84,4 +84,10 @@ public static class StockLevelErrors
     /// <returns>VALIDATION_FAILED on <c>lines[index].quantity</c>.</returns>
     public static Error InvalidSaleQuantity(int index) =>
         Error.Validation($"lines[{index}].quantity", "must be greater than zero with at most 3 decimals", ErrorCodes.InvalidQuantity);
+
+    /// <summary>A purchase receipt line has a negative cost or more than four decimals.</summary>
+    /// <param name="index">Zero-based index of the line.</param>
+    /// <returns>VALIDATION_FAILED on <c>lines[index].unit_cost</c>.</returns>
+    public static Error InvalidPurchaseCost(int index) =>
+        Error.Validation($"lines[{index}].unit_cost", "must be zero or more with at most 4 decimals");
 }

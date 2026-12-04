@@ -95,12 +95,20 @@ public sealed record SaleLineDto(
 /// <param name="Amount">The amount.</param>
 /// <param name="ReasonCode">The reason code.</param>
 /// <param name="AuthorizedBy">The authorized by.</param>
+/// <param name="Source">MANUAL, LOYALTY or COUPON (CLI-03 RN-7): there is one document discount per sale.</param>
+/// <param name="LoyaltyPoints">The points a LOYALTY discount redeems.</param>
+/// <param name="CouponId">The coupon of a COUPON discount.</param>
+/// <param name="CouponCode">The code of the coupon of a COUPON discount.</param>
 public sealed record DocumentDiscountDto(
     DiscountKind Type,
     [property: MoneyString] decimal Value,
     [property: MoneyString] decimal Amount,
     string? ReasonCode,
-    Guid? AuthorizedBy);
+    Guid? AuthorizedBy,
+    string Source = "MANUAL",
+    int? LoyaltyPoints = null,
+    Guid? CouponId = null,
+    string? CouponCode = null);
 
 /// <summary>Response model: tax breakdown.</summary>
 /// <param name="Name">The name.</param>
@@ -160,6 +168,11 @@ public sealed record TaxBreakdownDto(
 /// <param name="ParkedLabel">The label of the parked sale.</param>
 /// <param name="SplitFromId">The sale this one was split from (POS-05).</param>
 /// <param name="SplitInto">The children of a SPLIT sale.</param>
+/// <param name="LayawayExpiresAt">When the layaway expires (PAG-03); null for a sale that is not a layaway.</param>
+/// <param name="LayawayBalance">What a PARTIALLY_PAID sale still has to receive; null otherwise.</param>
+/// <param name="CancelledAt">When the layaway was cancelled.</param>
+/// <param name="CancelReason">Why the layaway was cancelled.</param>
+/// <param name="CancelledBy">Who cancelled the layaway.</param>
 /// <param name="Version">The version.</param>
 public sealed record SaleDto(
     Guid Id,
@@ -204,6 +217,11 @@ public sealed record SaleDto(
     string? ParkedLabel,
     Guid? SplitFromId,
     IReadOnlyList<Guid> SplitInto,
+    DateTimeOffset? LayawayExpiresAt,
+    [property: MoneyString] decimal? LayawayBalance,
+    DateTimeOffset? CancelledAt,
+    string? CancelReason,
+    Guid? CancelledBy,
     int Version) : IVersioned;
 
 /// <summary>Response model: discount reason.</summary>
@@ -235,7 +253,7 @@ internal static class SaleDtoMapper
         sale.PaidTotal,
         sale.ChangeTotal,
         sale.DocDiscountType is { } kind && sale.DocDiscountValue is { } value
-            ? new DocumentDiscountDto(kind, value, sale.DocDiscountAmount, sale.DocDiscountReason, sale.DocDiscountAuthorizedBy)
+            ? new DocumentDiscountDto(kind, value, sale.DocDiscountAmount, sale.DocDiscountReason, sale.DocDiscountAuthorizedBy, sale.DocDiscountSource.ToString().ToUpperInvariant(), sale.DocDiscountPoints, sale.DocDiscountCouponId, sale.DocDiscountCouponCode)
             : null,
         [.. sale.Lines.OrderBy(line => line.LineNo).Select(ToDto)],
         [.. sale.TaxBreakdown.Select(entry => new TaxBreakdownDto(entry.Name, entry.Type, entry.Rate, entry.FiscalCode, entry.TaxableBase, entry.TaxAmount))],
@@ -247,7 +265,7 @@ internal static class SaleDtoMapper
         sale.CompletedAt,
         sale.EngineVersion,
         [.. sale.Payments.OrderBy(payment => payment.Position).Select(ToDto)],
-        sale.Status is SaleStatus.Completed or SaleStatus.Voided ? $"/api/v1/sales/{sale.Id}/receipt" : null,
+        sale.Status is SaleStatus.Completed or SaleStatus.Voided or SaleStatus.PartiallyPaid ? $"/api/v1/sales/{sale.Id}/receipt" : null,
         sale.PrintStatus,
         sale.ReprintCount,
         sale.VoidedAt,
@@ -260,6 +278,11 @@ internal static class SaleDtoMapper
         sale.ParkedLabel,
         sale.SplitFromId,
         sale.SplitInto,
+        sale.LayawayExpiresAt,
+        sale.Status == SaleStatus.PartiallyPaid ? sale.LayawayBalance : null,
+        sale.CancelledAt,
+        sale.CancelReason,
+        sale.CancelledBy,
         sale.Version);
 
     private static SalePaymentDto ToDto(Payment payment) => new(

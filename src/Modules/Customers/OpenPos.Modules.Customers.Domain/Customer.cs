@@ -67,6 +67,12 @@ public sealed class Customer : AggregateRoot<Guid>
     /// <summary>Free-form fiscal data (a JSON object) for fiscal plugins, e.g. the responsibilities of an electronic invoice.</summary>
     public string? FiscalDataJson { get; private set; }
 
+    /// <summary>Gets whether the customer may buy on credit (CLI-04); off by default.</summary>
+    public bool CreditEnabled { get; private set; }
+
+    /// <summary>Gets the credit limit: the most the customer may owe.</summary>
+    public decimal CreditLimit { get; private set; }
+
     /// <summary>Lower-case, accent-free text the search runs over.</summary>
     public string SearchText { get; private set; } = string.Empty;
 
@@ -182,9 +188,36 @@ public sealed class Customer : AggregateRoot<Guid>
         ConsentAt = null;
         Notes = null;
         FiscalDataJson = null;
+        CreditEnabled = false;
         Status = CustomerStatus.Anonymized;
         AnonymizedAt = now;
         SearchText = CustomerSearchText.Build(FullName, null, null, null);
+        return Result.Success();
+    }
+
+    /// <summary>Changes the credit settings (CLI-04 RN-1). The system customer and an anonymized customer cannot have credit.</summary>
+    /// <param name="enabled">Whether the customer may buy on credit.</param>
+    /// <param name="limit">The credit limit, zero or more.</param>
+    /// <returns>Success, CREDIT_NOT_ALLOWED or a validation error.</returns>
+    public Result SetCredit(bool enabled, decimal limit)
+    {
+        if (IsSystem)
+        {
+            return CustomerErrors.CreditNotAllowed("The system customer cannot have a credit account");
+        }
+
+        if (IsAnonymized)
+        {
+            return CustomerErrors.CreditNotAllowed("An anonymized customer cannot have a credit account");
+        }
+
+        if (limit < 0m || !CreditRules.IsValidScale(limit))
+        {
+            return CustomerErrors.CreditLimitInvalid();
+        }
+
+        CreditEnabled = enabled;
+        CreditLimit = limit;
         return Result.Success();
     }
 

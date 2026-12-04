@@ -15,17 +15,17 @@ internal sealed class CompleteSaleHandler(
     ISalesUnitOfWork unitOfWork,
     ICashSessionGateway cashGate,
     ICashLedger cashLedger,
+    ICustomerCreditLedger customerCredit,
     LineSpecFactory specs,
     PaymentResolver paymentResolver,
     PricingSettingsProvider pricing,
-    IInventoryLedger inventory,
-    ICatalogReader catalog,
+    SaleCompletionSupport completion,
+    SaleMarketingSettlement marketing,
     ITicketNumberAllocator tickets,
     ICurrencyLock currencyLock,
     ICurrentActor actor,
     IPermissionEvaluator permissions,
     IClock clock,
-    IEventBus events,
     SaleViewBuilder view) : ICommandHandler<CompleteSaleCommand, SaleDto>
 {
     public async Task<Result<SaleDto>> Handle(CompleteSaleCommand command, CancellationToken cancellationToken)
@@ -93,31 +93,29 @@ internal sealed class CompleteSaleHandler(
             return plan.Error;
         }
 
-        // Modifier sub-lines carry the variant of their parent: they never sell stock themselves, they only consume what their option says (CAT-05 RN-6).
-        var stockLines = sale.Lines.Where(line => !line.IsModifier).OrderBy(line => line.LineNo).ToList();
-        var consumed = await PlanConsumptionsAsync(sale, cancellationToken);
-        var stock = await inventory.RecordSaleAsync(
-            new SaleStockRequest(
-                sale.BranchId,
-                sale.Id,
-                sale.OfflineOrigin,
-                [.. stockLines.Select(line => new SaleStockLineRequest(line.VariantId, line.Quantity))],
-                [.. consumed.Select(item => new SaleStockConsumptionRequest(item.VariantId, item.Quantity, item.Line.Id))]),
-            cancellationToken);
+        // CLI-04 RN-3: what is paid with STORE_CREDIT is charged to the customer, under the row lock of the customer account, in this transaction.
+        var storeCredit = plan.Value.Payments.Where(planned => planned.Input.Kind == PaymentKind.StoreCredit).Sum(planned => planned.Amount);
+        if (storeCredit > 0m)
+        {
+            var charged = await customerCredit.ChargeSaleAsync(sale.CustomerId, sale.Id, storeCredit, cancellationToken);
+            if (charged.IsFailure)
+            {
+                return charged.Error;
+            }
+        }
+
+        // CLI-03: points and coupon are redeemed again under their locks and the points of the sale are earned, before the ticket number is taken.
+        var settled = await marketing.SettleAsync(sale, storeCredit, now, cancellationToken);
+        if (settled.IsFailure)
+        {
+            return settled.Error;
+        }
+
+        var stock = await completion.RecordStockAsync(sale, cancellationToken);
         if (stock.IsFailure)
         {
             return stock.Error;
         }
-
-        var costs = stockLines.Select((line, index) => (line.Id, stock.Value.Lines[index].UnitCost)).ToDictionary(pair => pair.Id, pair => pair.UnitCost);
-        foreach (var result in stock.Value.Consumptions)
-        {
-            // The sub-line carries the cost consumed per unit of its parent: what one unit of the consumed variant costs times what an option consumes per unit.
-            var item = consumed.First(candidate => candidate.Line.Id == result.SaleLineId);
-            costs[item.Line.Id] = decimal.Round(result.UnitCost * item.PerUnit, 4, MidpointRounding.AwayFromZero);
-        }
-
-        sale.RecordCostSnapshots(costs);
 
         var ticket = await tickets.AllocateAsync(sale.RegisterId, cancellationToken);
         var payments = plan.Value.Payments.Select((planned, index) => Payment.Create(sale.Id, sale.CashSessionId, planned, index)).ToList();
@@ -126,7 +124,7 @@ internal sealed class CompleteSaleHandler(
             sale.CashSessionId,
             sale.Id,
             [.. payments.Select(payment => new SalePaymentEntry(payment.MethodId, ToContractKind(payment.Kind), payment.Amount, payment.TenderedAmount, payment.ChangeAmount))],
-            cancellationToken);
+            cancellationToken: cancellationToken);
         if (recorded.IsFailure)
         {
             return recorded.Error;
@@ -141,61 +139,9 @@ internal sealed class CompleteSaleHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await PublishAsync(sale, now, cancellationToken);
+        await completion.PublishCompletedAsync(sale, now, cancellationToken);
         return await view.BuildAsync(sale, cancellationToken);
     }
 
-    private async Task PublishAsync(Sale sale, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        await events.PublishAsync(SaleEventFactory.Completed(sale, now), sale.BranchId, cancellationToken);
-        foreach (var payment in sale.Payments.OrderBy(payment => payment.Position))
-        {
-            await events.PublishAsync(
-                new PaymentCaptured(
-                    payment.Id,
-                    sale.Id,
-                    sale.TicketNumber!,
-                    sale.BranchId,
-                    sale.CashSessionId,
-                    payment.MethodId,
-                    payment.MethodCode,
-                    ReceiptBuilder.KindName(payment.Kind),
-                    sale.Currency,
-                    payment.Amount,
-                    payment.TenderedAmount,
-                    payment.ChangeAmount,
-                    payment.Reference,
-                    now),
-                sale.BranchId,
-                cancellationToken);
-        }
-    }
-
-    /// <summary>The stock every modifier option with <c>consumes_variant_id</c> takes: <c>consumes_quantity x quantity of the parent</c>, in thousandths.</summary>
-    private async Task<List<(SaleLine Line, Guid VariantId, decimal Quantity, decimal PerUnit)>> PlanConsumptionsAsync(Sale sale, CancellationToken cancellationToken)
-    {
-        var modifiers = sale.Lines.Where(line => line.IsModifier && line.ModifierOptionId is not null).OrderBy(line => line.LineNo).ToList();
-        var planned = new List<(SaleLine, Guid, decimal, decimal)>();
-        if (modifiers.Count == 0)
-        {
-            return planned;
-        }
-
-        var options = await catalog.GetModifierOptionsAsync([.. modifiers.Select(line => line.ModifierOptionId!.Value).Distinct()], cancellationToken);
-        foreach (var line in modifiers)
-        {
-            if (!options.TryGetValue(line.ModifierOptionId!.Value, out var option) || option.ConsumesVariantId is not { } variantId || option.ConsumesQuantity is not { } perUnit)
-            {
-                continue;
-            }
-
-            var parent = sale.Lines.First(candidate => candidate.Id == line.ParentLineId);
-            var quantity = Math.Max(0.001m, decimal.Round(perUnit * parent.Quantity, 3, MidpointRounding.AwayFromZero));
-            planned.Add((line, variantId, quantity, perUnit));
-        }
-
-        return planned;
-    }
-
-    private static PaymentMethodKind ToContractKind(PaymentKind kind) => Enum.Parse<PaymentMethodKind>(kind.ToString());
+    internal static PaymentMethodKind ToContractKind(PaymentKind kind) => Enum.Parse<PaymentMethodKind>(kind.ToString());
 }

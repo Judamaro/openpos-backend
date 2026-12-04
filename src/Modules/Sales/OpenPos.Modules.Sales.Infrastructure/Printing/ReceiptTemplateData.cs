@@ -89,6 +89,16 @@ internal static class ReceiptTemplateData
             ["paid_total"] = Money(document.PaidTotal),
             ["change_total"] = Money(document.ChangeTotal),
             ["has_change"] = document.ChangeTotal > 0,
+            ["has_credit_balance"] = document.CreditBalance is not null,
+            ["credit_balance"] = document.CreditBalance is { } creditBalance ? Money(creditBalance) : string.Empty,
+            ["has_layaway"] = document.Layaway is not null,
+            ["layaway_total"] = document.Layaway is { } layawayTotal ? Money(layawayTotal.Total) : string.Empty,
+            ["layaway_paid"] = document.Layaway is { } layawayPaid ? Money(layawayPaid.Paid) : string.Empty,
+            ["layaway_balance"] = document.Layaway is { } layawayBalance ? Money(layawayBalance.Balance) : string.Empty,
+            ["layaway_expires"] = document.Layaway is { } layawayExpires ? LocalTime(layawayExpires.ExpiresAt, document.TimeZone).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : string.Empty,
+            ["has_loyalty"] = document.Loyalty is not null,
+            ["loyalty_earned"] = document.Loyalty is { } loyaltyEarned ? loyaltyEarned.Earned.ToString(CultureInfo.InvariantCulture) : string.Empty,
+            ["loyalty_balance"] = document.Loyalty is { } loyaltyBalance ? loyaltyBalance.Balance.ToString(CultureInfo.InvariantCulture) : string.Empty,
             ["qr_content"] = document.QrContent,
         };
 

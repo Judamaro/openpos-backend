@@ -2,8 +2,8 @@
 namespace OpenPos.Modules.Sales.Domain;
 
 /// <summary>
-/// State of a sale (spec section 4). Reachable: DRAFT, PARKED (POS-02), SPLIT (POS-05), COMPLETED, DISCARDED, VOIDED and VOID_PENDING_FISCAL
-/// (reserved for the fiscal plugin of Fase 3). PARTIALLY_PAID is declared for Fase 3 and no transition leads to it.
+/// State of a sale (spec section 4). Reachable: DRAFT, PARKED (POS-02), SPLIT (POS-05), PARTIALLY_PAID (a layaway, PAG-03), COMPLETED, CANCELLED
+/// (a cancelled layaway), DISCARDED, VOIDED and VOID_PENDING_FISCAL (reserved for the fiscal plugin of Fase 3).
 /// </summary>
 public enum SaleStatus
 {
@@ -19,6 +19,8 @@ public enum SaleStatus
     Completed,
     /// <summary>The discarded value.</summary>
     Discarded,
+    /// <summary>The cancelled value: a layaway that was cancelled and refunded (PAG-03).</summary>
+    Cancelled,
     /// <summary>The voided value.</summary>
     Voided,
     /// <summary>The void pending fiscal value.</summary>
@@ -37,6 +39,9 @@ public static class SaleStatusRules
     /// <summary>The states that block the closing of a cash session (CAJ-02 RN-3).</summary>
     public static bool BlocksSessionClosing(SaleStatus status) => status is SaleStatus.Draft or SaleStatus.Parked;
 
+    /// <summary>The states of a layaway that holds stock and money: it was started and not yet completed or cancelled (PAG-03).</summary>
+    public static bool HoldsReservation(SaleStatus status) => status == SaleStatus.PartiallyPaid;
+
     /// <summary>Can transition.</summary>
     /// <param name="from">The from.</param>
     /// <param name="to">The to.</param>
@@ -47,6 +52,9 @@ public static class SaleStatusRules
         (SaleStatus.Draft, SaleStatus.Discarded) => true,
         (SaleStatus.Draft, SaleStatus.Parked) => true,
         (SaleStatus.Draft, SaleStatus.Split) => true,
+        (SaleStatus.Draft, SaleStatus.PartiallyPaid) => true,
+        (SaleStatus.PartiallyPaid, SaleStatus.Completed) => true,
+        (SaleStatus.PartiallyPaid, SaleStatus.Cancelled) => true,
         (SaleStatus.Parked, SaleStatus.Draft) => true,
         (SaleStatus.Parked, SaleStatus.Discarded) => true,
         (SaleStatus.Completed, SaleStatus.Voided) => true,

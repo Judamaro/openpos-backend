@@ -11,7 +11,8 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         {
             table.HasCheckConstraint(
                 "ck_sales_status",
-                "status IN ('DRAFT','PARKED','SPLIT','PARTIALLY_PAID','COMPLETED','DISCARDED','VOIDED','VOID_PENDING_FISCAL')");
+                "status IN ('DRAFT','PARKED','SPLIT','PARTIALLY_PAID','COMPLETED','CANCELLED','DISCARDED','VOIDED','VOID_PENDING_FISCAL')");
+            table.HasCheckConstraint("ck_sales_doc_discount_source", "doc_discount_source IN ('MANUAL', 'LOYALTY', 'COUPON')");
             table.HasCheckConstraint("ck_sales_totals", "total >= 0 AND subtotal >= 0 AND tax_total >= 0 AND discount_total >= 0");
         });
         builder.HasKey(sale => sale.Id);
@@ -21,6 +22,9 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Ignore(sale => sale.HasDocumentDiscount);
         builder.Ignore(sale => sale.TaxBreakdown);
         builder.Ignore(sale => sale.Payable);
+        builder.Ignore(sale => sale.DiscountableBase);
+        builder.Ignore(sale => sale.PurchaseAmount);
+        builder.Ignore(sale => sale.LayawayBalance);
         builder.Property(sale => sale.Status).HasUpperSnakeConversion(30);
         builder.Property(sale => sale.TicketNumber).HasMaxLength(40);
         builder.Property(sale => sale.Currency).IsRequired().HasMaxLength(10);
@@ -35,11 +39,14 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(sale => sale.Note).HasMaxLength(500);
         builder.Property(sale => sale.VoidReason).HasMaxLength(40);
         builder.Property(sale => sale.VoidNote).HasMaxLength(500);
+        builder.Property(sale => sale.CancelReason).HasMaxLength(500);
         builder.Property(sale => sale.PrintStatus).IsRequired().HasMaxLength(20);
         builder.Property(sale => sale.DocDiscountType).HasConversion(new NullableDiscountKindConverter()).HasMaxLength(10);
         builder.Property(sale => sale.DocDiscountValue).HasColumnType("numeric(19,4)");
         builder.Property(sale => sale.DocDiscountReason).HasMaxLength(40);
         builder.Property(sale => sale.DocDiscountAmount).HasColumnType("numeric(19,4)");
+        builder.Property(sale => sale.DocDiscountSource).HasUpperSnakeConversion(10);
+        builder.Property(sale => sale.DocDiscountCouponCode).HasMaxLength(30);
         builder.Property(sale => sale.ParkedLabel).HasMaxLength(Sale.MaxParkLabelLength);
         builder.PrimitiveCollection(sale => sale.SplitInto).HasColumnType("uuid[]");
 
@@ -54,6 +61,7 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.HasIndex(sale => new { sale.RegisterId, sale.TicketNumber }).IsUnique().HasFilter("ticket_number IS NOT NULL");
         builder.HasIndex(sale => sale.LastActivityAt).HasFilter("status IN ('DRAFT', 'PARKED')");
         builder.HasIndex(sale => sale.RegisterId).HasFilter("status = 'PARKED'");
+        builder.HasIndex(sale => new { sale.BranchId, sale.LayawayExpiresAt }).HasFilter("status = 'PARTIALLY_PAID'");
         builder.HasIndex(sale => sale.SplitFromId).HasFilter("split_from_id IS NOT NULL");
     }
 }

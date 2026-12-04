@@ -50,7 +50,8 @@ internal sealed class SessionViewBuilder(
                 view.Totals.MovementsIn,
                 view.Totals.MovementsOut,
                 view.Totals.VaultDrops,
-                expected);
+                expected,
+                view.Totals.CustomerCreditPayments);
 
         return new CashSessionDto(
             session.Id,

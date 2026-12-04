@@ -7,7 +7,15 @@ namespace OpenPos.Modules.Sales.Application.Receipts;
 /// <param name="users">The users (cashier names).</param>
 /// <param name="branches">The branches and registers.</param>
 /// <param name="customers">The customers.</param>
-internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDirectory users, IBranchDirectory branches, ICustomerDirectory customers)
+/// <param name="customerCredit">The credit ledger of the customers (the pending balance of a STORE_CREDIT sale).</param>
+/// <param name="customerLoyalty">The loyalty ledger of the customers (the points a sale earned).</param>
+internal sealed class ReceiptBuilder(
+    IBusinessSettingsReader settings,
+    IUserDirectory users,
+    IBranchDirectory branches,
+    ICustomerDirectory customers,
+    ICustomerCreditLedger customerCredit,
+    ICustomerLoyaltyLedger customerLoyalty)
 {
     /// <summary>The legend of a voided sale (POS-06 RN-6, TIC-03 RN-2).</summary>
     public const string VoidedLegend = "ANULADA";
@@ -18,7 +26,8 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
     /// <returns>The receipt, or an error when the sale has none.</returns>
     public async Task<Result<ReceiptDocument>> BuildAsync(Sale sale, CancellationToken cancellationToken)
     {
-        if (sale.Status is not (SaleStatus.Completed or SaleStatus.Voided) || sale.TicketNumber is null)
+        var layaway = sale.Status == SaleStatus.PartiallyPaid;
+        if (!layaway && (sale.Status is not (SaleStatus.Completed or SaleStatus.Voided) || sale.TicketNumber is null))
         {
             return SaleErrors.NoReceipt(sale.Status);
         }
@@ -34,11 +43,18 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
         var branch = await branches.GetAsync(sale.BranchId, cancellationToken);
         var customer = await customers.GetAsync(sale.CustomerId, cancellationToken);
         var voided = sale.Status == SaleStatus.Voided;
+        var creditBalance = sale.Payments.Any(payment => payment.Kind == PaymentKind.StoreCredit)
+            ? await customerCredit.GetBalanceAfterSaleChargeAsync(sale.Id, cancellationToken)
+            : null;
+
+        var earned = sale.Status == SaleStatus.Completed && sale.CustomerId != CustomerIds.ConsumidorFinal
+            ? await customerLoyalty.GetEarnedBySaleAsync(sale.Id, cancellationToken)
+            : null;
 
         return new ReceiptDocument(
             sale.Id,
             sale.TicketNumber,
-            voided ? "VOIDED" : "COMPLETED",
+            voided ? "VOIDED" : layaway ? "PARTIALLY_PAID" : "COMPLETED",
             voided,
             voided ? VoidedLegend : null,
             false,
@@ -49,7 +65,7 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
             register?.Name,
             cashier?.FullName,
             customer is null or { IsSystem: true } ? null : new ReceiptCustomer(customer.Id, customer.DisplayName, customer.DocumentType, customer.DocumentNumber),
-            sale.CompletedAt ?? sale.IssuedAt,
+            sale.CompletedAt ?? sale.LastActivityAt,
             business.Timezone,
             business.Locale,
             sale.Currency,
@@ -66,7 +82,10 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
             sale.PaidTotal,
             sale.ChangeTotal,
             sale.Payments.Any(payment => payment.OpensDrawer),
-            QrContentFor(sale.Id));
+            QrContentFor(sale.Id),
+            CreditBalance: creditBalance,
+            Layaway: layaway && sale.LayawayExpiresAt is { } expiresAt ? new ReceiptLayaway(sale.Total, sale.PaidTotal, sale.LayawayBalance, expiresAt) : null,
+            Loyalty: earned is null ? null : new ReceiptLoyalty(earned.Points, earned.BalanceAfter));
     }
 
     /// <summary>The content of the QR code: the public receipt URL (TIC-02 is Fase 2, the path is reserved).</summary>

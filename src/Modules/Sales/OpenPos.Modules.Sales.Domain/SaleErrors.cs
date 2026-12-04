@@ -162,6 +162,53 @@ public static class SaleErrors
     /// <returns>PRODUCT_NOT_DISCOUNTABLE.</returns>
     public static Error NothingDiscountable() => Error.From(ErrorCodes.ProductNotDiscountable, detail: "No line of the sale can be discounted");
 
+    /// <summary>The sale already has a document discount of another source (CLI-03 RN-7).</summary>
+    /// <param name="current">The source of the discount that is there.</param>
+    /// <returns>DOCUMENT_DISCOUNT_TAKEN with the extension <c>source</c>.</returns>
+    public static Error DocumentDiscountTaken(DocDiscountSource current) =>
+        Error.From(ErrorCodes.DocumentDiscountTaken, detail: $"The sale already has a {current.ToString().ToUpperInvariant()} document discount: remove it first")
+            .WithExtension("source", current.ToString().ToUpperInvariant());
+
+    /// <summary>The sale has no discount of the source asked to remove.</summary>
+    /// <param name="source">The source.</param>
+    /// <returns>NOT_FOUND.</returns>
+    public static Error NoDocumentDiscountOf(DocDiscountSource source) => Error.NotFound($"The sale has no {source.ToString().ToUpperInvariant()} discount");
+
+    /// <summary>A coupon cannot be used on the sale (CLI-03 RN-6).</summary>
+    /// <param name="reason">Why.</param>
+    /// <returns>COUPON_INVALID with the extension <c>reason</c>.</returns>
+    public static Error CouponInvalid(CouponInvalidReason reason) =>
+        Error.From(ErrorCodes.CouponInvalid, detail: CouponDetail(reason)).WithExtension("reason", CouponRules.ReasonName(reason));
+
+    /// <summary>The coupon does not exist.</summary>
+    /// <returns>NOT_FOUND.</returns>
+    public static Error CouponNotFound() => Error.NotFound("Coupon not found");
+
+    /// <summary>Another coupon already has the code.</summary>
+    /// <returns>VALIDATION_FAILED on <c>code</c>.</returns>
+    public static Error CouponCodeTaken() => Error.Validation("code", "is already in use by another coupon", "code_taken");
+
+    /// <summary>The coupon was used by a sale and cannot be deleted.</summary>
+    /// <returns>INVALID_STATE.</returns>
+    public static Error CouponInUse() => Error.From(ErrorCodes.InvalidState, detail: "The coupon was used by a sale: archive it instead of deleting it");
+
+    /// <summary>Applying coupons or points needs an identified customer.</summary>
+    /// <returns>CUSTOMER_REQUIRED.</returns>
+    public static Error LoyaltyCustomerRequired() => Error.From(ErrorCodes.CustomerRequired, detail: "Redeeming points needs an identified customer: assign one to the sale first");
+
+    private static string CouponDetail(CouponInvalidReason reason) =>
+        reason switch
+        {
+            CouponInvalidReason.NotFound => "No coupon has that code",
+            CouponInvalidReason.Inactive => "The coupon is not active",
+            CouponInvalidReason.NotStarted => "The coupon is not valid yet",
+            CouponInvalidReason.Expired => "The coupon has expired",
+            CouponInvalidReason.MinPurchase => "The purchase is below the minimum of the coupon",
+            CouponInvalidReason.Exhausted => "The coupon reached its maximum number of uses",
+            CouponInvalidReason.CustomerRequired => "The coupon limits the uses per customer: assign an identified customer to the sale",
+            _ => "The customer reached the maximum number of uses of the coupon",
+        };
+
     /// <summary>The percentage is out of range.</summary>
     /// <param name="field">The name of the field.</param>
     /// <returns>VALIDATION_FAILED.</returns>
@@ -347,4 +394,56 @@ public static class SaleErrors
     /// <summary>VALIDATION_FAILED: the print status reported by the client is not PRINTED or FAILED.</summary>
     /// <returns>The error.</returns>
     public static Error InvalidPrintStatus() => Error.Validation("status", "must be PRINTED or FAILED", "invalid");
+
+    /// <summary>DEPOSIT_TOO_LOW: the first payment of a layaway does not reach the minimum deposit (PAG-03 RN-1).</summary>
+    /// <param name="minimum">The minimum deposit.</param>
+    /// <param name="paid">What the request pays.</param>
+    /// <param name="percent">The configured percentage.</param>
+    /// <returns>DEPOSIT_TOO_LOW.</returns>
+    public static Error DepositTooLow(decimal minimum, decimal paid, decimal percent) =>
+        Error.From(
+            ErrorCodes.DepositTooLow,
+            detail: $"A layaway needs a deposit of at least {percent.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}% of the total: {minimum.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}; the payments add up to {paid.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}")
+            .WithExtension("minimum", minimum.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>METHOD_NOT_ALLOWED: the payment method cannot be used for a layaway (STORE_CREDIT, PAG-03 RN-1).</summary>
+    /// <param name="index">The index of the payment.</param>
+    /// <param name="reason">Why.</param>
+    /// <returns>METHOD_NOT_ALLOWED.</returns>
+    public static Error MethodNotAllowed(int index, string reason) =>
+        Error.From(ErrorCodes.MethodNotAllowed, detail: $"payments[{index}]: {reason}");
+
+    /// <summary>SALE_NOT_PARTIALLY_PAID: the operation needs a layaway in progress.</summary>
+    /// <param name="status">The status of the sale.</param>
+    /// <returns>SALE_NOT_PARTIALLY_PAID.</returns>
+    public static Error NotPartiallyPaid(SaleStatus status) =>
+        Error.From(ErrorCodes.SaleNotPartiallyPaid, detail: $"The sale is {status.ToString().ToUpperInvariant()}, not PARTIALLY_PAID");
+
+    /// <summary>VALIDATION_FAILED: the payments of a layaway cover the whole sale, which is a complete (PAG-03 RN-1).</summary>
+    /// <returns>VALIDATION_FAILED on <c>payments</c>.</returns>
+    public static Error LayawayFullyPaid() =>
+        Error.Validation("payments", "the payments cover the whole sale: use complete instead of a layaway", "fully_paid");
+
+    /// <summary>CUSTOMER_REQUIRED: a layaway needs an identified customer, not Consumidor final (PAG-03 RN-1).</summary>
+    /// <returns>CUSTOMER_REQUIRED.</returns>
+    public static Error LayawayCustomerRequired() =>
+        Error.From(ErrorCodes.CustomerRequired, detail: "A layaway needs an identified customer: Consumidor final cannot hold a layaway");
+
+    /// <summary>LAYAWAY_DISCOUNT_NOT_ALLOWED: a layaway cannot start with a points or coupon discount, which would only be redeemed at completion.</summary>
+    /// <returns>LAYAWAY_DISCOUNT_NOT_ALLOWED.</returns>
+    public static Error LayawayDiscountNotAllowed() =>
+        Error.From(ErrorCodes.LayawayDiscountNotAllowed, detail: "A layaway cannot hold a points or coupon discount: remove the points or the coupon before starting a layaway");
+
+    /// <summary>VALIDATION_FAILED: the expiry of a layaway is not in the future.</summary>
+    /// <returns>VALIDATION_FAILED on <c>expires_at</c>.</returns>
+    public static Error InvalidExpiry() => Error.Validation("expires_at", "must be in the future", "invalid");
+
+    /// <summary>VALIDATION_FAILED: the expiry of a layaway is too far away.</summary>
+    /// <param name="maxDays">The most days a layaway can last.</param>
+    /// <returns>VALIDATION_FAILED on <c>expires_at</c>.</returns>
+    public static Error ExpiryTooFar(int maxDays) => Error.Validation("expires_at", $"must be at most {maxDays} days from now", "out_of_range");
+
+    /// <summary>VALIDATION_FAILED: a layaway cancelled needs a reason.</summary>
+    /// <returns>VALIDATION_FAILED on <c>reason</c>.</returns>
+    public static Error CancelReasonRequired() => Error.Validation("reason", "is required", "required");
 }

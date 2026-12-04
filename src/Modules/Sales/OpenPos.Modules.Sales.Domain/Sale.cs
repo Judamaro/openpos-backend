@@ -164,6 +164,18 @@ public sealed class Sale : AggregateRoot<Guid>
     /// <summary>When the pre-bill was printed; removing lines afterwards needs <c>sales.line.remove_after_print</c> (POS-01 RN-4).</summary>
     public DateTimeOffset? PreBillPrintedAt { get; private set; }
 
+    /// <summary>When the layaway expires (PAG-03 RN-5); it is never cancelled by itself.</summary>
+    public DateTimeOffset? LayawayExpiresAt { get; private set; }
+
+    /// <summary>When the layaway was cancelled.</summary>
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    /// <summary>Why the layaway was cancelled.</summary>
+    public string? CancelReason { get; private set; }
+
+    /// <summary>Who cancelled the layaway.</summary>
+    public Guid? CancelledBy { get; private set; }
+
     /// <summary>Last edit of a draft (the purge job of POS-01 RN-7 looks at it).</summary>
     public DateTimeOffset LastActivityAt { get; private set; }
 
@@ -178,6 +190,18 @@ public sealed class Sale : AggregateRoot<Guid>
 
     /// <summary>Gets the doc discount authorized by.</summary>
     public Guid? DocDiscountAuthorizedBy { get; private set; }
+
+    /// <summary>Where the document discount comes from (CLI-03 RN-7); <see cref="DocDiscountSource.Manual"/> while there is none.</summary>
+    public DocDiscountSource DocDiscountSource { get; private set; } = DocDiscountSource.Manual;
+
+    /// <summary>The loyalty points the LOYALTY document discount redeems, or null.</summary>
+    public int? DocDiscountPoints { get; private set; }
+
+    /// <summary>The coupon of the COUPON document discount, or null.</summary>
+    public Guid? DocDiscountCouponId { get; private set; }
+
+    /// <summary>The code of the coupon of the COUPON document discount (a snapshot for the receipt and the API), or null.</summary>
+    public string? DocDiscountCouponCode { get; private set; }
 
     /// <summary>The part of the document discount that the engine distributed (sum of the line shares).</summary>
     public decimal DocDiscountAmount { get; private set; }
@@ -481,18 +505,112 @@ public sealed class Sale : AggregateRoot<Guid>
             return SaleErrors.NothingDiscountable();
         }
 
-        var valid = ValidateDiscount(discount, _lines.Where(line => !line.NoDiscount).Sum(line => line.GrossAmount - line.DiscountAmount));
+        var taken = EnsureDocumentDiscountFree(DocDiscountSource.Manual);
+        if (taken.IsFailure)
+        {
+            return taken;
+        }
+
+        var valid = ValidateDiscount(discount, DiscountableBase);
         if (valid.IsFailure)
         {
             return valid;
         }
 
-        DocDiscountType = discount.Kind;
-        DocDiscountValue = discount.Value;
-        DocDiscountReason = reasonCode;
-        DocDiscountAuthorizedBy = null;
+        PutDocumentDiscount(discount, DocDiscountSource.Manual, reasonCode, null, null, null);
         Changed(now);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Sets (replaces) the LOYALTY document discount (CLI-03 RN-3): an AMOUNT worth the points redeemed, no reason and no role limit. DOCUMENT_DISCOUNT_TAKEN
+    /// when a manual or coupon discount is there; DISCOUNT_EXCEEDS_AMOUNT when it is worth more than what can be discounted.
+    /// </summary>
+    /// <param name="points">The points to redeem.</param>
+    /// <param name="amount">What they are worth.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or the error.</returns>
+    public Result SetLoyaltyDiscount(int points, decimal amount, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        var taken = EnsureDocumentDiscountFree(DocDiscountSource.Loyalty);
+        if (taken.IsFailure)
+        {
+            return taken;
+        }
+
+        if (_lines.Count == 0 || _lines.All(line => line.NoDiscount))
+        {
+            return SaleErrors.NothingDiscountable();
+        }
+
+        var discount = new DiscountInput(DiscountKind.Amount, amount);
+        var valid = ValidateDiscount(discount, DiscountableBase);
+        if (valid.IsFailure)
+        {
+            return valid;
+        }
+
+        PutDocumentDiscount(discount, DocDiscountSource.Loyalty, null, points, null, null);
+        Changed(now);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Sets (replaces) the COUPON document discount (CLI-03 RN-6): a PERCENT or an AMOUNT as the coupon says (the pricing engine caps the applied amount to what can be discounted); no reason and no role
+    /// limit. DOCUMENT_DISCOUNT_TAKEN when a manual or loyalty discount is there.
+    /// </summary>
+    /// <param name="coupon">The coupon, already validated against the sale.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or the error.</returns>
+    public Result SetCouponDiscount(Coupon coupon, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        var taken = EnsureDocumentDiscountFree(DocDiscountSource.Coupon);
+        if (taken.IsFailure)
+        {
+            return taken;
+        }
+
+        if (_lines.Count == 0 || _lines.All(line => line.NoDiscount) || DiscountableBase <= 0m)
+        {
+            return SaleErrors.NothingDiscountable();
+        }
+
+        PutDocumentDiscount(CouponRules.DiscountFor(coupon), DocDiscountSource.Coupon, null, null, coupon.Id, coupon.Code);
+        Changed(now);
+        return Result.Success();
+    }
+
+    /// <summary>The amount the lines that accept a discount are worth after their own discounts: the base of the document discount.</summary>
+    public decimal DiscountableBase => _lines.Where(line => !line.NoDiscount).Sum(line => line.GrossAmount - line.DiscountAmount);
+
+    /// <summary>The purchase amount a coupon minimum is compared with: every line after its own discount, before the document discount.</summary>
+    public decimal PurchaseAmount => _lines.Sum(line => line.GrossAmount - line.DiscountAmount);
+
+    /// <summary>
+    /// The loyalty points the sale redeems when it completes: the points of the discount, reduced in proportion when the engine ended up discounting
+    /// less than it was asked (a line removed after the points were applied), rounded up so a point is never given for free.
+    /// </summary>
+    /// <returns>The points, zero when there is no LOYALTY discount or nothing was discounted.</returns>
+    public int EffectiveLoyaltyPoints()
+    {
+        if (DocDiscountSource != DocDiscountSource.Loyalty || DocDiscountPoints is not { } points || DocDiscountValue is not { } asked || asked <= 0m)
+        {
+            return 0;
+        }
+
+        return DocDiscountAmount >= asked ? points : (int)decimal.Ceiling(points * DocDiscountAmount / asked);
     }
 
     /// <summary>Clear document discount.</summary>
@@ -506,10 +624,29 @@ public sealed class Sale : AggregateRoot<Guid>
             return editable.Error;
         }
 
-        DocDiscountType = null;
-        DocDiscountValue = null;
-        DocDiscountReason = null;
-        DocDiscountAuthorizedBy = null;
+        ResetDocumentDiscount();
+        Changed(now);
+        return Result.Success();
+    }
+
+    /// <summary>Removes the document discount of one source (CLI-03): NOT_FOUND when the discount there is of another source or there is none.</summary>
+    /// <param name="source">The source to remove.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or the error.</returns>
+    public Result ClearDocumentDiscountOf(DocDiscountSource source, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        if (!HasDocumentDiscount || DocDiscountSource != source)
+        {
+            return SaleErrors.NoDocumentDiscountOf(source);
+        }
+
+        ResetDocumentDiscount();
         Changed(now);
         return Result.Success();
     }
@@ -543,8 +680,19 @@ public sealed class Sale : AggregateRoot<Guid>
             return editable.Error;
         }
 
+        var dropsLoyalty = customerId != CustomerId && DocDiscountSource == DocDiscountSource.Loyalty && HasDocumentDiscount;
         CustomerId = customerId;
-        LastActivityAt = now;
+        if (dropsLoyalty)
+        {
+            // The points belong to the previous customer: the discount goes away with them (CLI-03 RN-3).
+            ResetDocumentDiscount();
+            Changed(now);
+        }
+        else
+        {
+            LastActivityAt = now;
+        }
+
         return Result.Success();
     }
 
@@ -840,7 +988,8 @@ public sealed class Sale : AggregateRoot<Guid>
     /// </summary>
     private void CopyDocumentDiscount(List<Sale> children)
     {
-        if (DocDiscountType is not { } kind || DocDiscountValue is not { } value)
+        // Only a manual discount follows the parts: the points and the coupon are redeemed by one sale and cannot be redeemed twice (CLI-03).
+        if (DocDiscountType is not { } kind || DocDiscountValue is not { } value || DocDiscountSource != DocDiscountSource.Manual)
         {
             return;
         }
@@ -947,6 +1096,151 @@ public sealed class Sale : AggregateRoot<Guid>
         }
 
         return Result.Success();
+    }
+
+    // ----- layaway (PAG-03) ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>What a layaway still has to receive: the total less what the installments paid (the cash rounding is only decided by the last one).</summary>
+    public decimal LayawayBalance => LayawayRules.Balance(Total, PaidTotal);
+
+    /// <summary>
+    /// DRAFT to PARTIALLY_PAID (PAG-03 RN-1): the deposit becomes the first payments, the prices, taxes and discounts stay frozen (a PARTIALLY_PAID sale is
+    /// not editable) and the sale gets its expiry. No ticket number is taken: it comes with the final payment.
+    /// </summary>
+    /// <param name="plan">The planned deposit; it must not complete the sale.</param>
+    /// <param name="cashSessionId">The cash session that received the deposit.</param>
+    /// <param name="expiresAt">When the layaway expires.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or the reason the sale cannot start a layaway.</returns>
+    public Result StartLayaway(PaymentPlan plan, Guid cashSessionId, DateTimeOffset expiresAt, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        if (_lines.Count == 0)
+        {
+            return SaleErrors.Empty();
+        }
+
+        if (expiresAt <= now)
+        {
+            return SaleErrors.InvalidExpiry();
+        }
+
+        Status = SaleStatus.PartiallyPaid;
+        LayawayExpiresAt = expiresAt;
+        AddInstallment(plan, cashSessionId);
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Adds a partial installment to a PARTIALLY_PAID sale (PAG-03 RN-3); the sale stays PARTIALLY_PAID. The payments keep the cash session that received
+    /// them and continue the positions of the earlier ones.
+    /// </summary>
+    /// <param name="plan">The planned installment; it must not complete the sale.</param>
+    /// <param name="cashSessionId">The cash session that received the payments.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or SALE_NOT_PARTIALLY_PAID.</returns>
+    public Result AddLayawayPayments(PaymentPlan plan, Guid cashSessionId, DateTimeOffset now)
+    {
+        if (Status != SaleStatus.PartiallyPaid)
+        {
+            return SaleErrors.NotPartiallyPaid(Status);
+        }
+
+        AddInstallment(plan, cashSessionId);
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// PARTIALLY_PAID to COMPLETED with the last installment (PAG-03 RN-3): the sale takes the ticket number of the register where it is completed and
+    /// moves to that register and cash session (so it counts in the session and day it is completed, RN-8); the earlier payments stay in the session
+    /// that received them.
+    /// </summary>
+    /// <param name="ticketNumber">The ticket number of the register that completes the sale.</param>
+    /// <param name="plan">The final installment, planned over what was pending.</param>
+    /// <param name="registerId">The register that completes the sale.</param>
+    /// <param name="terminalId">The terminal that completes it.</param>
+    /// <param name="cashSessionId">The cash session that receives the last payments.</param>
+    /// <param name="cashierId">Who receives the last payment.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or SALE_NOT_PARTIALLY_PAID.</returns>
+    public Result CompleteLayaway(string ticketNumber, PaymentPlan plan, Guid registerId, Guid terminalId, Guid cashSessionId, Guid cashierId, DateTimeOffset now)
+    {
+        if (Status != SaleStatus.PartiallyPaid)
+        {
+            return SaleErrors.NotPartiallyPaid(Status);
+        }
+
+        if (string.IsNullOrWhiteSpace(ticketNumber))
+        {
+            return SaleErrors.TicketNumberRequired();
+        }
+
+        AddInstallment(plan, cashSessionId);
+        Status = SaleStatus.Completed;
+        TicketNumber = ticketNumber;
+        RoundingAdjustment = plan.RoundingAdjustment;
+        RegisterId = registerId;
+        TerminalId = terminalId;
+        CashSessionId = cashSessionId;
+        CashierId = cashierId;
+        CompletedAt = now;
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// PARTIALLY_PAID to CANCELLED (PAG-03 RN-6): the captured payments become REFUNDED; the caller releases the reservation and returns the money.
+    /// </summary>
+    /// <param name="reason">Why the layaway is cancelled.</param>
+    /// <param name="cancelledBy">Who cancels it.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or SALE_NOT_PARTIALLY_PAID / a reason is required.</returns>
+    public Result CancelLayaway(string? reason, Guid cancelledBy, DateTimeOffset now)
+    {
+        if (!SaleStatusRules.CanTransition(Status, SaleStatus.Cancelled))
+        {
+            return SaleErrors.NotPartiallyPaid(Status);
+        }
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return SaleErrors.CancelReasonRequired();
+        }
+
+        foreach (var payment in _payments.Where(payment => payment.Status == PaymentStatus.Captured))
+        {
+            var refunded = payment.Refund();
+            if (refunded.IsFailure)
+            {
+                return refunded;
+            }
+        }
+
+        Status = SaleStatus.Cancelled;
+        CancelReason = reason.Trim();
+        CancelledBy = cancelledBy;
+        CancelledAt = now;
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    private void AddInstallment(PaymentPlan plan, Guid cashSessionId)
+    {
+        var position = _payments.Count;
+        foreach (var planned in plan.Payments)
+        {
+            _payments.Add(Payment.Create(Id, cashSessionId, planned, position++));
+        }
+
+        PaidTotal += plan.PaidTotal;
+        ChangeTotal += plan.ChangeTotal;
     }
 
     /// <summary>
@@ -1106,10 +1400,34 @@ public sealed class Sale : AggregateRoot<Guid>
         if (_lines.Count == 0)
         {
             // An empty cart keeps no document discount.
-            DocDiscountType = null;
-            DocDiscountValue = null;
-            DocDiscountReason = null;
-            DocDiscountAuthorizedBy = null;
+            ResetDocumentDiscount();
         }
+    }
+
+    private Result EnsureDocumentDiscountFree(DocDiscountSource wanted) =>
+        HasDocumentDiscount && DocDiscountSource != wanted ? SaleErrors.DocumentDiscountTaken(DocDiscountSource) : Result.Success();
+
+    private void PutDocumentDiscount(DiscountInput discount, DocDiscountSource source, string? reasonCode, int? points, Guid? couponId, string? couponCode)
+    {
+        DocDiscountType = discount.Kind;
+        DocDiscountValue = discount.Value;
+        DocDiscountReason = reasonCode;
+        DocDiscountAuthorizedBy = null;
+        DocDiscountSource = source;
+        DocDiscountPoints = points;
+        DocDiscountCouponId = couponId;
+        DocDiscountCouponCode = couponCode;
+    }
+
+    private void ResetDocumentDiscount()
+    {
+        DocDiscountType = null;
+        DocDiscountValue = null;
+        DocDiscountReason = null;
+        DocDiscountAuthorizedBy = null;
+        DocDiscountSource = DocDiscountSource.Manual;
+        DocDiscountPoints = null;
+        DocDiscountCouponId = null;
+        DocDiscountCouponCode = null;
     }
 }

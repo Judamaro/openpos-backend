@@ -68,6 +68,16 @@ internal sealed class InventoryStore(InventoryDbContext db, IDbSession session) 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StockReservation>> GetReservationsAsync(Guid saleId, CancellationToken cancellationToken) =>
+        await db.StockReservations.AsTracking().Where(reservation => reservation.SaleId == saleId).OrderBy(reservation => reservation.VariantId).ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(StockReservation reservation) => db.StockReservations.Add(reservation);
+
+    /// <inheritdoc />
+    public void Remove(StockReservation reservation) => db.StockReservations.Remove(reservation);
+
+    /// <inheritdoc />
     public void Add(StockMovement movement) => db.StockMovements.Add(movement);
 
     /// <inheritdoc />

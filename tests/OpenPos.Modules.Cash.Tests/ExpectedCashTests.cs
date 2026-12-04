@@ -24,7 +24,43 @@ public sealed class ExpectedCashTests
         { 100000m, [Row(EntryType.SalePayment, PaymentKind.Cash, 100000m), Row(EntryType.MovementIn, PaymentKind.Cash, 5000m), Row(EntryType.MovementOut, PaymentKind.Cash, 30000m), Row(EntryType.SaleRefund, PaymentKind.Cash, 2000m)], 173000m },
         { 100000m, [Row(EntryType.VaultDrop, PaymentKind.Cash, 40000m)], 60000m },
         { 0m, [Row(EntryType.SalePayment, PaymentKind.Transfer, 99000m, Transfer)], 0m },
+
+        // CLI-04: a cash payment on a customer credit account is an income of the drawer; the others are not cash.
+        { 100000m, [Row(EntryType.CustomerCreditPayment, PaymentKind.Cash, 200000m)], 300000m },
+        { 100000m, [Row(EntryType.CustomerCreditPayment, PaymentKind.Transfer, 200000m, Transfer)], 100000m },
+        { 100000m, [Row(EntryType.SalePayment, PaymentKind.Cash, 50000m), Row(EntryType.CustomerCreditPayment, PaymentKind.Cash, 200000m), Row(EntryType.MovementOut, PaymentKind.Cash, 30000m)], 320000m },
     };
+
+    [Fact]
+    public void Customer_credit_payments_are_counted_apart_and_by_method_when_not_cash()
+    {
+        LedgerRow[] rows =
+        [
+            Row(EntryType.CustomerCreditPayment, PaymentKind.Cash, 200000m),
+            Row(EntryType.CustomerCreditPayment, PaymentKind.Transfer, 70000m, Transfer),
+            Row(EntryType.SalePayment, PaymentKind.Transfer, 30000m, Transfer),
+            Row(EntryType.SaleRefund, PaymentKind.Transfer, 10000m, Transfer),
+        ];
+
+        var totals = ExpectedCashCalculator.Totals(0m, rows);
+
+        Assert.Equal(200000m, totals.CustomerCreditPayments);
+        Assert.Equal(200000m, totals.ExpectedCash);
+        Assert.Equal(90000m, Assert.Single(ExpectedCashCalculator.ByMethod(rows)).Expected);
+    }
+
+    [Fact]
+    public void The_entry_of_a_customer_credit_payment_is_positive_and_points_at_the_payment()
+    {
+        var paymentId = Guid.CreateVersion7();
+
+        var entry = CashSessionEntry.ForCustomerCreditPayment(Guid.CreateVersion7(), paymentId, Cash, PaymentKind.Cash, 5000m).Value;
+
+        Assert.Equal(EntryType.CustomerCreditPayment, entry.Type);
+        Assert.Equal(CashSessionEntry.CustomerCreditSource, entry.SourceType);
+        Assert.Equal(paymentId, entry.SourceId);
+        Assert.False(CashSessionEntry.ForCustomerCreditPayment(Guid.CreateVersion7(), paymentId, Cash, PaymentKind.Cash, 0m).IsSuccess);
+    }
 
     [Theory]
     [MemberData(nameof(Cases))]

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 global using System.Text.Json;
 global using System.Text.RegularExpressions;
+global using Dapper;
 global using Microsoft.AspNetCore.Mvc;
 global using Microsoft.EntityFrameworkCore;
 global using Microsoft.EntityFrameworkCore.Design;
@@ -17,6 +18,8 @@ global using OpenPos.Application.Abstractions.Persistence;
 global using OpenPos.Infrastructure;
 global using OpenPos.Infrastructure.Persistence;
 global using OpenPos.Modules.Customers.Application.Abstractions;
+global using OpenPos.Modules.Customers.Application.Credit;
+global using OpenPos.Modules.Customers.Application.Loyalty;
 global using OpenPos.Modules.Customers.Application.Customers;
 global using OpenPos.Modules.Customers.Application.History;
 global using OpenPos.Modules.Customers.Application.Services;
@@ -37,3 +40,6 @@ global using OpenPos.SharedKernel.Results;
 global using OpenPos.Web.Http;
 global using OpenPos.Web.Modules;
 global using OpenPos.Web.Security;
+global using OpenPos.SharedKernel.Json;
+global using System.Globalization;
+global using System.Text;

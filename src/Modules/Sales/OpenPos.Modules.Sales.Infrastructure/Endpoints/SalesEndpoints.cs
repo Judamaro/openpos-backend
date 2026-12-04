@@ -96,6 +96,7 @@ internal static class SalesEndpoints
         MapDiscounts(endpoints);
         MapPricing(endpoints);
         endpoints.MapSalesPaymentEndpoints();
+        endpoints.MapMarketingEndpoints();
         endpoints.MapPrintingEndpoints();
     }
 

@@ -237,9 +237,11 @@ internal sealed class DiscountLimitPolicy(ICurrentActor actor, IPermissionEvalua
         var exceeded = false;
         foreach (var line in affectedLines)
         {
-            var net = line.GrossAmount - line.DiscountAmount - line.DocumentDiscountShare;
+            // The share of a LOYALTY or COUPON document discount does not count against the limit of the role (CLI-03 RN-3 and RN-6).
+            var share = sale.DocDiscountSource == DocDiscountSource.Manual ? line.DocumentDiscountShare : 0m;
+            var net = line.GrossAmount - line.DiscountAmount - share;
             worst = Math.Max(worst, DiscountLimits.EffectivePercent(line.GrossAmount, net));
-            exceeded |= DiscountLimits.Exceeds(line.GrossAmount, net, limit, sale.MinorUnits, sale.RoundingModeSnapshot, line.DocumentDiscountShare > 0);
+            exceeded |= DiscountLimits.Exceeds(line.GrossAmount, net, limit, sale.MinorUnits, sale.RoundingModeSnapshot, share > 0);
         }
 
         var requested = decimal.Round(worst, 2, MidpointRounding.AwayFromZero);

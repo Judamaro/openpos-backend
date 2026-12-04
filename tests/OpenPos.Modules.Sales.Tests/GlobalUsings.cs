@@ -5,6 +5,7 @@ global using System.Text.Json;
 global using System.Text.Json.Serialization;
 global using Xunit;
 global using OpenPos.Modules.Sales.Domain;
+global using OpenPos.Modules.Sales.Domain.Coupons;
 global using OpenPos.Modules.Sales.Domain.Pricing;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.ValueObjects;

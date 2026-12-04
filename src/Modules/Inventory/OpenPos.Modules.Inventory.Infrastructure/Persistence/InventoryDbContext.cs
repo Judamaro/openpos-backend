@@ -14,6 +14,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>Gets the stock levels (one row per branch and variant).</summary>
     public DbSet<StockLevel> StockLevels => Set<StockLevel>();
 
+    /// <summary>Gets the stock held by layaways (PAG-03).</summary>
+    public DbSet<StockReservation> StockReservations => Set<StockReservation>();
+
     /// <summary>Gets the append-only movement ledger.</summary>
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
 

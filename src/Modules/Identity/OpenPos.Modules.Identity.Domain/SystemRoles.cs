@@ -40,7 +40,7 @@ public static class SystemRoles
         InventoryRead,
         SalesCreate, SalesDiscountApply,
         CashSessionOpen, CashSessionClose, CashSessionUseShared, CashSessionReadOwn, CashMovementCreate,
-        CustomersRead, CustomersCreate,
+        CustomersRead, CustomersCreate, CustomersCreditPayment,
     ];
 
     /// <summary>Gets the administrator role: every permission of the catalog and no limits.</summary>

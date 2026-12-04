@@ -58,7 +58,7 @@ public sealed class AccessControlTests(OpenPosFixture fixture) : ApiTestBase(fix
             "users.read",
             "catalog.read", "catalog.categories.manage", "catalog.products.create", "catalog.products.update", "catalog.prices.update", "catalog.import", "catalog.export", "pos.catalog.read",
             "inventory.read", "inventory.adjust", "inventory.adjust.approve", "inventory.settings.update", "inventory.count.approve", "inventory.transfer.dispatch", "inventory.transfer.receive",
-            "sales.create", "sales.price.override", "sales.discount.apply", "sales.discount.apply_above_limit", "sales.line.remove_after_print", "sales.void", "sales.void.closed_session", "sales.receipt.reprint",
+            "sales.create", "sales.price.override", "sales.discount.apply", "sales.discount.apply_above_limit", "sales.line.remove_after_print", "sales.void", "sales.void.closed_session", "sales.layaway.cancel", "sales.receipt.reprint",
             "cash.session.open", "cash.session.close", "cash.session.use_shared", "cash.session.read_own", "cash.movement.create", "cash.movement.approve", "cash.difference.approve",
             "customers.read", "customers.create", "customers.update", "customers.history.read", "customers.credit.manage", "customers.credit.payment",
             "purchasing.suppliers.read", "purchasing.suppliers.manage", "purchasing.orders.manage", "purchasing.orders.approve", "purchasing.receipts.create", "purchasing.receipts.post", "purchasing.receipts.over_receive", "purchasing.receipts.direct",

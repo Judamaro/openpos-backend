@@ -44,6 +44,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("identity.override_tokens", [], Infrastructure),
         ("identity.pin_attempts", [], Infrastructure),
         ("inventory.stock_movements", [], Ledger),
+        ("inventory.stock_reservations", [], "what a layaway holds of a variant, inserted when it starts and deleted when it completes or is cancelled"),
         ("inventory.stock_adjustment_counters", [], CounterRow),
         ("inventory.stock_document_counters", [], CounterRow),
         ("organization.terminal_pairing_codes", [], Infrastructure),

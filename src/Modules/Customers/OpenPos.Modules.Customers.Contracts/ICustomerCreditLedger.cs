@@ -26,6 +26,18 @@ public interface ICustomerCreditLedger
     /// <returns>Success.</returns>
     Task<Result> ReverseSaleChargeAsync(Guid saleId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Credits what a cancelled layaway had received to the account of the customer (PAG-03 RN-6): a negative <c>ADJUSTMENT</c> tied to the sale, so the
+    /// customer owes less (or the store owes the customer). Needs credit enabled; the limit does not apply. Idempotent per sale. Fails with CREDIT_NOT_ALLOWED
+    /// (credit not enabled, system or anonymized customer).
+    /// </summary>
+    /// <param name="customerId">The customer of the layaway.</param>
+    /// <param name="saleId">The cancelled layaway sale.</param>
+    /// <param name="amount">What was paid, positive.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The balance after the credit, or the error that rejects the cancellation.</returns>
+    Task<Result<decimal>> CreditCancelledLayawayAsync(Guid customerId, Guid saleId, decimal amount, CancellationToken cancellationToken = default);
+
     /// <summary>The balance of the customer right after the charge of a sale (what the receipt shows as "Saldo pendiente").</summary>
     /// <param name="saleId">The sale.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

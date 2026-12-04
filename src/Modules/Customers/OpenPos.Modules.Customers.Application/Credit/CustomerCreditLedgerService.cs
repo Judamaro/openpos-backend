@@ -65,6 +65,43 @@ internal sealed class CustomerCreditLedgerService(ICustomerCreditRepository cred
     }
 
     /// <inheritdoc />
+    public async Task<Result<decimal>> CreditCancelledLayawayAsync(Guid customerId, Guid saleId, decimal amount, CancellationToken cancellationToken = default)
+    {
+        if (amount <= 0m || !CreditRules.IsValidScale(amount))
+        {
+            return CustomerErrors.CreditAmountInvalid();
+        }
+
+        var account = await credit.LockAccountAsync(customerId, cancellationToken);
+        if (account is null)
+        {
+            return CustomerErrors.NotFound();
+        }
+
+        if (await credit.FindBySaleAsync(saleId, CreditEntryType.Adjustment, cancellationToken) is { } existing)
+        {
+            return existing.BalanceAfter;
+        }
+
+        if (account.IsSystem)
+        {
+            return CustomerErrors.CreditCustomerRequired();
+        }
+
+        if (account.IsAnonymized || !account.Enabled)
+        {
+            return CustomerErrors.CreditNotAllowed(account.IsAnonymized ? "An anonymized customer cannot receive store credit" : "The customer does not have credit enabled");
+        }
+
+        var balanceAfter = account.Balance - amount;
+        var entry = CustomerCreditEntry.Adjustment(customerId, -amount, balanceAfter, "Layaway cancelled: amount paid credited to the account", saleId);
+        credit.Add(entry);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await events.PublishAsync(new CustomerCreditAdjusted(customerId, entry.Id, -amount, balanceAfter, entry.Note!), cancellationToken: cancellationToken);
+        return balanceAfter;
+    }
+
+    /// <inheritdoc />
     public async Task<decimal?> GetBalanceAfterSaleChargeAsync(Guid saleId, CancellationToken cancellationToken = default) =>
         (await credit.FindBySaleAsync(saleId, CreditEntryType.Charge, cancellationToken))?.BalanceAfter;
 }

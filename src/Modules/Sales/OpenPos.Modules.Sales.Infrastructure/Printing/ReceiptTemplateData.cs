@@ -91,6 +91,11 @@ internal static class ReceiptTemplateData
             ["has_change"] = document.ChangeTotal > 0,
             ["has_credit_balance"] = document.CreditBalance is not null,
             ["credit_balance"] = document.CreditBalance is { } creditBalance ? Money(creditBalance) : string.Empty,
+            ["has_layaway"] = document.Layaway is not null,
+            ["layaway_total"] = document.Layaway is { } layawayTotal ? Money(layawayTotal.Total) : string.Empty,
+            ["layaway_paid"] = document.Layaway is { } layawayPaid ? Money(layawayPaid.Paid) : string.Empty,
+            ["layaway_balance"] = document.Layaway is { } layawayBalance ? Money(layawayBalance.Balance) : string.Empty,
+            ["layaway_expires"] = document.Layaway is { } layawayExpires ? LocalTime(layawayExpires.ExpiresAt, document.TimeZone).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : string.Empty,
             ["qr_content"] = document.QrContent,
         };
 

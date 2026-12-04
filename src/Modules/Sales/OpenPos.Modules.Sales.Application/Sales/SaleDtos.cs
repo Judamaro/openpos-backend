@@ -160,6 +160,11 @@ public sealed record TaxBreakdownDto(
 /// <param name="ParkedLabel">The label of the parked sale.</param>
 /// <param name="SplitFromId">The sale this one was split from (POS-05).</param>
 /// <param name="SplitInto">The children of a SPLIT sale.</param>
+/// <param name="LayawayExpiresAt">When the layaway expires (PAG-03); null for a sale that is not a layaway.</param>
+/// <param name="LayawayBalance">What a PARTIALLY_PAID sale still has to receive; null otherwise.</param>
+/// <param name="CancelledAt">When the layaway was cancelled.</param>
+/// <param name="CancelReason">Why the layaway was cancelled.</param>
+/// <param name="CancelledBy">Who cancelled the layaway.</param>
 /// <param name="Version">The version.</param>
 public sealed record SaleDto(
     Guid Id,
@@ -204,6 +209,11 @@ public sealed record SaleDto(
     string? ParkedLabel,
     Guid? SplitFromId,
     IReadOnlyList<Guid> SplitInto,
+    DateTimeOffset? LayawayExpiresAt,
+    [property: MoneyString] decimal? LayawayBalance,
+    DateTimeOffset? CancelledAt,
+    string? CancelReason,
+    Guid? CancelledBy,
     int Version) : IVersioned;
 
 /// <summary>Response model: discount reason.</summary>
@@ -247,7 +257,7 @@ internal static class SaleDtoMapper
         sale.CompletedAt,
         sale.EngineVersion,
         [.. sale.Payments.OrderBy(payment => payment.Position).Select(ToDto)],
-        sale.Status is SaleStatus.Completed or SaleStatus.Voided ? $"/api/v1/sales/{sale.Id}/receipt" : null,
+        sale.Status is SaleStatus.Completed or SaleStatus.Voided or SaleStatus.PartiallyPaid ? $"/api/v1/sales/{sale.Id}/receipt" : null,
         sale.PrintStatus,
         sale.ReprintCount,
         sale.VoidedAt,
@@ -260,6 +270,11 @@ internal static class SaleDtoMapper
         sale.ParkedLabel,
         sale.SplitFromId,
         sale.SplitInto,
+        sale.LayawayExpiresAt,
+        sale.Status == SaleStatus.PartiallyPaid ? sale.LayawayBalance : null,
+        sale.CancelledAt,
+        sale.CancelReason,
+        sale.CancelledBy,
         sale.Version);
 
     private static SalePaymentDto ToDto(Payment payment) => new(

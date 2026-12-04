@@ -21,9 +21,25 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   `customers.credit.payment` (not sensitive; cashier, supervisor, admin). Migrations: Customers `CustomerCreditAccounts`, Cash `CustomerCreditPaymentEntry`
   (widens `cash_session_entries.type`), Sales `ReceiptCreditBalanceLine` (adds the "Saldo pendiente" block to the default 58 and 80 mm receipt templates
   when they were never edited). A `STORE_CREDIT` payment method is created by the administrator (`POST /payment-methods`); none is seeded.
+- Layaway with partial payments, "separados" (PAG-03): `POST /sales/{id}/layaway` (DRAFT to PARTIALLY_PAID with a deposit of at least
+  `layaway_min_deposit_percent` of the total, a customer other than Consumidor final, no `STORE_CREDIT`, optional `expires_at`),
+  `POST /sales/{id}/payments` (installments in the open cash session of the caller's register, on any day or session; when they reach the balance the sale
+  is completed in the same transaction: ticket number of that register, stock out, `sale.completed` with all the payments) and
+  `POST /sales/{id}/cancel-layaway` (audited; refund in cash out of the open session, or as customer credit with a `STORE_CREDIT` method). The stock is
+  reserved while the layaway lasts (`inventory.stock_reservations`, `stock_levels.reserved`, modifier consumptions included) and released on completion
+  or cancellation. `GET /sales?status=PARTIALLY_PAID` lists layaways with `paid_total`, `balance`, `expires_at` and an `expired` flag (nothing is cancelled
+  automatically); the receipt of a layaway shows total, paid, balance and expiry. `GET` and `PATCH /settings/sales` (`settings.payments.manage`):
+  `layaway_min_deposit_percent` (default 20) and `layaway_days` (default 30). Events `sale.layaway_created`, `sale.layaway_payment_recorded` and
+  `sale.layaway_cancelled`; error codes `DEPOSIT_TOO_LOW`, `METHOD_NOT_ALLOWED` and `SALE_NOT_PARTIALLY_PAID`. New sensitive permission
+  `sales.layaway.cancel` (supervisor and admin). Migrations: Sales `LayawayPartialPayments` (sale columns, `CANCELLED` status, `sales_settings`, and the
+  "SEPARADO" block in the default receipt templates when they were never edited), Inventory `StockReservations`.
 
 ### Changed
 
+- New sale status `CANCELLED` (PARTIALLY_PAID to CANCELLED) and the transitions DRAFT to PARTIALLY_PAID and PARTIALLY_PAID to COMPLETED. `SaleDto` adds
+  `layaway_expires_at`, `layaway_balance`, `cancelled_at`, `cancel_reason` and `cancelled_by`; `SaleSummaryDto` adds `paid_total`, `balance`, `expires_at`
+  and `expired`; the receipt document `ticket_number` can be null (a layaway has none yet) and adds `layaway`. `ICashLedger.RecordSalePaymentsAsync` takes
+  a `firstSequence` so the installments of one sale have their own ledger entries.
 - `GET /customers/{id}` and the customer export add `credit_enabled` and `credit_limit`; the cash session `summary` adds `customer_credit_payments`; the
   receipt document adds `credit_balance`. A voided `STORE_CREDIT` payment no longer asks for a manual refund in `payment.refunded`.
 

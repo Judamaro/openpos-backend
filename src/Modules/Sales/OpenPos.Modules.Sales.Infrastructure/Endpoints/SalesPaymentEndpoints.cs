@@ -40,6 +40,39 @@ internal static class SalesPaymentEndpoints
             .WithIfMatch()
             .WithIdempotencyKey();
 
+        sales.MapPost("/{id:guid}/layaway", async (Guid id, LayawayRequest body, ExpectedVersion version, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new StartLayawayCommand(id, version.Value, body.Payments ?? [], body.ExpiresAt, key.Value), ct)).ToHttpResult())
+            .WithSummary("Starts a layaway (separado): DRAFT to PARTIALLY_PAID with a deposit of at least layaway_min_deposit_percent of the total (DEPOSIT_TOO_LOW) and less than the total (use complete). Needs a customer other than Consumidor final (CUSTOMER_REQUIRED); no STORE_CREDIT (METHOD_NOT_ALLOWED). Freezes prices, reserves the stock (INSUFFICIENT_STOCK), no ticket number yet. expires_at defaults to today plus layaway_days. Requires If-Match and Idempotency-Key")
+            .RequirePermission(PermissionCodes.SalesCreate)
+            .WithIfMatch()
+            .WithIdempotencyKey();
+
+        sales.MapPost("/{id:guid}/payments", async (Guid id, LayawayPaymentsRequest body, ExpectedVersion version, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new AddLayawayPaymentsCommand(id, version.Value, body.Payments ?? [], key.Value), ct)).ToHttpResult())
+            .WithSummary("Receives payments on a layaway in the open cash session of the caller's register (any register of the branch). When they reach the pending amount the sale is COMPLETED in the same transaction: reservation released, stock out, ticket number of this register, sale.completed. SALE_NOT_PARTIALLY_PAID otherwise. Requires If-Match and Idempotency-Key")
+            .RequirePermission(PermissionCodes.SalesCreate)
+            .WithIfMatch()
+            .WithIdempotencyKey();
+
+        sales.MapPost("/{id:guid}/cancel-layaway", async (Guid id, CancelLayawayRequest body, ExpectedVersion version, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new CancelLayawayCommand(id, version.Value, body.Reason, body.RefundMethodId, key.Value), ct)).ToHttpResult())
+            .WithSummary("Cancels a layaway (PARTIALLY_PAID to CANCELLED, audited): releases the reservation and returns what was paid, in cash out of the open session or, with a STORE_CREDIT refund_method_id, as a negative adjustment of the customer credit. Requires If-Match and Idempotency-Key")
+            .RequirePermission(PermissionCodes.SalesLayawayCancel)
+            .WithIfMatch()
+            .WithIdempotencyKey();
+
+        endpoints.MapGet("/settings/sales", async (IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new GetSalesSettingsQuery(), ct)).ToHttpResult())
+            .WithTags("Sales")
+            .WithSummary("The sales settings: layaway_min_deposit_percent (default 20) and layaway_days (default 30)")
+            .RequirePermission(PermissionCodes.SettingsPaymentsManage);
+
+        endpoints.MapPatch("/settings/sales", async (SalesSettingsRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new UpdateSalesSettingsCommand(body.LayawayMinDepositPercent, body.LayawayDays), ct)).ToHttpResult())
+            .WithTags("Sales")
+            .WithSummary("Updates the layaway rules (audited): layaway_min_deposit_percent 0 to 100, layaway_days 1 to 365; what is not sent stays")
+            .RequirePermission(PermissionCodes.SettingsPaymentsManage);
+
         sales.MapPost("/{id:guid}/void", async (Guid id, VoidSaleRequest body, IdempotencyKey key, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new VoidSaleCommand(id, body.ReasonCode, body.Note, key.Value), ct)).ToHttpResult())
             .WithSummary("Voids a COMPLETED sale (sales.void or X-Override-Token; max_void_amount; sales.void.closed_session for a closed session)")

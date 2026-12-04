@@ -8,7 +8,7 @@ namespace OpenPos.Modules.Sales.Application.Receipts;
 /// </summary>
 /// <param name="SaleId">The sale.</param>
 /// <param name="TicketNumber">The ticket number.</param>
-/// <param name="Status">COMPLETED or VOIDED.</param>
+/// <param name="Status">COMPLETED, VOIDED or PARTIALLY_PAID (a layaway receipt has no ticket number yet).</param>
 /// <param name="IsVoided">Whether the sale is voided (the receipt carries the legend).</param>
 /// <param name="VoidLegend">The legend of a voided sale: <c>ANULADA</c>.</param>
 /// <param name="IsCopy">Whether this is a reprint (<c>COPIA</c>).</param>
@@ -39,9 +39,10 @@ namespace OpenPos.Modules.Sales.Application.Receipts;
 /// <param name="QrContent">What the QR code encodes: the public receipt URL (<c>/r/{sale_id}</c>; the public page is Fase 2, TIC-02).</param>
 /// <param name="CreditBalance">What the customer owes after a STORE_CREDIT sale ("Saldo pendiente", CLI-04 RN-7); null when the sale did not use store credit.</param>
 /// <param name="Template">The template of the register for the paper width (only when the client asked for it).</param>
+/// <param name="Layaway">Total, paid, balance and expiry of a layaway in progress (PAG-03 RN-8); null otherwise.</param>
 public sealed record ReceiptDocument(
     Guid SaleId,
-    string TicketNumber,
+    string? TicketNumber,
     string Status,
     bool IsVoided,
     string? VoidLegend,
@@ -72,4 +73,16 @@ public sealed record ReceiptDocument(
     bool OpensDrawer,
     string QrContent,
     ReceiptTemplateRef? Template = null,
-    [property: MoneyString] decimal? CreditBalance = null);
+    [property: MoneyString] decimal? CreditBalance = null,
+    ReceiptLayaway? Layaway = null);
+
+/// <summary>The figures of a layaway on its receipt: what the sale costs, what was paid, what is left and when the layaway expires.</summary>
+/// <param name="Total">The total of the sale.</param>
+/// <param name="Paid">What was paid so far, net of change.</param>
+/// <param name="Balance">What is still pending.</param>
+/// <param name="ExpiresAt">When the layaway expires (UTC).</param>
+public sealed record ReceiptLayaway(
+    [property: MoneyString] decimal Total,
+    [property: MoneyString] decimal Paid,
+    [property: MoneyString] decimal Balance,
+    DateTimeOffset ExpiresAt);

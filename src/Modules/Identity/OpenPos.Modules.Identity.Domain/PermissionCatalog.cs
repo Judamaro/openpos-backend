@@ -41,6 +41,7 @@ public static class PermissionCatalog
         [PermissionCodes.SalesLineRemoveAfterPrint] = "Remove a line after the ticket was printed",
         [PermissionCodes.SalesVoid] = "Void a sale",
         [PermissionCodes.SalesVoidClosedSession] = "Void a sale of a closed cash session",
+        [PermissionCodes.SalesLayawayCancel] = "Cancel a layaway and refund what was paid",
         [PermissionCodes.SalesReceiptReprint] = "Reprint tickets",
         [PermissionCodes.CashSessionOpen] = "Open a cash session",
         [PermissionCodes.CashSessionClose] = "Close a cash session",

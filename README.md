@@ -255,6 +255,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | Table | Main columns |
 | --- | --- |
 | `stock_levels` | branch_id, variant_id, on_hand, reserved, avg_cost, low_stock_threshold, version |
+| `stock_reservations` | What a layaway holds of a variant (PAG-03): sale_id, variant_id, branch_id, quantity; deleted when it completes or is cancelled |
 | `stock_movements` | id, branch_id, variant_id, type, quantity, unit_cost, balance_after, source_type, source_id, reason_code, offline_origin |
 | `stock_adjustments`, `stock_adjustment_lines` | Adjustment document (number per branch, status, reason, reverses_id) and its lines |
 | `stock_counts`, `stock_count_lines` | Physical count (number per branch, scope, status, uncounted policy) with the expected and counted quantity of each line; one OPEN or SUBMITTED count per branch |
@@ -494,6 +495,10 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | GET | `/discount-reasons` | `sales.discount.apply` | Discount reasons |
 | POST | `/pricing/preview` | `pos.catalog.read` | Runs the totals engine without persisting anything |
 | POST | `/sales/{id}/complete` | `sales.create` | Checkout: payments, stock, ticket, cash ledger; `STORE_CREDIT` payments charge the customer account under a row lock (`CUSTOMER_REQUIRED`, `CREDIT_NOT_ALLOWED`, `CREDIT_LIMIT_EXCEEDED` with `available`); a void reverses the charge; `If-Match`, `Idempotency-Key` |
+| POST | `/sales/{id}/layaway` | `sales.create` | Starts a layaway (PAG-03): deposit of at least `layaway_min_deposit_percent` (`DEPOSIT_TOO_LOW`), customer required (`CUSTOMER_REQUIRED`), no `STORE_CREDIT` (`METHOD_NOT_ALLOWED`), reserves the stock (`INSUFFICIENT_STOCK`); `If-Match`, `Idempotency-Key` |
+| POST | `/sales/{id}/payments` | `sales.create` | Installment on a PARTIALLY_PAID sale in the caller's open session; completes the sale when the balance is paid; `SALE_NOT_PARTIALLY_PAID`; `If-Match`, `Idempotency-Key` |
+| POST | `/sales/{id}/cancel-layaway` | `sales.layaway.cancel` | Cancels a layaway (audited), releases the stock and refunds in cash or as customer credit (`refund_method_id`); `If-Match`, `Idempotency-Key` |
+| GET, PATCH | `/settings/sales` | `settings.payments.manage` | `layaway_min_deposit_percent` (default 20) and `layaway_days` (default 30); audited |
 | POST | `/sales/{id}/void` | `sales.create` + `sales.void` (handler) | Voids a COMPLETED sale; `sales.void.closed_session` for a closed session, `Idempotency-Key` |
 | GET | `/sales/{id}/receipt` | `sales.create` | Receipt as JSON, or `format=text` or `escpos` for a printer; modifier sub-lines print under their parent with `+` and the amount when it is above zero |
 | POST | `/sales/{id}/reprint` | `sales.create` + `sales.receipt.reprint` (handler) | Receipt copy; the last sale of the open session is free |

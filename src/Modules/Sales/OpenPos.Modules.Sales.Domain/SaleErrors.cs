@@ -347,4 +347,46 @@ public static class SaleErrors
     /// <summary>VALIDATION_FAILED: the print status reported by the client is not PRINTED or FAILED.</summary>
     /// <returns>The error.</returns>
     public static Error InvalidPrintStatus() => Error.Validation("status", "must be PRINTED or FAILED", "invalid");
+
+    /// <summary>DEPOSIT_TOO_LOW: the first payment of a layaway does not reach the minimum deposit (PAG-03 RN-1).</summary>
+    /// <param name="minimum">The minimum deposit.</param>
+    /// <param name="paid">What the request pays.</param>
+    /// <param name="percent">The configured percentage.</param>
+    /// <returns>DEPOSIT_TOO_LOW.</returns>
+    public static Error DepositTooLow(decimal minimum, decimal paid, decimal percent) =>
+        Error.From(
+            ErrorCodes.DepositTooLow,
+            detail: $"A layaway needs a deposit of at least {percent.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}% of the total: {minimum.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}; the payments add up to {paid.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}")
+            .WithExtension("minimum", minimum.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>METHOD_NOT_ALLOWED: the payment method cannot be used for a layaway (STORE_CREDIT, PAG-03 RN-1).</summary>
+    /// <param name="index">The index of the payment.</param>
+    /// <param name="reason">Why.</param>
+    /// <returns>METHOD_NOT_ALLOWED.</returns>
+    public static Error MethodNotAllowed(int index, string reason) =>
+        Error.From(ErrorCodes.MethodNotAllowed, detail: $"payments[{index}]: {reason}");
+
+    /// <summary>SALE_NOT_PARTIALLY_PAID: the operation needs a layaway in progress.</summary>
+    /// <param name="status">The status of the sale.</param>
+    /// <returns>SALE_NOT_PARTIALLY_PAID.</returns>
+    public static Error NotPartiallyPaid(SaleStatus status) =>
+        Error.From(ErrorCodes.SaleNotPartiallyPaid, detail: $"The sale is {status.ToString().ToUpperInvariant()}, not PARTIALLY_PAID");
+
+    /// <summary>VALIDATION_FAILED: the payments of a layaway cover the whole sale, which is a complete (PAG-03 RN-1).</summary>
+    /// <returns>VALIDATION_FAILED on <c>payments</c>.</returns>
+    public static Error LayawayFullyPaid() =>
+        Error.Validation("payments", "the payments cover the whole sale: use complete instead of a layaway", "fully_paid");
+
+    /// <summary>CUSTOMER_REQUIRED: a layaway needs an identified customer, not Consumidor final (PAG-03 RN-1).</summary>
+    /// <returns>CUSTOMER_REQUIRED.</returns>
+    public static Error LayawayCustomerRequired() =>
+        Error.From(ErrorCodes.CustomerRequired, detail: "A layaway needs an identified customer: Consumidor final cannot hold a layaway");
+
+    /// <summary>VALIDATION_FAILED: the expiry of a layaway is not in the future.</summary>
+    /// <returns>VALIDATION_FAILED on <c>expires_at</c>.</returns>
+    public static Error InvalidExpiry() => Error.Validation("expires_at", "must be in the future", "invalid");
+
+    /// <summary>VALIDATION_FAILED: a layaway cancelled needs a reason.</summary>
+    /// <returns>VALIDATION_FAILED on <c>reason</c>.</returns>
+    public static Error CancelReasonRequired() => Error.Validation("reason", "is required", "required");
 }

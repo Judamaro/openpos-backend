@@ -107,6 +107,9 @@ public static class PermissionCodes
     /// <summary>Permission <c>sales.void.closed_session</c> of the Annex A catalog.</summary>
     public const string SalesVoidClosedSession = "sales.void.closed_session";
 
+    /// <summary>Permission <c>sales.layaway.cancel</c> (cancel a layaway and give back what was paid; sensitive, added by phase 2).</summary>
+    public const string SalesLayawayCancel = "sales.layaway.cancel";
+
     /// <summary>Permission <c>sales.receipt.reprint</c> of the Annex A catalog.</summary>
     public const string SalesReceiptReprint = "sales.receipt.reprint";
 
@@ -267,6 +270,7 @@ public static class PermissionCodes
         SalesLineRemoveAfterPrint,
         SalesVoid,
         SalesVoidClosedSession,
+        SalesLayawayCancel,
         SalesReceiptReprint,
         CashSessionOpen,
         CashSessionClose,
@@ -322,6 +326,7 @@ public static class PermissionCodes
         SalesLineRemoveAfterPrint,
         SalesVoid,
         SalesVoidClosedSession,
+        SalesLayawayCancel,
         CashMovementApprove,
         CashDifferenceApprove,
         CustomersDelete,

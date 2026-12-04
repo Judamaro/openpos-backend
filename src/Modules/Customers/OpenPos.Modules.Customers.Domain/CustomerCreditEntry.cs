@@ -87,9 +87,10 @@ public sealed class CustomerCreditEntry : Entity<Guid>
     /// <param name="amount">The signed amount.</param>
     /// <param name="balanceAfter">The balance after the adjustment.</param>
     /// <param name="reason">The reason.</param>
+    /// <param name="saleId">The sale the adjustment belongs to (the refund of a cancelled layaway), or null for a manual one.</param>
     /// <returns>The line.</returns>
-    public static CustomerCreditEntry Adjustment(Guid customerId, decimal amount, decimal balanceAfter, string reason) =>
-        new() { Id = Guid.CreateVersion7(), CustomerId = customerId, Type = CreditEntryType.Adjustment, Amount = amount, BalanceAfter = balanceAfter, Note = Clean(reason) };
+    public static CustomerCreditEntry Adjustment(Guid customerId, decimal amount, decimal balanceAfter, string reason, Guid? saleId = null) =>
+        new() { Id = Guid.CreateVersion7(), CustomerId = customerId, Type = CreditEntryType.Adjustment, Amount = amount, BalanceAfter = balanceAfter, Note = Clean(reason), SaleId = saleId };
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

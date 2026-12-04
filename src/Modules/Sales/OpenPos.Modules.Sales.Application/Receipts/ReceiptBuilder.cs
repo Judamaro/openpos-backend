@@ -19,7 +19,8 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
     /// <returns>The receipt, or an error when the sale has none.</returns>
     public async Task<Result<ReceiptDocument>> BuildAsync(Sale sale, CancellationToken cancellationToken)
     {
-        if (sale.Status is not (SaleStatus.Completed or SaleStatus.Voided) || sale.TicketNumber is null)
+        var layaway = sale.Status == SaleStatus.PartiallyPaid;
+        if (!layaway && (sale.Status is not (SaleStatus.Completed or SaleStatus.Voided) || sale.TicketNumber is null))
         {
             return SaleErrors.NoReceipt(sale.Status);
         }
@@ -42,7 +43,7 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
         return new ReceiptDocument(
             sale.Id,
             sale.TicketNumber,
-            voided ? "VOIDED" : "COMPLETED",
+            voided ? "VOIDED" : layaway ? "PARTIALLY_PAID" : "COMPLETED",
             voided,
             voided ? VoidedLegend : null,
             false,
@@ -53,7 +54,7 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
             register?.Name,
             cashier?.FullName,
             customer is null or { IsSystem: true } ? null : new ReceiptCustomer(customer.Id, customer.DisplayName, customer.DocumentType, customer.DocumentNumber),
-            sale.CompletedAt ?? sale.IssuedAt,
+            sale.CompletedAt ?? sale.LastActivityAt,
             business.Timezone,
             business.Locale,
             sale.Currency,
@@ -71,7 +72,8 @@ internal sealed class ReceiptBuilder(IBusinessSettingsReader settings, IUserDire
             sale.ChangeTotal,
             sale.Payments.Any(payment => payment.OpensDrawer),
             QrContentFor(sale.Id),
-            CreditBalance: creditBalance);
+            CreditBalance: creditBalance,
+            Layaway: layaway && sale.LayawayExpiresAt is { } expiresAt ? new ReceiptLayaway(sale.Total, sale.PaidTotal, sale.LayawayBalance, expiresAt) : null);
     }
 
     /// <summary>The content of the QR code: the public receipt URL (TIC-02 is Fase 2, the path is reserved).</summary>

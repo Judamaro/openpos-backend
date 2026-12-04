@@ -83,6 +83,26 @@ public interface IInventoryLedger
     Task<Result<SaleStockResult>> RecordSaleAsync(SaleStockRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Reserves the stock of a layaway (PAG-03 RN-2): raises <c>stock_levels.reserved</c> of every tracked variant of the lines and of the consumptions
+    /// (summed per variant) and records what is held, so <c>on_hand - reserved</c> (what can be sold) drops. Same negative-stock rule as a sale: INSUFFICIENT_STOCK
+    /// (with the <c>variants</c> extension) when a variant that does not allow negative stock cannot cover it, and nothing is held. Locks the rows in ascending
+    /// variant order. Idempotent: a sale that already holds a reservation succeeds without reserving again. No movement is written.
+    /// </summary>
+    /// <param name="request">The layaway sale and its lines (<c>OfflineOrigin</c> is ignored).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or INSUFFICIENT_STOCK and other failures.</returns>
+    Task<Result> ReserveSaleAsync(SaleStockRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Releases what <see cref="ReserveSaleAsync"/> reserved for the sale (the layaway was completed, which then writes its movements, or cancelled).
+    /// Idempotent: a sale that holds nothing succeeds without writing anything.
+    /// </summary>
+    /// <param name="saleId">The layaway sale.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success.</returns>
+    Task<Result> ReleaseSaleReservationAsync(Guid saleId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Creates SALE_VOID movements mirroring the SALE and MODIFIER_CONSUMPTION movements of the sale (same quantity, same unit cost). Idempotent: a sale that
     /// was already reversed, or that has no stock movements, succeeds without writing anything.
     /// </summary>

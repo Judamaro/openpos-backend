@@ -37,6 +37,8 @@ public sealed class SalesModuleInstaller : IModuleInstaller
         services.AddScoped<DiscountLimitPolicy>();
         services.AddScoped<SaleLocker>();
         services.AddScoped<PaymentResolver>();
+        services.AddScoped<SaleCompletionSupport>();
+        services.AddScoped<ISalesSettingsStore, SalesSettingsStore>();
         services.AddScoped<ReceiptBuilder>();
         services.AddScoped<ReceiptRenderer>();
 

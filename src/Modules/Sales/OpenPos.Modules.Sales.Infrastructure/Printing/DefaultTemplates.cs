@@ -79,6 +79,13 @@ internal static class DefaultTemplates
         {{#has_credit_balance}}
         {{#cols}}Saldo pendiente|{{credit_balance}}{{/cols}}
         {{/has_credit_balance}}
+        {{#has_layaway}}
+        {{#center}}{{#bold}}SEPARADO{{/bold}}{{/center}}
+        {{#cols}}Total|{{layaway_total}}{{/cols}}
+        {{#cols}}Abonado|{{layaway_paid}}{{/cols}}
+        {{#bold}}{{#cols}}Saldo|{{layaway_balance}}{{/cols}}{{/bold}}
+        {{#cols}}Vence|{{layaway_expires}}{{/cols}}
+        {{/has_layaway}}
         {{rule}}
         {{#center}}Gracias por su compra!{{/center}}
         {{#qr}}{{qr_content}}{{/qr}}
@@ -126,6 +133,13 @@ internal static class DefaultTemplates
         {{#has_credit_balance}}
         {{#cols}}Saldo pendiente|{{credit_balance}}{{/cols}}
         {{/has_credit_balance}}
+        {{#has_layaway}}
+        {{#center}}{{#bold}}SEPARADO{{/bold}}{{/center}}
+        {{#cols}}Total|{{layaway_total}}{{/cols}}
+        {{#cols}}Abonado|{{layaway_paid}}{{/cols}}
+        {{#bold}}{{#cols}}Saldo|{{layaway_balance}}{{/cols}}{{/bold}}
+        {{#cols}}Vence|{{layaway_expires}}{{/cols}}
+        {{/has_layaway}}
         {{rule}}
         {{#center}}Gracias por su compra!{{/center}}
         {{#qr}}{{qr_content}}{{/qr}}

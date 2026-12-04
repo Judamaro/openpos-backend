@@ -164,6 +164,18 @@ public sealed class Sale : AggregateRoot<Guid>
     /// <summary>When the pre-bill was printed; removing lines afterwards needs <c>sales.line.remove_after_print</c> (POS-01 RN-4).</summary>
     public DateTimeOffset? PreBillPrintedAt { get; private set; }
 
+    /// <summary>When the layaway expires (PAG-03 RN-5); it is never cancelled by itself.</summary>
+    public DateTimeOffset? LayawayExpiresAt { get; private set; }
+
+    /// <summary>When the layaway was cancelled.</summary>
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    /// <summary>Why the layaway was cancelled.</summary>
+    public string? CancelReason { get; private set; }
+
+    /// <summary>Who cancelled the layaway.</summary>
+    public Guid? CancelledBy { get; private set; }
+
     /// <summary>Last edit of a draft (the purge job of POS-01 RN-7 looks at it).</summary>
     public DateTimeOffset LastActivityAt { get; private set; }
 
@@ -947,6 +959,151 @@ public sealed class Sale : AggregateRoot<Guid>
         }
 
         return Result.Success();
+    }
+
+    // ----- layaway (PAG-03) ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>What a layaway still has to receive: the total less what the installments paid (the cash rounding is only decided by the last one).</summary>
+    public decimal LayawayBalance => LayawayRules.Balance(Total, PaidTotal);
+
+    /// <summary>
+    /// DRAFT to PARTIALLY_PAID (PAG-03 RN-1): the deposit becomes the first payments, the prices, taxes and discounts stay frozen (a PARTIALLY_PAID sale is
+    /// not editable) and the sale gets its expiry. No ticket number is taken: it comes with the final payment.
+    /// </summary>
+    /// <param name="plan">The planned deposit; it must not complete the sale.</param>
+    /// <param name="cashSessionId">The cash session that received the deposit.</param>
+    /// <param name="expiresAt">When the layaway expires.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or the reason the sale cannot start a layaway.</returns>
+    public Result StartLayaway(PaymentPlan plan, Guid cashSessionId, DateTimeOffset expiresAt, DateTimeOffset now)
+    {
+        var editable = EnsureEditable();
+        if (editable.IsFailure)
+        {
+            return editable.Error;
+        }
+
+        if (_lines.Count == 0)
+        {
+            return SaleErrors.Empty();
+        }
+
+        if (expiresAt <= now)
+        {
+            return SaleErrors.InvalidExpiry();
+        }
+
+        Status = SaleStatus.PartiallyPaid;
+        LayawayExpiresAt = expiresAt;
+        AddInstallment(plan, cashSessionId);
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Adds a partial installment to a PARTIALLY_PAID sale (PAG-03 RN-3); the sale stays PARTIALLY_PAID. The payments keep the cash session that received
+    /// them and continue the positions of the earlier ones.
+    /// </summary>
+    /// <param name="plan">The planned installment; it must not complete the sale.</param>
+    /// <param name="cashSessionId">The cash session that received the payments.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or SALE_NOT_PARTIALLY_PAID.</returns>
+    public Result AddLayawayPayments(PaymentPlan plan, Guid cashSessionId, DateTimeOffset now)
+    {
+        if (Status != SaleStatus.PartiallyPaid)
+        {
+            return SaleErrors.NotPartiallyPaid(Status);
+        }
+
+        AddInstallment(plan, cashSessionId);
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// PARTIALLY_PAID to COMPLETED with the last installment (PAG-03 RN-3): the sale takes the ticket number of the register where it is completed and
+    /// moves to that register and cash session (so it counts in the session and day it is completed, RN-8); the earlier payments stay in the session
+    /// that received them.
+    /// </summary>
+    /// <param name="ticketNumber">The ticket number of the register that completes the sale.</param>
+    /// <param name="plan">The final installment, planned over what was pending.</param>
+    /// <param name="registerId">The register that completes the sale.</param>
+    /// <param name="terminalId">The terminal that completes it.</param>
+    /// <param name="cashSessionId">The cash session that receives the last payments.</param>
+    /// <param name="cashierId">Who receives the last payment.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or SALE_NOT_PARTIALLY_PAID.</returns>
+    public Result CompleteLayaway(string ticketNumber, PaymentPlan plan, Guid registerId, Guid terminalId, Guid cashSessionId, Guid cashierId, DateTimeOffset now)
+    {
+        if (Status != SaleStatus.PartiallyPaid)
+        {
+            return SaleErrors.NotPartiallyPaid(Status);
+        }
+
+        if (string.IsNullOrWhiteSpace(ticketNumber))
+        {
+            return SaleErrors.TicketNumberRequired();
+        }
+
+        AddInstallment(plan, cashSessionId);
+        Status = SaleStatus.Completed;
+        TicketNumber = ticketNumber;
+        RoundingAdjustment = plan.RoundingAdjustment;
+        RegisterId = registerId;
+        TerminalId = terminalId;
+        CashSessionId = cashSessionId;
+        CashierId = cashierId;
+        CompletedAt = now;
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// PARTIALLY_PAID to CANCELLED (PAG-03 RN-6): the captured payments become REFUNDED; the caller releases the reservation and returns the money.
+    /// </summary>
+    /// <param name="reason">Why the layaway is cancelled.</param>
+    /// <param name="cancelledBy">Who cancels it.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, or SALE_NOT_PARTIALLY_PAID / a reason is required.</returns>
+    public Result CancelLayaway(string? reason, Guid cancelledBy, DateTimeOffset now)
+    {
+        if (!SaleStatusRules.CanTransition(Status, SaleStatus.Cancelled))
+        {
+            return SaleErrors.NotPartiallyPaid(Status);
+        }
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return SaleErrors.CancelReasonRequired();
+        }
+
+        foreach (var payment in _payments.Where(payment => payment.Status == PaymentStatus.Captured))
+        {
+            var refunded = payment.Refund();
+            if (refunded.IsFailure)
+            {
+                return refunded;
+            }
+        }
+
+        Status = SaleStatus.Cancelled;
+        CancelReason = reason.Trim();
+        CancelledBy = cancelledBy;
+        CancelledAt = now;
+        LastActivityAt = now;
+        return Result.Success();
+    }
+
+    private void AddInstallment(PaymentPlan plan, Guid cashSessionId)
+    {
+        var position = _payments.Count;
+        foreach (var planned in plan.Payments)
+        {
+            _payments.Add(Payment.Create(Id, cashSessionId, planned, position++));
+        }
+
+        PaidTotal += plan.PaidTotal;
+        ChangeTotal += plan.ChangeTotal;
     }
 
     /// <summary>

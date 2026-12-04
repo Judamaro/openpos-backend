@@ -140,6 +140,48 @@ public sealed class StockLevel : AuditedRow
         return new AppliedMovement(input.Type, quantity, unitCost, previous, after, avgAfter, crossing, shortfall);
     }
 
+    /// <summary>
+    /// Reserves stock for a layaway (PAG-03 RN-2): raises <c>reserved</c>, so what can be sold (<c>on_hand - reserved</c>) drops. Under the D-05 rule the
+    /// reservation is rejected with INSUFFICIENT_STOCK when the available quantity does not cover it, unless <paramref name="allowNegative"/>.
+    /// A failed call changes nothing.
+    /// </summary>
+    /// <param name="quantity">Positive quantity, at most three decimals.</param>
+    /// <param name="allowNegative">Whether the variant allows negative stock.</param>
+    /// <param name="now">Current instant.</param>
+    /// <returns>Success, INVALID_QUANTITY or INSUFFICIENT_STOCK.</returns>
+    public Result Reserve(decimal quantity, bool allowNegative, DateTimeOffset now)
+    {
+        if (quantity <= 0 || decimal.Round(quantity, 3) != quantity)
+        {
+            return StockLevelErrors.InvalidQuantity();
+        }
+
+        if (!allowNegative && Available < quantity)
+        {
+            return StockLevelErrors.InsufficientStock(quantity, Available);
+        }
+
+        Reserved += quantity;
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>Releases a reservation (the layaway was completed or cancelled); <c>reserved</c> never goes below zero.</summary>
+    /// <param name="quantity">Positive quantity that was reserved.</param>
+    /// <param name="now">Current instant.</param>
+    /// <returns>Success, or INVALID_QUANTITY for a non-positive quantity.</returns>
+    public Result Release(decimal quantity, DateTimeOffset now)
+    {
+        if (quantity <= 0 || decimal.Round(quantity, 3) != quantity)
+        {
+            return StockLevelErrors.InvalidQuantity();
+        }
+
+        Reserved = Math.Max(Reserved - quantity, 0m);
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
     /// <summary>Sets or clears the branch override (INV-03). A negative value is rejected.</summary>
     /// <param name="threshold">The new override, or null to clear it; 0 disables alerts.</param>
     /// <param name="now">Current instant.</param>

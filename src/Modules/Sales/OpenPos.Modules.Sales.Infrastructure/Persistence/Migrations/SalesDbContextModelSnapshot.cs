@@ -306,6 +306,19 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by");
+
                     b.Property<Guid>("CashSessionId")
                         .HasColumnType("uuid")
                         .HasColumnName("cash_session_id");
@@ -381,6 +394,10 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("LastActivityAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at");
+
+                    b.Property<DateTimeOffset?>("LayawayExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("layaway_expires_at");
 
                     b.Property<int>("MinorUnits")
                         .HasColumnType("integer")
@@ -525,6 +542,10 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                     b.HasIndex("BranchId", "CompletedAt")
                         .HasDatabaseName("ix_sales_branch_id_completed_at");
 
+                    b.HasIndex("BranchId", "LayawayExpiresAt")
+                        .HasDatabaseName("ix_sales_branch_id_layaway_expires_at")
+                        .HasFilter("status = 'PARTIALLY_PAID'");
+
                     b.HasIndex("CashSessionId", "Status")
                         .HasDatabaseName("ix_sales_cash_session_id_status");
 
@@ -539,7 +560,7 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
 
                     b.ToTable("sales", "sales", t =>
                         {
-                            t.HasCheckConstraint("ck_sales_status", "status IN ('DRAFT','PARKED','SPLIT','PARTIALLY_PAID','COMPLETED','DISCARDED','VOIDED','VOID_PENDING_FISCAL')");
+                            t.HasCheckConstraint("ck_sales_status", "status IN ('DRAFT','PARKED','SPLIT','PARTIALLY_PAID','COMPLETED','CANCELLED','DISCARDED','VOIDED','VOID_PENDING_FISCAL')");
 
                             t.HasCheckConstraint("ck_sales_totals", "total >= 0 AND subtotal >= 0 AND tax_total >= 0 AND discount_total >= 0");
                         });
@@ -785,6 +806,52 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_sale_line_taxes_sale_line_id");
 
                     b.ToTable("sale_line_taxes", "sales");
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Sales.Domain.SalesSettings", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("LayawayDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("layaway_days");
+
+                    b.Property<decimal>("LayawayMinDepositPercent")
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("layaway_min_deposit_percent");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sales_settings");
+
+                    b.ToTable("sales_settings", "sales", t =>
+                        {
+                            t.HasCheckConstraint("ck_sales_settings_layaway", "layaway_min_deposit_percent >= 0 AND layaway_min_deposit_percent <= 100 AND layaway_days >= 1 AND layaway_days <= 365");
+
+                            t.HasCheckConstraint("ck_sales_settings_single_row", "id = 1");
+                        });
                 });
 
             modelBuilder.Entity("OpenPos.Modules.Sales.Infrastructure.Persistence.DiscountReasonRow", b =>

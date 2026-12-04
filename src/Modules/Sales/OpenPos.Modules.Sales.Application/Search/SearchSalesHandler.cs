@@ -4,7 +4,7 @@ namespace OpenPos.Modules.Sales.Application.Search;
 
 /// <summary>
 /// Runs the search inside the branch of the caller. A cashier without <c>sales.receipt.reprint</c> or <c>reports.sales.read</c> only finds his own
-/// sales, except for the PARKED ones: any cashier of the register can resume them (POS-02), so they are listed whoever parked them.
+/// sales, except for the PARKED ones (any cashier of the register can resume them, POS-02) and the PARTIALLY_PAID ones (a layaway is paid at any register of the branch, PAG-03): they are listed whoever created them.
 /// </summary>
 /// <param name="queries">The read side.</param>
 /// <param name="actor">The actor.</param>
@@ -23,7 +23,7 @@ internal sealed class SearchSalesHandler(ISalesQueries queries, ICurrentActor ac
         var scoped = criteria with
         {
             BranchId = actor.BranchId ?? criteria.BranchId,
-            CashierId = seesAll || criteria.Status == SaleStatus.Parked ? criteria.CashierId : actor.UserId,
+            CashierId = seesAll || criteria.Status is SaleStatus.Parked or SaleStatus.PartiallyPaid ? criteria.CashierId : actor.UserId,
         };
         return await queries.SearchAsync(scoped, cancellationToken);
     }

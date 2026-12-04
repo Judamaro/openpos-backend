@@ -449,6 +449,15 @@ public static class ErrorCodes
     /// <summary>Error code <c>CREDIT_OVERPAYMENT</c> (the payment exceeds the balance owed); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string CreditOverpayment = "CREDIT_OVERPAYMENT";
 
+    /// <summary>Error code <c>DEPOSIT_TOO_LOW</c> (the first payment of a layaway is below the minimum deposit); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string DepositTooLow = "DEPOSIT_TOO_LOW";
+
+    /// <summary>Error code <c>METHOD_NOT_ALLOWED</c> (the payment method cannot be used for this operation, e.g. STORE_CREDIT on a layaway); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
+
+    /// <summary>Error code <c>SALE_NOT_PARTIALLY_PAID</c> (the operation needs a layaway sale in PARTIALLY_PAID); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SaleNotPartiallyPaid = "SALE_NOT_PARTIALLY_PAID";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -602,6 +611,9 @@ public static class ErrorCodes
         [CreditLimitExceeded] = ErrorType.Conflict,
         [CustomerRequired] = ErrorType.Validation,
         [CreditOverpayment] = ErrorType.Validation,
+        [DepositTooLow] = ErrorType.Validation,
+        [MethodNotAllowed] = ErrorType.Validation,
+        [SaleNotPartiallyPaid] = ErrorType.Conflict,
         [InternalError] = ErrorType.Failure,
     };
 

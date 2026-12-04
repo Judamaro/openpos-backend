@@ -94,7 +94,7 @@ internal sealed class CashSessionGateway(IDbSession session) : ICashSessionGatew
 /// <summary><see cref="ICashLedger"/>: append-only lines in the caller's transaction, idempotent per sale.</summary>
 internal sealed class CashLedgerService(CashDbContext db, IDbSession session) : ICashLedger
 {
-    public async Task<Result> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, CancellationToken cancellationToken = default)
+    public async Task<Result> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, int firstSequence = 0, CancellationToken cancellationToken = default)
     {
         var open = await EnsureOpenAsync(sessionId, cancellationToken);
         if (open.IsFailure)
@@ -102,7 +102,7 @@ internal sealed class CashLedgerService(CashDbContext db, IDbSession session) : 
             return open;
         }
 
-        if (await AlreadyRecordedAsync(saleId, EntryType.SalePayment, cancellationToken))
+        if (await AlreadyRecordedAsync(saleId, EntryType.SalePayment, firstSequence, cancellationToken))
         {
             return Result.Success();
         }
@@ -110,7 +110,7 @@ internal sealed class CashLedgerService(CashDbContext db, IDbSession session) : 
         for (var i = 0; i < payments.Count; i++)
         {
             var p = payments[i];
-            var entry = CashSessionEntry.ForSalePayment(sessionId, saleId, i, p.MethodId, ToDomain(p.Kind), p.Amount, p.TenderedAmount, p.ChangeAmount);
+            var entry = CashSessionEntry.ForSalePayment(sessionId, saleId, firstSequence + i, p.MethodId, ToDomain(p.Kind), p.Amount, p.TenderedAmount, p.ChangeAmount);
             if (entry.IsFailure)
             {
                 db.ChangeTracker.Clear();
@@ -132,7 +132,7 @@ internal sealed class CashLedgerService(CashDbContext db, IDbSession session) : 
             return open;
         }
 
-        if (await AlreadyRecordedAsync(saleId, EntryType.SaleRefund, cancellationToken))
+        if (await AlreadyRecordedAsync(saleId, EntryType.SaleRefund, 0, cancellationToken))
         {
             return Result.Success();
         }
@@ -192,8 +192,8 @@ internal sealed class CashLedgerService(CashDbContext db, IDbSession session) : 
         };
     }
 
-    private Task<bool> AlreadyRecordedAsync(Guid saleId, EntryType type, CancellationToken cancellationToken) =>
-        db.Entries.AsNoTracking().AnyAsync(item => item.SourceType == CashSessionEntry.SaleSource && item.SourceId == saleId && item.Type == type, cancellationToken);
+    private Task<bool> AlreadyRecordedAsync(Guid saleId, EntryType type, int sequence, CancellationToken cancellationToken) =>
+        db.Entries.AsNoTracking().AnyAsync(item => item.SourceType == CashSessionEntry.SaleSource && item.SourceId == saleId && item.Type == type && item.Seq == sequence, cancellationToken);
 
     private static PaymentKind ToDomain(PaymentMethodKind kind) => Enum.Parse<PaymentKind>(kind.ToString());
 }

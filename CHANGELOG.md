@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
+Phase 2, advanced catalog and reports: product variants with option attributes, modifiers as sale sub-lines with stock consumption, the margin
+report and the inventory valuation.
+
+Breaking changes: none in the HTTP API (every response change is an added field). Migrations (forward-only, applied by `pos migrate`; all additive):
+Catalog `ProductOptionsAndVariantAttributes` and `ModifierGroups`, Sales `SaleLineModifiers` (it also updates the default 58 and 80 mm receipt
+templates when they were never edited). Workers and API must be upgraded together (see Upgrade notes).
+
 ### Upgrade notes
 
 - Export workers must be upgraded together with the API: the margin and inventory-valuation definitions only exist in the new version, so an older worker
@@ -173,6 +182,7 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The rate limiter stops writing to the database once a client has used its requests of the minute, and the in-memory store keys its counters by window.
 - A card brand of a payment must be exactly one brand name (`VISA,AMEX` and `1` are rejected).
 
-[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/openpos-dev/openpos-backend/releases/tag/v0.1.0

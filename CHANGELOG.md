@@ -7,10 +7,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-04
 
 Phase 2, store operations: branch and register administration, physical counts, transfers between branches, parking and splitting of sales, and
 the new Purchasing module (suppliers, purchase orders and goods receipts).
+
+Breaking changes: opening a cash session on an inactive register now answers `409 REGISTER_INACTIVE` instead of
+`422 VALIDATION_FAILED` (see Changed).
 
 Migrations (forward-only, applied by `pos migrate`; all additive): Organization `CaseInsensitiveCodeIndexes` and `RetiredTicketPrefixes`,
 Inventory `StockCountsAndTransfers`, Sales `ParkAndSplit` and the first migration of the new `purchasing` schema (`Initial`). The permission
@@ -114,5 +117,6 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The rate limiter stops writing to the database once a client has used its requests of the minute, and the in-memory store keys its counters by window.
 - A card brand of a payment must be exactly one brand name (`VISA,AMEX` and `1` are rejected).
 
-[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/openpos-dev/openpos-backend/releases/tag/v0.1.0

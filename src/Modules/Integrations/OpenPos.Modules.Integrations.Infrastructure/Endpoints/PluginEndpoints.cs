@@ -14,6 +14,7 @@ internal static class PluginEndpoints
         plugins.MapGet("/registry", async ([FromQuery(Name = "q")] string? q, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Query(new ListRegistryQuery(q), ct)).ToHttpResult())
             .WithSummary("The plugin versions the enabled registry sources offer (q searches id, name and description), with the installed version and whether the running core is compatible")
+            .WithErrorCodes(ErrorCodes.ProviderUnavailable)
             .RequirePermission(PermissionCodes.PluginsManage);
 
         plugins.MapGet("/registry-sources", async (IDispatcher dispatcher, CancellationToken ct) =>
@@ -30,6 +31,7 @@ internal static class PluginEndpoints
                 (await dispatcher.Send(new CreateRegistrySourceCommand(body.Name, body.Url, body.TrustedKeys, body.Enabled), ct))
                     .ToCreatedResult(source => $"/api/v1/plugins/registry-sources/{source.Id}"))
             .WithSummary("Adds a registry source: the URL of a JSON index (HTTPS, checked like a webhook URL) and the ECDSA P-256 public keys (PEM) that sign its plugins")
+            .WithErrorCodes(ErrorCodes.WebhookUrlInvalid)
             .RequirePermission(PermissionCodes.PluginsManage);
 
         plugins.MapDelete("/registry-sources/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
@@ -84,7 +86,7 @@ internal static class PluginEndpoints
                 return result.ToHttpResult();
             })
             .WithSummary("Upgrades a plugin to another version of its source: same checks as the install, the role gets the permissions of the new version (approved_permissions must be exactly those) and the settings are validated against the new schema (PLUGIN_SETTINGS_INVALID)")
-            .WithErrorCodes(ErrorCodes.PluginSignatureInvalid, ErrorCodes.PluginIncompatible, ErrorCodes.PluginPermissionDenied, ErrorCodes.PluginSettingsInvalid, ErrorCodes.InvalidState, ErrorCodes.SecretsKeyNotConfigured)
+            .WithErrorCodes(ErrorCodes.PluginSignatureInvalid, ErrorCodes.PluginIncompatible, ErrorCodes.PluginPermissionDenied, ErrorCodes.PluginSettingsInvalid, ErrorCodes.InvalidState, ErrorCodes.SecretsKeyNotConfigured, ErrorCodes.ProviderUnavailable)
             .RequirePermission(PermissionCodes.PluginsManage);
 
         plugins.MapPost("/{id}/ping", async (string id, IDispatcher dispatcher, CancellationToken ct) =>

@@ -38,19 +38,20 @@ internal static class WebhookEndpoints
         webhooks.MapPatch("/{id:guid}", async (Guid id, UpdateWebhookRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new UpdateWebhookCommand(id, version.Value, new WebhookPatch(body.Url, body.Description, body.EventTypes, body.Status)), ct)).ToHttpResult())
             .WithSummary("Updates a webhook (a field that is not sent stays); status=DISABLED cancels the pending deliveries, status=ACTIVE reactivates a suspended webhook; requires If-Match")
-            .WithErrorCodes(ErrorCodes.WebhookUrlInvalid, ErrorCodes.UnknownEventType)
+            .WithErrorCodes(ErrorCodes.WebhookUrlInvalid, ErrorCodes.UnknownEventType, ErrorCodes.PluginOwned)
             .RequirePermission(PermissionCodes.IntegrationsWebhooksManage)
             .WithIfMatch();
 
         webhooks.MapDelete("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new DeleteWebhookCommand(id), ct)).ToHttpResult())
             .WithSummary("Deletes a webhook (logically) and cancels its pending deliveries")
+            .WithErrorCodes(ErrorCodes.PluginOwned)
             .RequirePermission(PermissionCodes.IntegrationsWebhooksManage);
 
         webhooks.MapPost("/{id:guid}/rotate-secret", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new RotateWebhookSecretCommand(id), ct)).ToHttpResult())
             .WithSummary("Generates a new signing secret, returned once; the previous one keeps signing for 24 hours (requests carry both signatures)")
-            .WithErrorCodes(ErrorCodes.SecretsKeyNotConfigured)
+            .WithErrorCodes(ErrorCodes.SecretsKeyNotConfigured, ErrorCodes.PluginOwned)
             .RequirePermission(PermissionCodes.IntegrationsWebhooksManage);
 
         webhooks.MapPost("/{id:guid}/test", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>

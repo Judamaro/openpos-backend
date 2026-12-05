@@ -7,6 +7,59 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+Target 0.5.0. Phase 2, integrations: event webhooks with signed deliveries, retries and a dead-letter queue, and out-of-process plugins installed from
+signed registries.
+
+Breaking changes: none in the HTTP API (every change is a new endpoint, permission use or error code). Migrations (forward-only, applied by `pos migrate`):
+Integrations `Initial` (new `integrations` schema: webhook subscriptions, deliveries and attempts) and `Plugins` (plugins and registry sources), Identity
+`PluginServiceAccounts` (widens the role code and username columns to hold `plugin:<id>`). The new `Integrations` module is registered in the API, the
+worker and the CLI. API and worker must be upgraded together (the worker sends the deliveries).
+
+### Added
+
+- Event webhooks (API-02): `GET`/`POST /webhooks`, `GET`/`PATCH`/`DELETE /webhooks/{id}` (`If-Match`; logical delete), `POST /webhooks/{id}/rotate-secret`,
+  `POST /webhooks/{id}/test` (synthetic `ping`), `GET /webhooks/{id}/deliveries` (with attempts), `POST /webhook-deliveries/{id}/redeliver` and
+  `GET /events/types` (the catalog of every integration event type with its `schema_version`, plus `ping`), all under `integrations.webhooks.manage`.
+  Subscriptions take an HTTPS `url`, up to 100 `event_types` (prefix wildcards such as `sale.*` and `*`) and at most 50 exist. The server generates the
+  `whsec_` secret, shows it once and stores it encrypted (AES-256-GCM, `Integrations:SecretsKey`); rotation keeps the old secret signing for 24 hours
+  (`X-POS-Signature: v1=<new>,v1=<old>`). Every request carries `X-POS-Event-Id`, `X-POS-Event-Type`, `X-POS-Delivery-Id`, `X-POS-Timestamp` and
+  `X-POS-Signature: v1=<hex HMAC-SHA256(secret, timestamp + "." + body)>`; the README documents a reference example that a test verifies byte for byte.
+  Deliveries are written in the transaction of the outbox dispatch (new `IOutboxEventObserver`, which sees every event, with or without a handler) and sent
+  by the worker outside any transaction with a lease and `SKIP LOCKED`; success is any 2xx within 10 s, a failure gets up to 7 attempts (30 s, 2 min, 10 min,
+  1 h, 6 h, 24 h, +/- 20 % jitter) and then `DEAD`, 50 consecutive failures suspend the subscription (audited, event `webhook.suspended`, pending deliveries wait
+  until `PATCH status=ACTIVE`), delivery is ordered per entity and subscription through `entity_key`, and finished deliveries are purged after 30 days.
+  The outbound HTTP client follows no redirects and refuses loopback, private, link-local, CGNAT, multicast and unspecified addresses when connecting
+  (SSRF and DNS rebinding), unless `Integrations:AllowPrivateNetworks` is `true`. New `IIntegrationEventCatalog` in BuildingBlocks. Events `webhook.created`,
+  `webhook.updated`, `webhook.deleted` and `webhook.suspended`; audit actions `integrations.webhook.*` (never the secret); error codes
+  `WEBHOOK_URL_INVALID`, `UNKNOWN_EVENT_TYPE`, `WEBHOOK_NOT_ACTIVE`, `DELIVERY_IN_PROGRESS` and `SECRETS_KEY_NOT_CONFIGURED` (503). Migration: Integrations
+  `Initial`.
+- Plugins from signed registries (API-03): plugins are HTTP services deployed by the administrator, never loaded into the core. Registry sources
+  (`/plugins/registry-sources`, an HTTPS JSON index plus trusted ECDSA P-256 public keys; `Integrations:Plugins:DefaultRegistry` can seed one), `GET /plugins/registry`,
+  `GET /plugins`, `GET /plugins/{id}`, `POST /plugins` (install), `POST /plugins/{id}/enable`, `/disable`, `/upgrade` and `/ping`, `DELETE /plugins/{id}?purge=`
+  and `GET`/`PUT /plugins/{id}/settings`, all under `plugins.manage` (audited). The manifest `plugin.json` is verified byte for byte with ECDSA P-256 / SHA-256, its
+  `core_compat` range against the running core, and the approved permissions must equal the requested ones; permissions that allow escalation are refused.
+  Installing creates, in one transaction, the service account `plugin:<id>`, an immutable system role with exactly the approved permissions, an API key, a
+  signing secret and the plugin's own webhook subscription (not editable through `/webhooks`); the `201` shows `api_key` and `signing_secret` once. Settings are
+  validated against the manifest's JSON Schema (draft 2020-12, `JsonSchema.Net`), stored encrypted, and `x-secret` fields are never returned. `IPluginHookInvoker`
+  (Integrations.Contracts) calls `POST {base_url}/pos/hooks/{contract}/{operation}` signed, with a 3 s timeout (blocking operations fail with
+  `PLUGIN_HOOK_TIMEOUT` 504 or `PROVIDER_UNAVAILABLE` 503; five consecutive timeouts put the plugin in `ERROR`); this release ships the `Diagnostics.ping` contract only.
+  Lifecycle calls (`installed`, `enabled`, `disabled`, `upgraded`, `uninstalled`, `settings_changed`) go to `{base_url}/pos/lifecycle`. New `IServiceAccountProvisioning`
+  contract in Identity.Contracts. `samples/hello-plugin` is a working example with a test-signed manifest. Events `plugin.installed`, `plugin.enabled`,
+  `plugin.disabled`, `plugin.upgraded`, `plugin.uninstalled` and `plugin.failed`; audit actions `integrations.plugin.*` and `integrations.plugin_source.*`; error codes
+  `PLUGIN_SIGNATURE_INVALID`, `PLUGIN_SETTINGS_INVALID`, `PLUGIN_INCOMPATIBLE`, `PLUGIN_ALREADY_INSTALLED`, `PLUGIN_OWNED`, `PLUGIN_PERMISSION_DENIED`, `PLUGIN_HOOK_TIMEOUT`
+  and `PROVIDER_UNAVAILABLE`. Migrations: Integrations `Plugins`, Identity `PluginServiceAccounts`.
+- Permissions: `integrations.webhooks.manage` and `plugins.manage` (both already in the Annex A catalog and granted to the administrator role; `plugins.manage` is sensitive) now guard the new endpoints.
+- Configuration: `Integrations__SecretsKey` (base64 of 32 bytes, also `INTEGRATIONS__SECRETSKEY` in `.env`), `Integrations__AllowPrivateNetworks`,
+  `Integrations__AllowInsecureHttp` (Development only) and `Integrations__Plugins__DefaultRegistry__*`. Error titles in Spanish and English for every new code.
+
+### Upgrade notes
+
+- Webhooks and plugins need `Integrations__SecretsKey` (`openssl rand -base64 32`). Without it the API starts and logs a warning, creating or rotating secrets and
+  saving plugin settings answer `503 SECRETS_KEY_NOT_CONFIGURED`, and queued deliveries wait without using retries. Keep a copy outside the server: the secrets are
+  unreadable without it.
+- No plugin registry is configured by default; add one with `POST /plugins/registry-sources` (or `Integrations__Plugins__DefaultRegistry__*`).
+- Receivers on a private network (on-premise) need `Integrations__AllowPrivateNetworks=true`; by default they are refused.
+
 ## [0.4.0] - 2026-12-05
 
 Phase 2, customers and payments: customer credit accounts ("fiado"), layaway with partial payments and stock reservation, and loyalty points with

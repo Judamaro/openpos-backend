@@ -1101,7 +1101,7 @@ public sealed class Sale : AggregateRoot<Guid>
     // ----- layaway (PAG-03) ---------------------------------------------------------------------------------------------------------
 
     /// <summary>What a layaway still has to receive: the total less what the installments paid (the cash rounding is only decided by the last one).</summary>
-    public decimal LayawayBalance => LayawayRules.Balance(Total, PaidTotal);
+    public decimal LayawayBalance => LayawayRules.Balance(Payable, PaidTotal);
 
     /// <summary>
     /// DRAFT to PARTIALLY_PAID (PAG-03 RN-1): the deposit becomes the first payments, the prices, taxes and discounts stay frozen (a PARTIALLY_PAID sale is

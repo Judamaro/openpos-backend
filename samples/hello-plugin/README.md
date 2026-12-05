@@ -8,7 +8,8 @@ What it does:
 - `POST /pos/hooks/Diagnostics/ping` answers the connectivity test (`POST /api/v1/plugins/{id}/ping`). `HELLO_PING_DELAY_MS` delays the answer, which is
   how the 3 second limit of the core is tried.
 - `POST /pos/lifecycle` receives `installed`, `enabled`, `disabled`, `upgraded`, `uninstalled` and `settings_changed`.
-- `GET /pos/received` lists what was accepted.
+- `GET /pos/received` lists what was accepted. It has no authentication and shows the payloads, so it exists only with `HELLO_EXPOSE_RECEIVED=1` (or
+  `ExposeReceived` in the state); do not enable it outside a demo.
 
 Every request carries `X-POS-Timestamp` and `X-POS-Signature: v1=<hex>`, where the value is `HMAC-SHA256(signing_secret, timestamp + "." + body)` in lower-case hexadecimal.
 Requests with a wrong signature or a timestamp more than five minutes old get `401`.

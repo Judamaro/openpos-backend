@@ -33,6 +33,9 @@ public sealed class WebhookReceiver : IAsyncDisposable
     /// <summary>Gets or sets how long the receiver waits before answering.</summary>
     public TimeSpan Delay { get; set; } = TimeSpan.Zero;
 
+    /// <summary>Gets or sets whether the receiver announces a body, sends part of it and drops the connection (the client then fails while reading the answer).</summary>
+    public bool AbortBody { get; set; }
+
     /// <summary>Gets a snapshot of the requests received so far.</summary>
     public IReadOnlyList<ReceivedWebhook> Requests
     {
@@ -72,6 +75,16 @@ public sealed class WebhookReceiver : IAsyncDisposable
             if (receiver.Delay > TimeSpan.Zero)
             {
                 await Task.Delay(receiver.Delay, context.RequestAborted);
+            }
+
+            if (receiver.AbortBody)
+            {
+                context.Response.StatusCode = 200;
+                context.Response.ContentLength = 1000;
+                await context.Response.WriteAsync("partial");
+                await context.Response.Body.FlushAsync();
+                context.Abort();
+                return;
             }
 
             var (status, answer) = receiver.Responder(received);

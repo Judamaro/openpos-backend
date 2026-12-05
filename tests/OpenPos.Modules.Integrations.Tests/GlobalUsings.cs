@@ -14,3 +14,5 @@ global using OpenPos.SharedKernel.Results;
 global using System.Security.Cryptography;
 global using System.Text.Json.Nodes;
 global using OpenPos.Modules.Integrations.Application.Plugins;
+global using OpenPos.Modules.Integrations.Application.Abstractions;
+global using OpenPos.SharedKernel.Time;

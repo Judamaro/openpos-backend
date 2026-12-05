@@ -5,7 +5,7 @@ namespace OpenPos.Samples.HelloPlugin;
 /// <summary>The endpoints of the sample plugin: <c>/pos/events</c>, <c>/pos/hooks/{contract}/{operation}</c> and <c>/pos/lifecycle</c>, all verifying the signature.</summary>
 public static class HelloPluginApp
 {
-    /// <summary>Maps the endpoints the core calls, plus <c>GET /pos/received</c> to see what arrived.</summary>
+    /// <summary>Maps the endpoints the core calls, plus <c>GET /pos/received</c> (unauthenticated, so only when <see cref="HelloPluginState.ExposeReceived"/> is set).</summary>
     /// <param name="endpoints">The route builder.</param>
     /// <param name="state">The state the endpoints read and write.</param>
     public static void MapHelloPlugin(this IEndpointRouteBuilder endpoints, HelloPluginState state)
@@ -57,7 +57,10 @@ public static class HelloPluginApp
             return Results.Ok();
         });
 
-        endpoints.MapGet("/pos/received", () => Results.Ok(new { data = state.Received }));
+        if (state.ExposeReceived)
+        {
+            endpoints.MapGet("/pos/received", () => Results.Ok(new { data = state.Received }));
+        }
     }
 
     /// <summary>Starts the sample on Kestrel (port 0 picks a free one), for tests and for running it by hand.</summary>

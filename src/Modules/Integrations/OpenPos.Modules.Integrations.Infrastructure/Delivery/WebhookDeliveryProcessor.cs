@@ -21,8 +21,10 @@ internal sealed class WebhookDeliveryProcessor(
     IJitterSource jitter,
     ILogger<WebhookDeliveryProcessor> logger) : IWebhookDeliveryProcessor
 {
-    private const int BatchSize = 20;
     private const int MaxParallelism = 8;
+
+    // A batch is as large as the parallelism so every claimed delivery starts at once: one send (10 s at most) fits inside the lease.
+    private const int BatchSize = MaxParallelism;
     private const int MaxBatchesPerPass = 500;
     private static readonly TimeSpan KeyMissingDelay = TimeSpan.FromMinutes(1);
 
@@ -90,9 +92,10 @@ internal sealed class WebhookDeliveryProcessor(
             ) picked
             WHERE delivery.id = picked.id
             RETURNING delivery.id, delivery.subscription_id, delivery.event_id, delivery.event_type, delivery.entity_key, delivery.occurred_at,
-                      delivery.branch_id, delivery.actor_id, delivery.schema_version, CAST(delivery.payload AS text) AS payload, delivery.attempts
+                      delivery.branch_id, delivery.actor_id, delivery.schema_version, CAST(delivery.payload AS text) AS payload, delivery.attempts,
+                      delivery.leased_until
             """,
-            new { now = now.UtcDateTime, leaseUntil = (now + WebhookLimits.LeaseDuration).UtcDateTime, batch = BatchSize },
+            new { now = now.UtcDateTime, leaseUntil = TruncateToMicroseconds((now + WebhookLimits.LeaseDuration).UtcDateTime), batch = BatchSize },
             cancellationToken);
         return [.. rows];
     }
@@ -102,7 +105,7 @@ internal sealed class WebhookDeliveryProcessor(
         var subscription = await LoadSubscriptionAsync(delivery.SubscriptionId, cancellationToken);
         if (subscription is null || subscription.Status != "ACTIVE")
         {
-            await ReleaseAsync(delivery.Id, cancellationToken);
+            await ReleaseAsync(delivery, cancellationToken);
             return;
         }
 
@@ -156,11 +159,11 @@ internal sealed class WebhookDeliveryProcessor(
             cancellationToken);
     }
 
-    private async Task ReleaseAsync(Guid deliveryId, CancellationToken cancellationToken)
+    private async Task ReleaseAsync(ClaimedDelivery delivery, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var session = scope.ServiceProvider.GetRequiredService<IDbSession>();
-        await session.ExecuteAsync("UPDATE integrations.webhook_deliveries SET leased_until = NULL WHERE id = @deliveryId", new { deliveryId }, cancellationToken);
+        await session.ExecuteAsync("UPDATE integrations.webhook_deliveries SET leased_until = NULL WHERE id = @id AND leased_until = @lease", new { id = delivery.Id, lease = delivery.LeasedUntil }, cancellationToken);
     }
 
     private async Task<AttemptOutcome> SendAsync(string url, ClaimedDelivery delivery, string body, string secret, string? previousSecret, CancellationToken cancellationToken)
@@ -195,6 +198,11 @@ internal sealed class WebhookDeliveryProcessor(
             var message = exception.InnerException is { } inner && !exception.Message.StartsWith("Blocked", StringComparison.Ordinal) ? $"{exception.Message}: {inner.Message}" : exception.Message;
             return new AttemptOutcome(false, null, (int)stopwatch.ElapsedMilliseconds, null, Truncate(message, 500));
         }
+        catch (IOException exception)
+        {
+            // The connection broke while the body of the response was being read.
+            return new AttemptOutcome(false, null, (int)stopwatch.ElapsedMilliseconds, null, Truncate(exception.Message, 500));
+        }
     }
 
     private static async Task<string?> ReadExcerptAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -222,11 +230,16 @@ internal sealed class WebhookDeliveryProcessor(
         var session = scope.ServiceProvider.GetRequiredService<IDbSession>();
         await using var transaction = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().BeginAsync(cancellationToken: cancellationToken);
         var message = Truncate($"SECRETS_KEY_NOT_CONFIGURED: {error}", 1000);
-        await InsertAttemptAsync(session, delivery.Id, attempt, "FAILED", startedAt, new AttemptOutcome(false, null, 0, null, message), cancellationToken);
-        await session.ExecuteAsync(
-            "UPDATE integrations.webhook_deliveries SET leased_until = NULL, last_error = @error, next_attempt_at = @next WHERE id = @id AND status IN ('PENDING', 'RETRYING')",
-            new { id = delivery.Id, error = message, next = (clock.UtcNow + KeyMissingDelay).UtcDateTime },
+        var updated = await session.ExecuteAsync(
+            "UPDATE integrations.webhook_deliveries SET leased_until = NULL, last_error = @error, next_attempt_at = @next WHERE id = @id AND status IN ('PENDING', 'RETRYING') AND leased_until = @lease",
+            new { id = delivery.Id, error = message, next = (clock.UtcNow + KeyMissingDelay).UtcDateTime, lease = delivery.LeasedUntil },
             cancellationToken);
+        if (updated == 0)
+        {
+            return; // the claim is no longer ours
+        }
+
+        await InsertAttemptAsync(session, delivery.Id, attempt, "FAILED", startedAt, new AttemptOutcome(false, null, 0, null, message), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -259,13 +272,13 @@ internal sealed class WebhookDeliveryProcessor(
             UPDATE integrations.webhook_deliveries
             SET status = @status, attempts = @attempt, next_attempt_at = @next, leased_until = NULL,
                 last_response_code = @code, last_error = @error, completed_at = @completed
-            WHERE id = @id AND status IN ('PENDING', 'RETRYING')
+            WHERE id = @id AND status IN ('PENDING', 'RETRYING') AND leased_until = @lease
             """,
-            new { id = delivery.Id, status, attempt, next, code = outcome.ResponseCode, error = outcome.Error, completed },
+            new { id = delivery.Id, status, attempt, next, code = outcome.ResponseCode, error = outcome.Error, completed, lease = delivery.LeasedUntil },
             cancellationToken);
         if (updated == 0)
         {
-            return; // cancelled while it was being sent: nothing to record
+            return; // cancelled, or claimed again after the lease expired: nothing to record
         }
 
         await InsertAttemptAsync(session, delivery.Id, attempt, outcome.Success ? "SUCCEEDED" : "FAILED", startedAt, outcome, cancellationToken);
@@ -333,6 +346,8 @@ internal sealed class WebhookDeliveryProcessor(
             },
             cancellationToken);
 
+    private static DateTime TruncateToMicroseconds(DateTime value) => new(value.Ticks - (value.Ticks % 10), DateTimeKind.Utc);
+
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
@@ -362,6 +377,8 @@ internal sealed class WebhookDeliveryProcessor(
         public string Payload { get; set; } = "{}";
 
         public int Attempts { get; set; }
+
+        public DateTime LeasedUntil { get; set; }
     }
 
     private sealed class SubscriptionRow

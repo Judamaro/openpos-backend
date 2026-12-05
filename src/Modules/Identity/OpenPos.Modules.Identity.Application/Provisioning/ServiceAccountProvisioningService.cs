@@ -41,6 +41,7 @@ internal sealed class ServiceAccountProvisioningService(
         }
 
         var created = user is null;
+        var roleExisted = role is not null;
         if (role is null)
         {
             role = Role.CreateForPlugin(pluginId, permissions);
@@ -64,6 +65,12 @@ internal sealed class ServiceAccountProvisioningService(
         user.Assign(role.Id, null);
         user.BumpPermVersion();
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (roleExisted)
+        {
+            // A reinstall replaced the permissions: whoever else holds the role must not keep its cached ones.
+            await roles.BumpPermVersionForRoleAsync(role.Id, cancellationToken);
+        }
+
         await audit.RecordAsync(
             new AuditEntry(created ? "users.user.created" : "users.user.updated", "user", user.Id.ToString(), After: new { user.Username, service_account = true, permissions = permissions.Order().ToList() }),
             cancellationToken);

@@ -16,6 +16,14 @@ internal sealed class WebhookDeliveryStore(IDbSession session) : IWebhookDeliver
         ON CONFLICT (subscription_id, event_id) WHERE status IN ('PENDING', 'RETRYING') DO NOTHING
         """;
 
+    /// <summary>Cancels the unfinished deliveries of a subscription. Parameters: <c>subscriptionId</c> and <c>now</c>. Callers update the subscription row first, in the same transaction.</summary>
+    internal const string CancelSql =
+        """
+        UPDATE integrations.webhook_deliveries
+        SET status = 'CANCELLED', completed_at = @now, next_attempt_at = NULL, leased_until = NULL
+        WHERE subscription_id = @subscriptionId AND status IN ('PENDING', 'RETRYING')
+        """;
+
     /// <inheritdoc />
     public async Task<DeliverySource?> FindAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -48,14 +56,7 @@ internal sealed class WebhookDeliveryStore(IDbSession session) : IWebhookDeliver
 
     /// <inheritdoc />
     public Task<int> CancelPendingAsync(Guid subscriptionId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        session.ExecuteAsync(
-            """
-            UPDATE integrations.webhook_deliveries
-            SET status = 'CANCELLED', completed_at = @now, next_attempt_at = NULL, leased_until = NULL
-            WHERE subscription_id = @subscriptionId AND status IN ('PENDING', 'RETRYING')
-            """,
-            new { subscriptionId, now = now.UtcDateTime },
-            cancellationToken);
+        session.ExecuteAsync(CancelSql, new { subscriptionId, now = now.UtcDateTime }, cancellationToken);
 
     /// <summary>Converts a delivery to the parameters of <see cref="InsertSql"/> (UTC date-times for PostgreSQL).</summary>
     /// <param name="delivery">The delivery.</param>

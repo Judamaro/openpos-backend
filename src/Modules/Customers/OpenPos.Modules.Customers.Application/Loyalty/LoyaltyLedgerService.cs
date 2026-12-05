@@ -124,16 +124,18 @@ internal sealed class LoyaltyLedgerService(ILoyaltyRepository loyalty, ICustomer
         if (earned is not null && await loyalty.FindBySaleAsync(saleId, LoyaltyEntryType.Reversal, cancellationToken) is null)
         {
             // The balance can go negative when the customer already spent what the voided sale had earned: it is reported, not blocked (RN-2).
-            balance -= earned.Points;
-            loyalty.Add(CustomerLoyaltyEntry.Reversal(id, saleId, earned.Points, LoyaltyRules.ClampBalance(balance)));
+            // The stored delta is what the clamped balance actually moved, so every row reconciles with the one before it.
+            var after = LoyaltyRules.ClampBalance(balance - earned.Points);
+            loyalty.Add(CustomerLoyaltyEntry.Reversal(id, saleId, (int)(balance - after), after));
+            balance = after;
             written = true;
         }
 
         if (redeemed is not null && await loyalty.FindBySaleAsync(saleId, LoyaltyEntryType.Refund, cancellationToken) is null)
         {
-            var points = -redeemed.Points;
-            balance += points;
-            loyalty.Add(CustomerLoyaltyEntry.Refund(id, saleId, points, LoyaltyRules.ClampBalance(balance)));
+            var after = LoyaltyRules.ClampBalance(balance - redeemed.Points);
+            loyalty.Add(CustomerLoyaltyEntry.Refund(id, saleId, (int)(after - balance), after));
+            balance = after;
             written = true;
         }
 

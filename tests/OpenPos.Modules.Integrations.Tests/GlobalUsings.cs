@@ -11,3 +11,6 @@ global using OpenPos.Modules.Integrations.Infrastructure.Delivery;
 global using OpenPos.Modules.Integrations.Infrastructure.Services;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.Results;
+global using System.Security.Cryptography;
+global using System.Text.Json.Nodes;
+global using OpenPos.Modules.Integrations.Application.Plugins;

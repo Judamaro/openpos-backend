@@ -183,4 +183,10 @@
   <data name="COUPON_INVALID" xml:space="preserve"><value>El cupón no se puede usar en esta venta</value></data>
   <data name="DOCUMENT_DISCOUNT_TAKEN" xml:space="preserve"><value>La venta ya tiene un descuento de documento</value></data>
   <data name="LOYALTY_DISABLED" xml:space="preserve"><value>El programa de fidelización no está habilitado</value></data>
+  <data name="PLUGIN_SIGNATURE_INVALID" xml:space="preserve"><value>La firma del manifiesto del plugin no es válida</value></data>
+  <data name="PLUGIN_SETTINGS_INVALID" xml:space="preserve"><value>Los ajustes del plugin no cumplen su esquema</value></data>
+  <data name="PLUGIN_INCOMPATIBLE" xml:space="preserve"><value>El plugin no es compatible con esta versión del núcleo</value></data>
+  <data name="PLUGIN_ALREADY_INSTALLED" xml:space="preserve"><value>El plugin ya está instalado</value></data>
+  <data name="PLUGIN_OWNED" xml:space="preserve"><value>El webhook pertenece a un plugin y se gestiona desde el plugin</value></data>
+  <data name="PLUGIN_PERMISSION_DENIED" xml:space="preserve"><value>El plugin pide un permiso que no existe o que permitiría escalar privilegios</value></data>
 </root>

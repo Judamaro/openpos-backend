@@ -12,8 +12,9 @@ internal sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
         builder.HasKey(role => role.Id);
         builder.Ignore(role => role.DomainEvents);
         builder.Ignore(role => role.IsImmutable);
+        builder.Ignore(role => role.IsPluginRole);
         builder.Ignore(role => role.PermissionCodes);
-        builder.Property(role => role.Code).IsRequired().HasMaxLength(40);
+        builder.Property(role => role.Code).IsRequired().HasMaxLength(110);
         builder.Property(role => role.Name).IsRequired().HasMaxLength(100);
         builder.Property(role => role.Limits)
             .HasColumnType("jsonb")

@@ -183,4 +183,10 @@
   <data name="COUPON_INVALID" xml:space="preserve"><value>The coupon cannot be used on this sale</value></data>
   <data name="DOCUMENT_DISCOUNT_TAKEN" xml:space="preserve"><value>The sale already has a document discount</value></data>
   <data name="LOYALTY_DISABLED" xml:space="preserve"><value>The loyalty program is not enabled</value></data>
+  <data name="PLUGIN_SIGNATURE_INVALID" xml:space="preserve"><value>The plugin manifest signature is not valid</value></data>
+  <data name="PLUGIN_SETTINGS_INVALID" xml:space="preserve"><value>The plugin settings do not satisfy its schema</value></data>
+  <data name="PLUGIN_INCOMPATIBLE" xml:space="preserve"><value>The plugin is not compatible with this core version</value></data>
+  <data name="PLUGIN_ALREADY_INSTALLED" xml:space="preserve"><value>The plugin is already installed</value></data>
+  <data name="PLUGIN_OWNED" xml:space="preserve"><value>The webhook belongs to a plugin and is managed through the plugin</value></data>
+  <data name="PLUGIN_PERMISSION_DENIED" xml:space="preserve"><value>The plugin asks for a permission that does not exist or that would allow privilege escalation</value></data>
 </root>

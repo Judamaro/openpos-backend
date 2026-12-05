@@ -3,6 +3,7 @@
     <ProjectReference Include="..\OpenPos.Modules.Integrations.Domain\OpenPos.Modules.Integrations.Domain.csproj" />
     <ProjectReference Include="..\OpenPos.Modules.Integrations.Application\OpenPos.Modules.Integrations.Application.csproj" />
     <ProjectReference Include="..\OpenPos.Modules.Integrations.Contracts\OpenPos.Modules.Integrations.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\OpenPos.Modules.Identity.Contracts\OpenPos.Modules.Identity.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Infrastructure\OpenPos.Infrastructure.csproj" />
@@ -12,6 +13,7 @@
     <Using Include="Microsoft.AspNetCore.Routing" />
     <Using Include="Microsoft.AspNetCore.Builder" />
     <Using Include="Microsoft.AspNetCore.Http" />
+    <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

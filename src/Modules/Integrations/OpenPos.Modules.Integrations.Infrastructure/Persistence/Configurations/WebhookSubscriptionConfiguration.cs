@@ -12,6 +12,7 @@ internal sealed class WebhookSubscriptionConfiguration : IEntityTypeConfiguratio
         builder.HasKey(subscription => subscription.Id);
         builder.Ignore(subscription => subscription.DomainEvents);
         builder.Ignore(subscription => subscription.IsDeleted);
+        builder.Ignore(subscription => subscription.IsPluginOwned);
         builder.Property(subscription => subscription.Url).IsRequired().HasMaxLength(WebhookLimits.MaxUrl);
         builder.Property(subscription => subscription.Description).HasMaxLength(WebhookLimits.MaxDescription);
         builder.Property(subscription => subscription.EventTypes).HasColumnType("text[]");

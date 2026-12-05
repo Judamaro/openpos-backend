@@ -30,8 +30,29 @@ public sealed partial class Role : AggregateRoot<Guid>
     /// <summary>Gets the codes of the permissions granted to the role.</summary>
     public IReadOnlySet<string> PermissionCodes => _permissions.Select(permission => permission.PermissionCode).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>True for the role nobody may edit: <c>admin</c> always holds every permission.</summary>
-    public bool IsImmutable => IsSystem && Code == SystemRoles.AdminCode;
+    /// <summary>True for the roles nobody may edit: <c>admin</c> always holds every permission, and a plugin role holds exactly what the administrator approved at install.</summary>
+    public bool IsImmutable => IsSystem && (Code == SystemRoles.AdminCode || IsPluginRole);
+
+    /// <summary>True for the system role of a plugin service account (API-03): its code is <c>plugin:&lt;plugin id&gt;</c>.</summary>
+    public bool IsPluginRole => IsSystem && Code.StartsWith(PluginCodePrefix, StringComparison.Ordinal);
+
+    /// <summary>Prefix of the code of the system role (and of the username of the service account) of a plugin.</summary>
+    public const string PluginCodePrefix = "plugin:";
+
+    /// <summary>Creates the system role of a plugin service account (API-03). It is immutable through the roles API.</summary>
+    /// <param name="pluginId">The plugin id; the code is <c>plugin:&lt;id&gt;</c>.</param>
+    /// <param name="permissions">The approved permission codes.</param>
+    /// <returns>The new system role.</returns>
+    public static Role CreateForPlugin(string pluginId, IEnumerable<string> permissions)
+    {
+        var role = new Role { Id = Guid.CreateVersion7(), Code = PluginCodePrefix + pluginId, Name = "Plugin " + pluginId, IsSystem = true, Limits = RoleLimitValues.Unlimited };
+        foreach (var permission in permissions.Distinct(StringComparer.Ordinal))
+        {
+            role._permissions.Add(RolePermission.Create(role.Id, permission));
+        }
+
+        return role;
+    }
 
     /// <summary>Creates a custom role after validating its code, name and limits.</summary>
     /// <param name="code">The role code; trimmed and lowercased.</param>
@@ -78,7 +99,7 @@ public sealed partial class Role : AggregateRoot<Guid>
         Create(code, string.IsNullOrWhiteSpace(name) ? $"{Name} (copy)" : name, Limits, PermissionCodes);
 
     /// <summary>Checks that the role may be edited.</summary>
-    /// <returns>Success, or SYSTEM_ROLE_IMMUTABLE for the admin role.</returns>
+    /// <returns>Success, or SYSTEM_ROLE_IMMUTABLE for the admin role and the plugin roles.</returns>
     public Result EnsureEditable() =>
         IsImmutable
             ? RoleErrors.AdminImmutable()

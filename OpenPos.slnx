@@ -76,6 +76,9 @@
     <Project Path="src/Hosts/OpenPos.Worker/OpenPos.Worker.csproj" />
     <Project Path="src/Hosts/OpenPos.Cli/OpenPos.Cli.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/hello-plugin/OpenPos.Samples.HelloPlugin.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OpenPos.SharedKernel.Tests/OpenPos.SharedKernel.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Identity.Tests/OpenPos.Modules.Identity.Tests.csproj" />

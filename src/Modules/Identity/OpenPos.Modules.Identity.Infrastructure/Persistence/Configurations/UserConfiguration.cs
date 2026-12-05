@@ -13,7 +13,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Ignore(user => user.DomainEvents);
         builder.Ignore(user => user.IsDisabled);
         builder.Ignore(user => user.IsActive);
-        builder.Property(user => user.Username).IsRequired().HasMaxLength(64);
+        builder.Property(user => user.Username).IsRequired().HasMaxLength(110);
         builder.Property(user => user.FullName).IsRequired().HasMaxLength(200);
         builder.Property(user => user.Email).HasMaxLength(254);
         builder.Property(user => user.AvatarUrl).HasMaxLength(500);

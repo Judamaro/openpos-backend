@@ -1,0 +1,29 @@
+{
+  "id": "co.openpos.hello",
+  "name": "Hello plugin",
+  "version": "1.0.0",
+  "author": "OpenPOS contributors",
+  "license": "AGPL-3.0-or-later",
+  "homepage": "https://github.com/openpos-dev/openpos-backend/tree/main/samples/hello-plugin",
+  "description": "Sample out-of-process plugin: verifies the signature of what the core sends, records sale.completed events and answers the Diagnostics.ping hook.",
+  "core_compat": ">=0.4.0 <1.0.0",
+  "permissions": ["reports.sales.read"],
+  "events": ["sale.completed"],
+  "hooks": {
+    "Diagnostics": {
+      "ping": { "blocking": false }
+    }
+  },
+  "settings_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "greeting": { "type": "string", "maxLength": 50 },
+      "retries": { "type": "integer", "minimum": 0, "maximum": 10 },
+      "api_token": { "type": "string", "x-secret": true }
+    },
+    "required": ["greeting"],
+    "additionalProperties": false
+  },
+  "ui_extensions": []
+}

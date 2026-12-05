@@ -41,6 +41,8 @@
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
     <!-- Receipt templates (Mustache) -->
     <PackageVersion Include="Stubble.Core" Version="1.10.8" />
+    <!-- Plugin settings validation (JSON Schema draft 2020-12, MIT) -->
+    <PackageVersion Include="JsonSchema.Net" Version="9.7.1" />
     <!-- Logging -->
     <PackageVersion Include="Serilog" Version="4.4.0" />
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />

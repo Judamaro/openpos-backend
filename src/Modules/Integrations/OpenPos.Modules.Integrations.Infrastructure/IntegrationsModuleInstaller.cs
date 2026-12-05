@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Integrations.Infrastructure;
 
-/// <summary>Installer of the Integrations module (schema <c>integrations</c>): webhooks with signed deliveries, retries and a dead letter queue.</summary>
+/// <summary>Installer of the Integrations module (schema <c>integrations</c>): webhooks with signed deliveries, retries and a dead letter queue, and plugins from signed registries.</summary>
 public sealed class IntegrationsModuleInstaller : IModuleInstaller
 {
     /// <inheritdoc />
@@ -33,6 +33,16 @@ public sealed class IntegrationsModuleInstaller : IModuleInstaller
         services.AddScoped<IWebhookDeliveryStore, WebhookDeliveryStore>();
         services.AddScoped<IWebhookQueries, WebhookQueries>();
 
+        // API-03: plugins from signed registries. Hooks and lifecycle notices go out through the same outbound client, signed like a webhook.
+        services.AddScoped<IPluginRepository, PluginRepository>();
+        services.AddScoped<IPluginRegistrySourceRepository, PluginRegistrySourceRepository>();
+        services.AddScoped<PluginPackageResolver>();
+        services.AddSingleton<IPluginRegistryClient, PluginRegistryClient>();
+        services.AddSingleton<IPluginSettingsValidator, JsonSchemaSettingsValidator>();
+        services.AddSingleton<PluginCaller>();
+        services.AddSingleton<IPluginHookInvoker, PluginHookInvoker>();
+        services.AddScoped<IPluginLifecycleNotifier, PluginLifecycleNotifier>();
+
         // API-02: the fan-out runs inside the outbox transaction; the sending happens in the worker, outside any transaction.
         services.AddScoped<IOutboxEventObserver, WebhookFanOutObserver>();
         services.AddSingleton<IJitterSource, RandomJitterSource>();
@@ -43,8 +53,12 @@ public sealed class IntegrationsModuleInstaller : IModuleInstaller
 
     /// <inheritdoc />
     public void RegisterMigrators(IServiceCollection services) =>
-        services.AddModuleMigrator<IntegrationsDbContext>("Integrations", 165, IntegrationsDbContext.SchemaName);
+        services.AddSingleton<IModuleMigrator>(provider => new IntegrationsModuleMigrator(provider.GetRequiredService<IConfiguration>()));
 
     /// <inheritdoc />
-    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapWebhookEndpoints();
+    public void MapEndpoints(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapWebhookEndpoints();
+        endpoints.MapPluginEndpoints();
+    }
 }

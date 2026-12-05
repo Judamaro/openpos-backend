@@ -137,6 +137,11 @@ internal sealed class WebhookHandlers(
             return WebhookErrors.NotFound();
         }
 
+        if (subscription.OwnerPluginId is { } owner)
+        {
+            return PluginErrors.Owned(owner);
+        }
+
         var version = subscription.EnsureVersion(command.ExpectedVersion);
         if (version.IsFailure)
         {
@@ -188,6 +193,11 @@ internal sealed class WebhookHandlers(
             return WebhookErrors.NotFound();
         }
 
+        if (subscription.OwnerPluginId is { } owner)
+        {
+            return PluginErrors.Owned(owner);
+        }
+
         subscription.Delete(clock.UtcNow);
         await webhooks.SaveChangesAsync(cancellationToken);
         await deliveries.CancelPendingAsync(subscription.Id, clock.UtcNow, cancellationToken);
@@ -208,6 +218,11 @@ internal sealed class WebhookHandlers(
         if (subscription is null)
         {
             return WebhookErrors.NotFound();
+        }
+
+        if (subscription.OwnerPluginId is { } owner)
+        {
+            return PluginErrors.Owned(owner);
         }
 
         var secret = WebhookSigner.GenerateSecret();
@@ -326,15 +341,5 @@ internal sealed class WebhookHandlers(
         return Result.Success();
     }
 
-    private bool IsKnown(string type)
-    {
-        if (type == EventTypePattern.All || type == WebhookLimits.PingType)
-        {
-            return true;
-        }
-
-        return EventTypePattern.IsWildcard(type)
-            ? catalog.Types.Any(descriptor => EventTypePattern.Matches(type, descriptor.Type))
-            : catalog.Find(type) is not null;
-    }
+    private bool IsKnown(string type) => EventTypeCatalogRules.IsKnown(catalog, type);
 }

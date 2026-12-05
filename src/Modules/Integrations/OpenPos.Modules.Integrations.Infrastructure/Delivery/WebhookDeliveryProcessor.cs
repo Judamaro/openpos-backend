@@ -148,7 +148,7 @@ internal sealed class WebhookDeliveryProcessor(
         var session = scope.ServiceProvider.GetRequiredService<IDbSession>();
         return await session.QuerySingleOrDefaultAsync<SubscriptionRow>(
             """
-            SELECT id, url, status, secret_encrypted, previous_secret_encrypted, previous_secret_expires_at
+            SELECT id, url, status, secret_encrypted, previous_secret_encrypted, previous_secret_expires_at, owner_plugin_id
             FROM integrations.webhook_subscriptions
             WHERE id = @id AND deleted_at IS NULL
             """,
@@ -306,6 +306,11 @@ internal sealed class WebhookDeliveryProcessor(
             new AuditEntry("integrations.webhook.suspended", "webhook", subscription.Id.ToString(), After: new { consecutive_failures = failures, last_error = error }),
             cancellationToken);
         await services.GetRequiredService<IEventBus>().PublishAsync(new WebhookSuspended(subscription.Id, subscription.Url, failures, error), cancellationToken: cancellationToken);
+        if (subscription.OwnerPluginId is { } pluginId)
+        {
+            // The subscription of a plugin was suspended: the plugin goes to ERROR (API-03 RN-4).
+            await PluginFailures.FailAsync(services, session, pluginId, $"its webhook subscription was suspended after {failures} consecutive failures", now, cancellationToken);
+        }
     }
 
     private static Task InsertAttemptAsync(IDbSession session, Guid deliveryId, int attempt, string status, DateTimeOffset startedAt, AttemptOutcome outcome, CancellationToken cancellationToken) =>
@@ -372,5 +377,7 @@ internal sealed class WebhookDeliveryProcessor(
         public string? PreviousSecretEncrypted { get; set; }
 
         public DateTime? PreviousSecretExpiresAt { get; set; }
+
+        public string? OwnerPluginId { get; set; }
     }
 }

@@ -84,3 +84,6 @@ global using OpenPos.Modules.Platform.Infrastructure;
 global using OpenPos.Modules.Platform.Infrastructure.Audit;
 global using OpenPos.Modules.Platform.Infrastructure.Backups;
 global using OpenPos.Modules.Platform.Infrastructure.Security;
+global using OpenPos.Modules.Integrations.Contracts;
+global using OpenPos.Samples.HelloPlugin;
+global using System.Security.Cryptography;

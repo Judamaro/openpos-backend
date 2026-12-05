@@ -43,6 +43,7 @@ public sealed class IdentityModuleInstaller : IModuleInstaller
 
         // Public contracts.
         services.AddScoped<IIdentityProvisioning, IdentityProvisioningService>();
+        services.AddScoped<IServiceAccountProvisioning, ServiceAccountProvisioningService>();
         services.AddScoped<ISessionRevocation, SessionRevocation>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IPasswordConfirmation, PasswordConfirmation>();

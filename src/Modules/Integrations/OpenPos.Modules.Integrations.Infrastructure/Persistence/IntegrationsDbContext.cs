@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Integrations.Infrastructure.Persistence;
 
-/// <summary>DbContext of the <c>integrations</c> schema: webhook subscriptions, their deliveries and the attempts of each delivery.</summary>
+/// <summary>DbContext of the <c>integrations</c> schema: webhook subscriptions, their deliveries and attempts, plugins and registry sources.</summary>
 /// <param name="options">EF Core options.</param>
 /// <param name="services">Shared services of the module contexts (audit stamps, versioning).</param>
 internal sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext> options, ModuleDbContextServices? services = null)
@@ -13,6 +13,12 @@ internal sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbConte
 
     /// <summary>Gets the webhook subscriptions.</summary>
     public DbSet<WebhookSubscription> WebhookSubscriptions => Set<WebhookSubscription>();
+
+    /// <summary>Gets the installed plugins (and the uninstalled ones that kept their settings).</summary>
+    public DbSet<Plugin> Plugins => Set<Plugin>();
+
+    /// <summary>Gets the registries plugins are installed from.</summary>
+    public DbSet<PluginRegistrySource> PluginRegistrySources => Set<PluginRegistrySource>();
 
     /// <summary>Gets the deliveries of events to the subscriptions (written with SQL by the fan-out and the delivery worker).</summary>
     internal DbSet<WebhookDeliveryRow> WebhookDeliveries => Set<WebhookDeliveryRow>();

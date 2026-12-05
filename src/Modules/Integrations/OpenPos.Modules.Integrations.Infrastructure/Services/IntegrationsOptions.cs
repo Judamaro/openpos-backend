@@ -17,6 +17,9 @@ public sealed class IntegrationsOptions
     /// <summary>Gets or sets a value indicating whether <c>http://</c> URLs are accepted. Honored only in Development (and Testing).</summary>
     public bool AllowInsecureHttp { get; set; }
 
+    /// <summary>Gets the options of the plugins (API-03).</summary>
+    public PluginsOptions Plugins { get; } = new();
+
     /// <summary>Gets or sets how long the delivery worker sleeps when nothing is due.</summary>
     public TimeSpan DeliveryPollInterval { get; set; } = TimeSpan.FromSeconds(2);
 
@@ -40,4 +43,24 @@ public sealed class IntegrationsOptions
             return null;
         }
     }
+}
+
+/// <summary>Options of the plugins, bound from <c>Integrations:Plugins</c>.</summary>
+public sealed class PluginsOptions
+{
+    /// <summary>Gets the registry that is added at startup when it is not there yet (the project publishes none by default).</summary>
+    public DefaultRegistryOptions DefaultRegistry { get; } = new();
+}
+
+/// <summary>A registry source seeded from configuration: <c>Integrations:Plugins:DefaultRegistry</c>.</summary>
+public sealed class DefaultRegistryOptions
+{
+    /// <summary>Gets or sets the display name.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Gets or sets the URL of the index; nothing is seeded when it is empty.</summary>
+    public string? Url { get; set; }
+
+    /// <summary>Gets or sets the trusted ECDSA P-256 public keys (PEM).</summary>
+    public string[] TrustedKeys { get; set; } = [];
 }

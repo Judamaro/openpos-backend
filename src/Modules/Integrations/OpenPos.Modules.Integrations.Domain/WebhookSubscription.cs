@@ -37,6 +37,9 @@ public sealed class WebhookSubscription : AggregateRoot<Guid>
     /// <summary>Gets the plugin that owns the subscription, or null for one created by an administrator.</summary>
     public string? OwnerPluginId { get; private set; }
 
+    /// <summary>Gets a value indicating whether a plugin owns the subscription.</summary>
+    public bool IsPluginOwned => OwnerPluginId is not null;
+
     /// <summary>Gets the instant the subscription was deleted, or null.</summary>
     public DateTimeOffset? DeletedAt { get; private set; }
 
@@ -55,6 +58,25 @@ public sealed class WebhookSubscription : AggregateRoot<Guid>
         var subscription = new WebhookSubscription { Id = id, Status = WebhookStatus.Active, SecretEncrypted = secretEncrypted };
         var applied = subscription.Apply(new WebhookPatch(url, description, eventTypes ?? [], null), out _);
         return applied.IsFailure ? applied.Error : subscription;
+    }
+
+    /// <summary>Creates the ACTIVE subscription a plugin owns (API-03): administrators cannot edit, delete or rotate it through the webhooks API.</summary>
+    /// <param name="id">Identifier.</param>
+    /// <param name="pluginId">The owner plugin.</param>
+    /// <param name="url">The events URL of the plugin (base URL plus events path).</param>
+    /// <param name="eventTypes">Event types and patterns of the manifest.</param>
+    /// <param name="secretEncrypted">The signing secret of the plugin, encrypted.</param>
+    /// <returns>The subscription, or the first validation failure.</returns>
+    public static Result<WebhookSubscription> CreateForPlugin(Guid id, string pluginId, string url, IReadOnlyList<string> eventTypes, string secretEncrypted)
+    {
+        var created = Create(id, url, "Plugin " + pluginId, eventTypes, secretEncrypted);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        created.Value.OwnerPluginId = pluginId;
+        return created;
     }
 
     /// <summary>Normalizes a list of event types: trimmed, without blanks, no repeats.</summary>

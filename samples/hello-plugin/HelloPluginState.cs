@@ -23,6 +23,9 @@ public sealed class HelloPluginState
     /// <summary>Gets or sets how far a request timestamp may be from now, to refuse replays.</summary>
     public TimeSpan TimestampTolerance { get; set; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>Gets or sets whether <c>GET /pos/received</c> is mapped. It has no authentication and returns the received payloads, so it is off by default.</summary>
+    public bool ExposeReceived { get; set; }
+
     /// <summary>Gets a snapshot of the accepted requests, oldest first.</summary>
     public IReadOnlyList<ReceivedRequest> Received
     {

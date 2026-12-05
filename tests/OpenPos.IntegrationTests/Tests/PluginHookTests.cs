@@ -89,4 +89,60 @@ public sealed class PluginHookTests(OpenPosFixture fixture) : PluginTestBase(fix
         Assert.True(result.IsSuccess);
         Assert.Equal(HookStatus.TimedOut, result.Value.Status);
     }
+
+    [Fact]
+    public async Task Invoke_ATimeoutOfAnInstallationThatWasReinstalledMeanwhile_DoesNotCountOnTheNewOne()
+    {
+        var (_, hello) = await InstalledAsync(BlockingPing);
+        hello.PingDelay = TimeSpan.FromSeconds(4);
+        var call = InvokeAsync();
+        await WaitForHookAsync(hello);
+        await ExecuteSqlAsync("UPDATE integrations.plugins SET installed_at = installed_at + interval '1 minute'");
+
+        var result = await call;
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("PLUGIN_HOOK_TIMEOUT", result.Error.Code);
+        Assert.Equal(0, await ScalarAsync<int>("SELECT consecutive_hook_timeouts FROM integrations.plugins"));
+    }
+
+    [Fact]
+    public async Task Invoke_ASuccessOfAnInstallationThatWasReinstalledMeanwhile_DoesNotResetTheNewCounter()
+    {
+        var (_, hello) = await InstalledAsync(BlockingPing);
+        hello.PingDelay = TimeSpan.FromSeconds(1);
+        var call = InvokeAsync();
+        await WaitForHookAsync(hello);
+        await ExecuteSqlAsync("UPDATE integrations.plugins SET installed_at = installed_at + interval '1 minute', consecutive_hook_timeouts = 2");
+
+        var result = await call;
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(2, await ScalarAsync<int>("SELECT consecutive_hook_timeouts FROM integrations.plugins"));
+    }
+
+    [Fact]
+    public async Task Invoke_ABlockingSuccess_ResetsACounterThatGrewAfterTheProviderWasRead()
+    {
+        var (_, hello) = await InstalledAsync(BlockingPing);
+        hello.PingDelay = TimeSpan.FromSeconds(1);
+        var call = InvokeAsync();
+        await WaitForHookAsync(hello);
+        await ExecuteSqlAsync("UPDATE integrations.plugins SET consecutive_hook_timeouts = 3");
+
+        var result = await call;
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, await ScalarAsync<int>("SELECT consecutive_hook_timeouts FROM integrations.plugins"));
+    }
+
+    private static async Task WaitForHookAsync(HelloPluginState hello)
+    {
+        for (var i = 0; i < 100 && !hello.Received.Any(request => request.Kind == "hook"); i++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.Contains(hello.Received, request => request.Kind == "hook");
+    }
 }

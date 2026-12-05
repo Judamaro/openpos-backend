@@ -43,9 +43,9 @@ internal sealed class PluginHookInvoker(IServiceScopeFactory scopeFactory, Plugi
 
         if (outcome.Success)
         {
-            if (hook.Blocking && plugin.ConsecutiveHookTimeouts != 0)
+            if (hook.Blocking)
             {
-                await ResetTimeoutsAsync(plugin.Id, cancellationToken);
+                await ResetTimeoutsAsync(plugin, cancellationToken);
             }
 
             return new HookResult(HookStatus.Succeeded, plugin.Id, outcome.LatencyMs, outcome.StatusCode, outcome.Body, null);
@@ -59,7 +59,7 @@ internal sealed class PluginHookInvoker(IServiceScopeFactory scopeFactory, Plugi
 
         if (outcome.TimedOut)
         {
-            await CountTimeoutAsync(plugin.Id, cancellationToken);
+            await CountTimeoutAsync(plugin, cancellationToken);
             return PluginErrors.HookTimeout(plugin.Id);
         }
 
@@ -90,7 +90,7 @@ internal sealed class PluginHookInvoker(IServiceScopeFactory scopeFactory, Plugi
         var session = scope.ServiceProvider.GetRequiredService<IDbSession>();
         var rows = await session.QueryAsync<ProviderRow>(
             """
-            SELECT id, base_url, secret_encrypted, CAST(manifest AS text) AS manifest, consecutive_hook_timeouts
+            SELECT id, base_url, secret_encrypted, CAST(manifest AS text) AS manifest, installed_at
             FROM integrations.plugins
             WHERE status = 'ACTIVE' AND (CAST(@pluginId AS text) IS NULL OR id = @pluginId)
             ORDER BY installed_at, id
@@ -109,25 +109,29 @@ internal sealed class PluginHookInvoker(IServiceScopeFactory scopeFactory, Plugi
         return null;
     }
 
-    private async Task ResetTimeoutsAsync(string pluginId, CancellationToken cancellationToken)
+    // Both counters only touch the installation the hook was called on: an uninstall and reinstall in between has a new installed_at and its own counter.
+    private async Task ResetTimeoutsAsync(ProviderRow plugin, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var session = scope.ServiceProvider.GetRequiredService<IDbSession>();
-        await session.ExecuteAsync("UPDATE integrations.plugins SET consecutive_hook_timeouts = 0 WHERE id = @id AND consecutive_hook_timeouts <> 0", new { id = pluginId }, cancellationToken);
+        await session.ExecuteAsync(
+            "UPDATE integrations.plugins SET consecutive_hook_timeouts = 0 WHERE id = @id AND installed_at = @installedAt AND consecutive_hook_timeouts <> 0",
+            new { id = plugin.Id, installedAt = plugin.InstalledAt },
+            cancellationToken);
     }
 
-    private async Task CountTimeoutAsync(string pluginId, CancellationToken cancellationToken)
+    private async Task CountTimeoutAsync(ProviderRow plugin, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var session = scope.ServiceProvider.GetRequiredService<IDbSession>();
         await using var transaction = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().BeginAsync(cancellationToken: cancellationToken);
-        var timeouts = await session.ExecuteScalarAsync<int>(
-            "UPDATE integrations.plugins SET consecutive_hook_timeouts = consecutive_hook_timeouts + 1 WHERE id = @id RETURNING consecutive_hook_timeouts",
-            new { id = pluginId },
+        var timeouts = await session.ExecuteScalarAsync<int?>(
+            "UPDATE integrations.plugins SET consecutive_hook_timeouts = consecutive_hook_timeouts + 1 WHERE id = @id AND installed_at = @installedAt RETURNING consecutive_hook_timeouts",
+            new { id = plugin.Id, installedAt = plugin.InstalledAt },
             cancellationToken);
         if (timeouts >= PluginLimits.ConsecutiveTimeoutsToFail)
         {
-            await PluginFailures.FailAsync(scope.ServiceProvider, session, pluginId, $"{timeouts} blocking hook timeouts in a row", clock.UtcNow, cancellationToken);
+            await PluginFailures.FailAsync(scope.ServiceProvider, session, plugin.Id, $"{timeouts} blocking hook timeouts in a row", clock.UtcNow, cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -143,6 +147,6 @@ internal sealed class PluginHookInvoker(IServiceScopeFactory scopeFactory, Plugi
 
         public string Manifest { get; set; } = "{}";
 
-        public int ConsecutiveHookTimeouts { get; set; }
+        public DateTime InstalledAt { get; set; }
     }
 }

@@ -16,7 +16,35 @@ public sealed class EntityKeysTests
     [Fact]
     public void Derive_WithANumericId_UsesItsText()
     {
-        Assert.Equal("42", EntityKeys.Derive("purchase_order.approved", "{\"purchase_order_id\":42}", EventId));
+        Assert.Equal("42", EntityKeys.Derive("purchase_order.approved", "{\"order_id\":42}", EventId));
+    }
+
+    [Theory]
+    [InlineData("purchase_order.approved", "order_id")]
+    [InlineData("purchase_order.closed", "order_id")]
+    [InlineData("cash_session.opened", "session_id")]
+    [InlineData("cash_session.closed", "session_id")]
+    [InlineData("cash_session.difference_detected", "session_id")]
+    [InlineData("modifier_group.updated", "group_id")]
+    [InlineData("stock.count_posted", "count_id")]
+    [InlineData("stock.transfer_dispatched", "transfer_id")]
+    [InlineData("stock.transfer_received", "transfer_id")]
+    [InlineData("stock.transfer_discrepancy", "transfer_id")]
+    [InlineData("stock.adjusted", "adjustment_id")]
+    [InlineData("stock.movement_recorded", "movement_id")]
+    [InlineData("cash.movement_recorded", "movement_id")]
+    [InlineData("price.changed", "variant_id")]
+    [InlineData("tax.rate_updated", "rate_id")]
+    [InlineData("tax.profile_updated", "profile_id")]
+    [InlineData("purchase_receipt.posted", "receipt_id")]
+    [InlineData("import.completed", "job_id")]
+    [InlineData("export.completed", "job_id")]
+    [InlineData("loyalty.points_earned", "customer_id")]
+    [InlineData("receipt.printed", "sale_id")]
+    [InlineData("auth.login_failed", "user_id")]
+    public void Derive_UsesTheExplicitMappingWhenThePropertyDiffersFromThePrefix(string eventType, string property)
+    {
+        Assert.Equal("key-1", EntityKeys.Derive(eventType, "{\"" + property + "\":\"key-1\"}", EventId));
     }
 
     [Theory]

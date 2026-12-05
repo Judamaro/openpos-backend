@@ -323,7 +323,7 @@ namespace OpenPos.Modules.Customers.Infrastructure.Persistence.Migrations
 
                     b.ToTable("customer_loyalty_entries", "customers", t =>
                         {
-                            t.HasCheckConstraint("ck_customer_loyalty_entries_points", "points <> 0 AND (type = 'ADJUSTMENT' OR (type IN ('EARN', 'REFUND') AND points > 0) OR (type IN ('REDEEM', 'REVERSAL') AND points < 0))");
+                            t.HasCheckConstraint("ck_customer_loyalty_entries_points", "(type = 'ADJUSTMENT' AND points <> 0) OR (type = 'EARN' AND points > 0) OR (type = 'REDEEM' AND points < 0) OR (type = 'REFUND' AND points >= 0) OR (type = 'REVERSAL' AND points <= 0)");
                         });
                 });
 

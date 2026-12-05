@@ -380,6 +380,27 @@ public sealed class CustomerLoyaltyTests(OpenPosFixture fixture) : MarketingTest
         Assert.Equal(-100, await PointsAsync(admin, customer));
     }
 
+    [Fact]
+    public async Task Void_WithTheBalanceAtTheFloor_WritesAReversalOfZeroPointsThatReconcilesAndCompletes()
+    {
+        var till = await OpenTillAsync();
+        var admin = await CreateAdminClientAsync();
+        await EnableLoyaltyAsync(admin);
+        var customer = await NewCustomerAsync(admin);
+        var done = await CompleteAsync(till.Client, await SaleForAsync(till.Client, await PlainProductAsync("Mercado", "100000.0000"), customer), CashPayment("100000.0000"));
+        var url = $"/api/v1/customers/{customer}/loyalty/adjustments";
+        await OkAsync(await PostAsync(admin, url, new { points = -100, reason = "Canje manual" }), HttpStatusCode.Created);
+        await OkAsync(await PostAsync(admin, url, new { points = -1_000_000_000, reason = "Piso" }), HttpStatusCode.Created);
+
+        await VoidAsync(till, done);
+
+        var latest = (await GetOkAsync(admin, $"/api/v1/customers/{customer}/loyalty"))["entries"]!.AsArray()[0]!;
+        Assert.Equal("REVERSAL", latest["type"]!.GetValue<string>());
+        Assert.Equal(0, latest["points"]!.GetValue<int>());
+        Assert.Equal(-1_000_000_000, latest["balance_after"]!.GetValue<int>());
+        Assert.Equal(-1_000_000_000, await PointsAsync(admin, customer));
+    }
+
     // ----- ledger, adjustments, settings --------------------------------------------------------------------------------------------
 
     [Fact]

@@ -14,7 +14,8 @@ internal sealed class CustomerLoyaltyEntryConfiguration : IEntityTypeConfigurati
             {
                 table.HasCheckConstraint(
                     "ck_customer_loyalty_entries_points",
-                    "points <> 0 AND (type = 'ADJUSTMENT' OR (type IN ('EARN', 'REFUND') AND points > 0) OR (type IN ('REDEEM', 'REVERSAL') AND points < 0))");
+                    // A REVERSAL or REFUND may move 0 points when the balance is already at its bound: the row still marks the sale as reversed.
+                    "(type = 'ADJUSTMENT' AND points <> 0) OR (type = 'EARN' AND points > 0) OR (type = 'REDEEM' AND points < 0) OR (type = 'REFUND' AND points >= 0) OR (type = 'REVERSAL' AND points <= 0)");
             });
         builder.HasKey(entry => entry.Id);
         builder.Property(entry => entry.Type).HasUpperSnakeConversion(20);

@@ -57,6 +57,11 @@ internal sealed class PluginCaller(IHttpClientFactory httpClients, IClock clock)
             var message = exception.InnerException is { } inner && !exception.Message.StartsWith("Blocked", StringComparison.Ordinal) ? $"{exception.Message}: {inner.Message}" : exception.Message;
             return new PluginCallOutcome(false, false, null, (int)stopwatch.ElapsedMilliseconds, null, message.Length <= 500 ? message : message[..500]);
         }
+        catch (IOException exception)
+        {
+            // The connection broke while the answer was being read.
+            return new PluginCallOutcome(false, false, null, (int)stopwatch.ElapsedMilliseconds, null, exception.Message.Length <= 500 ? exception.Message : exception.Message[..500]);
+        }
     }
 
     private static async Task<string?> ReadAsync(HttpResponseMessage response, CancellationToken cancellationToken)

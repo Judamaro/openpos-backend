@@ -92,7 +92,7 @@ internal sealed class PluginInstallHandlers(
         var manifest = package.Value.Manifest;
 
         // Reinstalling keeps the settings of the earlier install: they must still fit the schema of the version being installed (purge to start clean).
-        var storedSettings = existing is null ? Result.Success() : CheckStoredSettings(existing, manifest);
+        var storedSettings = existing is null ? Result.Success(new StoredSettings(null, false)) : CheckStoredSettings(existing, manifest);
         if (storedSettings.IsFailure)
         {
             return storedSettings.Error;
@@ -136,6 +136,7 @@ internal sealed class PluginInstallHandlers(
             plugin.Reinstall(manifest, package.Value.ManifestJson, package.Value.Signature, source.Id, baseUrl, secretEncrypted, account.Value.UserId, key.Value.KeyId, subscription.Value, now, actor.UserId);
         }
 
+        KeepSettings(plugin, storedSettings.Value);
         await plugins.SaveChangesAsync(cancellationToken);
         await events.PublishAsync(new PluginInstalled(id, manifest.Version, manifest.Permissions), cancellationToken: cancellationToken);
         await audit.RecordAsync(
@@ -206,6 +207,7 @@ internal sealed class PluginInstallHandlers(
         }
 
         plugin.Upgrade(manifest, package.Value.ManifestJson, package.Value.Signature, subscription.Value);
+        KeepSettings(plugin, storedSettings.Value);
         await plugins.SaveChangesAsync(cancellationToken);
         await events.PublishAsync(new PluginUpgraded(plugin.Id, previousVersion, manifest.Version, manifest.Permissions), cancellationToken: cancellationToken);
         await audit.RecordAsync(
@@ -220,17 +222,51 @@ internal sealed class PluginInstallHandlers(
         return PluginDto.From(plugin);
     }
 
-    private Result CheckStoredSettings(Plugin plugin, PluginManifest manifest)
+    // The stored settings that survive into the new manifest. A field that was x-secret and no longer is must not become readable: its value is
+    // dropped before the settings are validated against the new schema (so a schema that now requires it refuses the change).
+    private Result<StoredSettings> CheckStoredSettings(Plugin plugin, PluginManifest manifest)
     {
-        if (plugin.SettingsEncrypted is null || manifest.SettingsSchema is null)
+        if (plugin.SettingsEncrypted is null)
         {
-            return Result.Success();
+            return new StoredSettings(null, false);
         }
 
-        var stored = System.Text.Json.Nodes.JsonNode.Parse(protector.Unprotect(plugin.SettingsEncrypted));
-        var problems = stored is null ? [] : settingsValidator.Validate(manifest.SettingsSchema, stored);
-        return problems.Count > 0 ? PluginErrors.SettingsInvalid(problems) : Result.Success();
+        var stored = System.Text.Json.Nodes.JsonNode.Parse(protector.Unprotect(plugin.SettingsEncrypted)) as System.Text.Json.Nodes.JsonObject;
+        if (stored is null)
+        {
+            return new StoredSettings(null, false);
+        }
+
+        var declassified = PluginManifestParser.Parse(plugin.Manifest) is { IsSuccess: true } current
+            ? PluginSettingsSecrets.FieldsOf(current.Value.SettingsSchema).Except(PluginSettingsSecrets.FieldsOf(manifest.SettingsSchema)).ToList()
+            : [];
+        var changed = false;
+        foreach (var field in declassified)
+        {
+            changed |= stored.Remove(field);
+        }
+
+        if (manifest.SettingsSchema is not null)
+        {
+            var problems = settingsValidator.Validate(manifest.SettingsSchema, stored);
+            if (problems.Count > 0)
+            {
+                return PluginErrors.SettingsInvalid(problems);
+            }
+        }
+
+        return new StoredSettings(stored, changed);
     }
+
+    private void KeepSettings(Plugin plugin, StoredSettings settings)
+    {
+        if (settings is { Changed: true, Settings: not null })
+        {
+            plugin.SaveSettings(protector.Protect(settings.Settings.ToJsonString()));
+        }
+    }
+
+    private sealed record StoredSettings(System.Text.Json.Nodes.JsonObject? Settings, bool Changed);
 
     private async Task<Result> CheckBaseUrlAsync(string baseUrl, CancellationToken cancellationToken)
     {

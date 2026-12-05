@@ -15,6 +15,13 @@ public static class PluginSignature
     {
         try
         {
+            // Only a PUBLIC KEY block: ImportFromPem would also import a private key, which must never be stored or returned.
+            var fields = PemEncoding.Find(pem);
+            if (!pem.AsSpan()[fields.Label].SequenceEqual("PUBLIC KEY"))
+            {
+                return false;
+            }
+
             using var key = ECDsa.Create();
             key.ImportFromPem(pem);
             return key.ExportParameters(false).Curve.Oid.Value == "1.2.840.10045.3.1.7";

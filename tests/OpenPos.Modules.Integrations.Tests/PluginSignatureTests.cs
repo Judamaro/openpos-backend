@@ -16,6 +16,24 @@ public sealed class PluginSignatureTests
         Convert.ToBase64String(key.SignData(data, HashAlgorithmName.SHA256, format));
 
     [Fact]
+    public void IsValidPublicKey_AP256PublicKey_IsAccepted()
+    {
+        Assert.True(PluginSignature.IsValidPublicKey(NewKey().Pem));
+    }
+
+    [Fact]
+    public void IsValidPublicKey_PrivateKeys_AreRejected()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var encrypted = key.ExportEncryptedPkcs8PrivateKeyPem("secret", new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000));
+
+        Assert.False(PluginSignature.IsValidPublicKey(key.ExportECPrivateKeyPem()));
+        Assert.False(PluginSignature.IsValidPublicKey(key.ExportPkcs8PrivateKeyPem()));
+        Assert.False(PluginSignature.IsValidPublicKey(encrypted));
+        Assert.False(PluginSignature.IsValidPublicKey("not a pem"));
+    }
+
+    [Fact]
     public void Verify_ASignatureOfATrustedKey_Succeeds()
     {
         var (pem, key) = NewKey();

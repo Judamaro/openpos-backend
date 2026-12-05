@@ -11,12 +11,18 @@ namespace OpenPos.Modules.Integrations.Infrastructure.Delivery;
 /// <param name="clock">The clock.</param>
 internal sealed class WebhookFanOutObserver(IDbSession session, IClock clock) : IOutboxEventObserver
 {
+    /// <summary>
+    /// Selects the subscriptions that receive events and locks them <c>FOR SHARE</c>. A concurrent disable or delete updates the row before it cancels the
+    /// deliveries, so it either waits for this transaction (and then cancels what was inserted) or went first (and, with the WHERE re-evaluated after the
+    /// wait, the subscription is not selected).
+    /// </summary>
+    internal const string SelectSubscriptionsSql =
+        "SELECT id, event_types FROM integrations.webhook_subscriptions WHERE status IN ('ACTIVE', 'SUSPENDED') AND deleted_at IS NULL ORDER BY id FOR SHARE";
+
     /// <inheritdoc />
     public async Task OnDispatchedAsync(OutboxDispatchedEvent dispatched, CancellationToken cancellationToken)
     {
-        var subscriptions = await session.QueryAsync<SubscriptionRow>(
-            "SELECT id, event_types FROM integrations.webhook_subscriptions WHERE status IN ('ACTIVE', 'SUSPENDED') AND deleted_at IS NULL",
-            cancellationToken: cancellationToken);
+        var subscriptions = await session.QueryAsync<SubscriptionRow>(SelectSubscriptionsSql, cancellationToken: cancellationToken);
         var entityKey = EntityKeys.Derive(dispatched.Type, dispatched.Payload, dispatched.Id);
         var matching = subscriptions
             .Where(subscription => EventTypePattern.MatchesAny(subscription.EventTypes, dispatched.Type))

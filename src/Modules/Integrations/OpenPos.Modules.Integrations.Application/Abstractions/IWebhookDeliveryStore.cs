@@ -67,7 +67,7 @@ public interface IWebhookDeliveryStore
     /// <returns>True when it was queued; false when another delivery of that event is still pending.</returns>
     Task<bool> TryEnqueueAsync(NewDelivery delivery, CancellationToken cancellationToken);
 
-    /// <summary>Cancels the unfinished deliveries of a subscription.</summary>
+    /// <summary>Cancels the unfinished deliveries of a subscription. The caller updates the subscription row first, in the same transaction, so a fan-out holding the row has committed its deliveries before this runs.</summary>
     /// <param name="subscriptionId">The subscription.</param>
     /// <param name="now">The current instant.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

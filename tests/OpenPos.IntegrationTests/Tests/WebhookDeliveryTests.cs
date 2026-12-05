@@ -529,6 +529,71 @@ public sealed class WebhookDeliveryTests(OpenPosFixture fixture) : WebhookTestBa
         Assert.Equal("SUCCEEDED", await StatusOfAsync(delivery));
     }
 
+    [Theory]
+    [InlineData(200)]
+    [InlineData(500)]
+    public async Task AStaleClaim_RecordsNothing_AndDoesNotTouchTheFailureCounter(int answer)
+    {
+        var admin = await CreateAdminClientAsync();
+        await using var receiver = await WebhookReceiver.StartAsync();
+        var webhook = await CreateWebhookAsync(admin, receiver.Url, TestEvent);
+        var delivery = await InsertDeliveryAsync(WebhookId(webhook), "E", Clock.UtcNow.AddSeconds(-5));
+        var otherClaim = Clock.UtcNow.AddMinutes(5);
+        receiver.Responder = _ =>
+        {
+            // While this worker is sending, another one claims the delivery again (the lease changes).
+            ExecuteSqlAsync("UPDATE integrations.webhook_deliveries SET leased_until = @until WHERE id = @id", ("until", otherClaim), ("id", delivery)).GetAwaiter().GetResult();
+            return (answer, "x");
+        };
+
+        await DrainAsync();
+
+        Assert.Single(receiver.Requests);
+        Assert.Equal("PENDING", await StatusOfAsync(delivery));
+        Assert.Equal(0, await CountAsync("integrations.webhook_delivery_attempts", $"delivery_id = '{delivery}'"));
+        Assert.Equal(0, await ScalarAsync<int>("SELECT consecutive_failures FROM integrations.webhook_subscriptions WHERE id = @id", ("id", WebhookId(webhook))));
+    }
+
+    [Fact]
+    public async Task AResponseThatBreaksWhileItsBodyIsRead_IsRecordedAsAFailedAttempt()
+    {
+        var admin = await CreateAdminClientAsync();
+        await using var receiver = await WebhookReceiver.StartAsync();
+        receiver.AbortBody = true;
+        var webhook = await CreateWebhookAsync(admin, receiver.Url, TestEvent);
+        var delivery = await InsertDeliveryAsync(WebhookId(webhook), "E", Clock.UtcNow.AddSeconds(-5));
+
+        await DrainAsync();
+
+        Assert.Equal("RETRYING", await StatusOfAsync(delivery));
+        Assert.Equal(1, await CountAsync("integrations.webhook_delivery_attempts", $"delivery_id = '{delivery}' AND status = 'FAILED' AND error IS NOT NULL"));
+        Assert.Equal(1, await ScalarAsync<int>("SELECT consecutive_failures FROM integrations.webhook_subscriptions WHERE id = @id", ("id", WebhookId(webhook))));
+    }
+
+    [Fact]
+    public async Task AClaim_TakesNoMoreDeliveriesThanItSendsInParallel()
+    {
+        var admin = await CreateAdminClientAsync();
+        await using var receiver = await WebhookReceiver.StartAsync();
+        var webhook = await CreateWebhookAsync(admin, receiver.Url, TestEvent);
+        for (var i = 0; i < 20; i++)
+        {
+            await InsertDeliveryAsync(WebhookId(webhook), "E" + i, Clock.UtcNow.AddSeconds(-5));
+        }
+
+        var leasedWhileSending = new System.Collections.Concurrent.ConcurrentBag<long>();
+        receiver.Responder = _ =>
+        {
+            leasedWhileSending.Add(CountAsync("integrations.webhook_deliveries", "leased_until IS NOT NULL").GetAwaiter().GetResult());
+            return (200, "ok");
+        };
+
+        await DrainAsync();
+
+        Assert.Equal(20, receiver.Requests.Count);
+        Assert.InRange(leasedWhileSending.Max(), 1, 8);
+    }
+
     [Fact]
     public async Task ThePurgeJob_DeletesFinishedDeliveriesOlderThan30DaysWithTheirAttemptsAndKeepsTheRest()
     {

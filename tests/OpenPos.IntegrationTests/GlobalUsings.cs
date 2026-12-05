@@ -87,3 +87,5 @@ global using OpenPos.Modules.Platform.Infrastructure.Security;
 global using OpenPos.Modules.Integrations.Contracts;
 global using OpenPos.Samples.HelloPlugin;
 global using System.Security.Cryptography;
+global using OpenPos.Modules.Integrations.Infrastructure.Delivery;
+global using OpenPos.Modules.Integrations.Infrastructure.Persistence;

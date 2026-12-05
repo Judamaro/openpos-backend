@@ -12,9 +12,13 @@ public interface ICashLedger
     /// <param name="sessionId">The session.</param>
     /// <param name="saleId">The sale.</param>
     /// <param name="payments">The payments of the sale.</param>
+    /// <param name="firstSequence">
+    /// The position of the first payment inside the sale: 0 for a sale paid at once; a layaway (PAG-03) records each installment in the session that
+    /// receives it, with the positions that continue the earlier ones. The call is idempotent per sale and first position.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or the error that prevents recording.</returns>
-    Task<Result> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, CancellationToken cancellationToken = default);
+    Task<Result> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, int firstSequence = 0, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Records the refunds of a voided sale as outflows of the <b>current open session</b> (POS-06 RN-3: also for a sale of a closed
@@ -26,4 +30,14 @@ public interface ICashLedger
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or the error that prevents recording.</returns>
     Task<Result> RecordSaleRefundAsync(Guid currentOpenSessionId, Guid saleId, IReadOnlyList<SaleRefundEntry> refunds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Records a payment received on a customer credit account (CLI-04 RN-5) as an income of the session: cash payments add to the expected
+    /// cash, the others to the expected amount of their method. The session must be OPEN. Idempotent per payment id.
+    /// </summary>
+    /// <param name="sessionId">The open session that receives the payment.</param>
+    /// <param name="payment">The payment.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, or the error that prevents recording.</returns>
+    Task<Result> RecordCustomerCreditPaymentAsync(Guid sessionId, CustomerCreditPaymentEntry payment, CancellationToken cancellationToken = default);
 }

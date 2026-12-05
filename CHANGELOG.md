@@ -7,6 +7,63 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Customer credit accounts, "fiado" (CLI-04): `credit_enabled` and `credit_limit` per customer (`PUT /customers/{id}/credit`, new permission-gated and
+  audited with the previous value), the append-only `customer_credit_entries` ledger (`CHARGE`, `PAYMENT`, `REVERSAL`, `ADJUSTMENT`), manual
+  adjustments with a reason (`POST /customers/{id}/credit/adjustments`, `customers.credit.manage`), payments received in the open cash session
+  (`POST /customers/{id}/credit/payments`, `Idempotency-Key`, `CREDIT_OVERPAYMENT`), `GET /customers/{id}/credit` with cursor pagination, the printable
+  payment receipt, and `GET /customers` with `with_balance`. Sales paid with a `STORE_CREDIT` method charge the customer in the same transaction under a
+  row lock of the customer (two simultaneous sales cannot exceed the limit), a void writes the `REVERSAL`, and the sale receipt shows `credit_balance`
+  ("Saldo pendiente"). New cash ledger entry type `CUSTOMER_CREDIT_PAYMENT`: cash payments add to the expected cash and appear as
+  `customer_credit_payments` in the session summary and the Z report. Events `customer.credit_charged`, `customer.credit_payment_recorded` and
+  `customer.credit_adjusted`; error codes `CREDIT_NOT_ALLOWED`, `CREDIT_LIMIT_EXCEEDED`, `CUSTOMER_REQUIRED` and `CREDIT_OVERPAYMENT`. New permission
+  `customers.credit.payment` (not sensitive; cashier, supervisor, admin). Migrations: Customers `CustomerCreditAccounts`, Cash `CustomerCreditPaymentEntry`
+  (widens `cash_session_entries.type`), Sales `ReceiptCreditBalanceLine` (adds the "Saldo pendiente" block to the default 58 and 80 mm receipt templates
+  when they were never edited). A `STORE_CREDIT` payment method is created by the administrator (`POST /payment-methods`); none is seeded.
+- Layaway with partial payments, "separados" (PAG-03): `POST /sales/{id}/layaway` (DRAFT to PARTIALLY_PAID with a deposit of at least
+  `layaway_min_deposit_percent` of the total, a customer other than Consumidor final, no `STORE_CREDIT`, optional `expires_at`),
+  `POST /sales/{id}/payments` (installments in the open cash session of the caller's register, on any day or session; when they reach the balance the sale
+  is completed in the same transaction: ticket number of that register, stock out, `sale.completed` with all the payments) and
+  `POST /sales/{id}/cancel-layaway` (audited; refund in cash out of the open session, or as customer credit with a `STORE_CREDIT` method). The stock is
+  reserved while the layaway lasts (`inventory.stock_reservations`, `stock_levels.reserved`, modifier consumptions included) and released on completion
+  or cancellation. `GET /sales?status=PARTIALLY_PAID` lists layaways with `paid_total`, `balance`, `expires_at` and an `expired` flag (nothing is cancelled
+  automatically); the receipt of a layaway shows total, paid, balance and expiry. `GET` and `PATCH /settings/sales` (`settings.payments.manage`):
+  `layaway_min_deposit_percent` (default 20) and `layaway_days` (default 30). Events `sale.layaway_created`, `sale.layaway_payment_recorded` and
+  `sale.layaway_cancelled`; error codes `DEPOSIT_TOO_LOW`, `METHOD_NOT_ALLOWED` and `SALE_NOT_PARTIALLY_PAID`. New sensitive permission
+  `sales.layaway.cancel` (supervisor and admin). Migrations: Sales `LayawayPartialPayments` (sale columns, `CANCELLED` status, `sales_settings`, and the
+  "SEPARADO" block in the default receipt templates when they were never edited), Inventory `StockReservations`.
+- Loyalty points and coupons (CLI-03). Points: a single program (`GET`/`PATCH /settings/loyalty`, `marketing.coupons.manage`, audited, off by default;
+  `amount_per_point`, `point_value`, `min_points_to_redeem`), the append-only `customer_loyalty_entries` ledger (`EARN`, `REDEEM`, `REVERSAL`, `REFUND`,
+  `ADJUSTMENT`), `GET /customers/{id}/loyalty` with cursor pagination and `POST /customers/{id}/loyalty/adjustments` (`customers.credit.manage`, reason
+  required, audited). A sale redeems points with `PUT`/`DELETE /sales/{id}/loyalty`; the points are redeemed and the earned ones (floor of the net total
+  paid with money over `amount_per_point`) credited at completion under the customer row lock, also when the last layaway payment completes the sale, and
+  a void reverses both. Coupons live in Sales (`GET`/`POST /coupons`, `GET`/`PATCH`/`DELETE /coupons/{id}`, `marketing.coupons.manage`): PERCENT or AMOUNT,
+  validity dates, minimum purchase, `max_uses`, `max_uses_per_customer`, applied with `PUT`/`DELETE /sales/{id}/coupon`, consumed at completion under a
+  lock of the coupon (two sales cannot take the last use) and released on void. Receipts show "Puntos ganados" and "Saldo de puntos". Events
+  `loyalty.points_earned`, `loyalty.points_redeemed`, `coupon.created`, `coupon.updated` and `coupon.redeemed`; error codes `INSUFFICIENT_POINTS`,
+  `COUPON_INVALID` (with a `reason`), `DOCUMENT_DISCOUNT_TAKEN` and `LOYALTY_DISABLED`. Migrations: Customers `LoyaltyPoints`, Sales `LoyaltyAndCoupons`
+  (adds the loyalty block to the default receipt templates when they were never edited).
+  A layaway cannot start with a points or coupon discount (`LAYAWAY_DISCOUNT_NOT_ALLOWED`, 409): they are only redeemed at completion, where they could
+  have expired or been spent; remove them before starting the layaway. Both ledgers are ordered by a `seq` identity (Customers `LedgerSequence`), a
+  customer with a credit balance cannot be anonymized (`CREDIT_BALANCE_OUTSTANDING`, 409), and the loyalty balance stays within +/- 1,000,000,000.
+
+### Changed
+
+- The document discount of a sale has a `source` (`MANUAL`, `LOYALTY` or `COUPON`, with `loyalty_points`, `coupon_id` and `coupon_code`); a sale holds only
+  one, and a second one returns `DOCUMENT_DISCOUNT_TAKEN` (409). Loyalty and coupon discounts are not limited by the cashier discount limit.
+- New sale status `CANCELLED` (PARTIALLY_PAID to CANCELLED) and the transitions DRAFT to PARTIALLY_PAID and PARTIALLY_PAID to COMPLETED. `SaleDto` adds
+  `layaway_expires_at`, `layaway_balance`, `cancelled_at`, `cancel_reason` and `cancelled_by`; `SaleSummaryDto` adds `paid_total`, `balance`, `expires_at`
+  and `expired`; the receipt document `ticket_number` can be null (a layaway has none yet) and adds `layaway`. `ICashLedger.RecordSalePaymentsAsync` takes
+  a `firstSequence` so the installments of one sale have their own ledger entries.
+- `GET /customers/{id}` and the customer export add `credit_enabled` and `credit_limit`; the cash session `summary` adds `customer_credit_payments`; the
+  receipt document adds `credit_balance`. A voided `STORE_CREDIT` payment no longer asks for a manual refund in `payment.refunded`.
+
+### Upgrade notes
+
+- Rolling back Sales `LayawayPartialPayments` or Inventory `StockReservations` is refused while layaways exist (the down migrations fail fast): complete or
+  cancel the layaways in progress first; cancelled sales must be removed, or the database kept on the new version.
+
 ## [0.3.0] - 2026-12-04
 
 Phase 2, advanced catalog and reports: product variants with option attributes, modifiers as sale sub-lines with stock consumption, the margin

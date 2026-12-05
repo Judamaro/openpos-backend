@@ -133,11 +133,14 @@ public sealed class FaultInjector
 
 internal sealed class FaultInjectingCashLedger(ICashLedger inner, FaultInjector injector) : ICashLedger
 {
-    public Task<Result> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, CancellationToken cancellationToken = default) =>
+    public Task<Result> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, int firstSequence = 0, CancellationToken cancellationToken = default) =>
         injector.FailNextPaymentRecording
             ? throw new InvalidOperationException("injected fault after the stock movements")
-            : inner.RecordSalePaymentsAsync(sessionId, saleId, payments, cancellationToken);
+            : inner.RecordSalePaymentsAsync(sessionId, saleId, payments, firstSequence, cancellationToken);
 
     public Task<Result> RecordSaleRefundAsync(Guid currentOpenSessionId, Guid saleId, IReadOnlyList<SaleRefundEntry> refunds, CancellationToken cancellationToken = default) =>
         inner.RecordSaleRefundAsync(currentOpenSessionId, saleId, refunds, cancellationToken);
+
+    public Task<Result> RecordCustomerCreditPaymentAsync(Guid sessionId, CustomerCreditPaymentEntry payment, CancellationToken cancellationToken = default) =>
+        inner.RecordCustomerCreditPaymentAsync(sessionId, payment, cancellationToken);
 }

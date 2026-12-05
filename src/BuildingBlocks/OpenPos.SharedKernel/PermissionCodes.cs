@@ -107,6 +107,9 @@ public static class PermissionCodes
     /// <summary>Permission <c>sales.void.closed_session</c> of the Annex A catalog.</summary>
     public const string SalesVoidClosedSession = "sales.void.closed_session";
 
+    /// <summary>Permission <c>sales.layaway.cancel</c> (cancel a layaway and give back what was paid; sensitive, added by phase 2).</summary>
+    public const string SalesLayawayCancel = "sales.layaway.cancel";
+
     /// <summary>Permission <c>sales.receipt.reprint</c> of the Annex A catalog.</summary>
     public const string SalesReceiptReprint = "sales.receipt.reprint";
 
@@ -148,6 +151,9 @@ public static class PermissionCodes
 
     /// <summary>Permission <c>customers.credit.manage</c> of the Annex A catalog.</summary>
     public const string CustomersCreditManage = "customers.credit.manage";
+
+    /// <summary>Permission <c>customers.credit.payment</c> (record a payment on a customer credit account; not sensitive, added by phase 2).</summary>
+    public const string CustomersCreditPayment = "customers.credit.payment";
 
     /// <summary>Permission <c>purchasing.suppliers.read</c> of the Annex A catalog.</summary>
     public const string PurchasingSuppliersRead = "purchasing.suppliers.read";
@@ -264,6 +270,7 @@ public static class PermissionCodes
         SalesLineRemoveAfterPrint,
         SalesVoid,
         SalesVoidClosedSession,
+        SalesLayawayCancel,
         SalesReceiptReprint,
         CashSessionOpen,
         CashSessionClose,
@@ -278,6 +285,7 @@ public static class PermissionCodes
         CustomersDelete,
         CustomersHistoryRead,
         CustomersCreditManage,
+        CustomersCreditPayment,
         PurchasingSuppliersRead,
         PurchasingSuppliersManage,
         PurchasingOrdersManage,
@@ -318,6 +326,7 @@ public static class PermissionCodes
         SalesLineRemoveAfterPrint,
         SalesVoid,
         SalesVoidClosedSession,
+        SalesLayawayCancel,
         CashMovementApprove,
         CashDifferenceApprove,
         CustomersDelete,

@@ -126,6 +126,114 @@ internal sealed class InventoryLedger(
     }
 
     /// <inheritdoc />
+    public async Task<Result> ReserveSaleAsync(SaleStockRequest request, CancellationToken cancellationToken = default)
+    {
+        var consumptions = request.Consumptions ?? [];
+        if (request.Lines.Count == 0)
+        {
+            return StockLevelErrors.SaleLinesRequired();
+        }
+
+        var wanted = request.Lines.Select(line => (line.VariantId, line.Quantity)).Concat(consumptions.Select(item => (item.VariantId, item.Quantity))).ToList();
+        for (var index = 0; index < wanted.Count; index++)
+        {
+            if (wanted[index].Quantity <= 0 || decimal.Round(wanted[index].Quantity, 3) != wanted[index].Quantity)
+            {
+                return StockLevelErrors.InvalidSaleQuantity(index);
+            }
+        }
+
+        var variants = await catalog.GetVariantsAsync([.. wanted.Select(item => item.VariantId).Distinct()], cancellationToken);
+        foreach (var item in wanted)
+        {
+            if (!variants.ContainsKey(item.VariantId))
+            {
+                return StockLevelErrors.VariantNotFound(item.VariantId);
+            }
+        }
+
+        var perVariant = wanted
+            .Where(item => variants[item.VariantId].TrackStock)
+            .GroupBy(item => item.VariantId)
+            .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
+        if (perVariant.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        await using var scope = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
+        var levels = await store.LockLevelsAsync(request.BranchId, [.. perVariant.Keys], cancellationToken);
+        if ((await store.GetReservationsAsync(request.SaleId, cancellationToken)).Count > 0)
+        {
+            // Called again for the same sale (a retry of the caller): it already holds its stock.
+            await scope.CommitAsync(cancellationToken);
+            return Result.Success();
+        }
+
+        var now = clock.UtcNow;
+        var shortages = new List<InsufficientStockItem>();
+        foreach (var (variantId, quantity) in perVariant.OrderBy(pair => pair.Key))
+        {
+            var level = levels[variantId];
+            var available = level.Available;
+            var reserved = level.Reserve(quantity, variants[variantId].AllowNegativeStock, now);
+            if (reserved.IsFailure)
+            {
+                if (reserved.Error.Code != ErrorCodes.InsufficientStock)
+                {
+                    store.DiscardChanges();
+                    return reserved.Error;
+                }
+
+                shortages.Add(new InsufficientStockItem(variantId, variants[variantId].Sku, quantity, available));
+                continue;
+            }
+
+            store.Add(StockReservation.Create(request.SaleId, request.BranchId, variantId, quantity, now));
+        }
+
+        if (shortages.Count > 0)
+        {
+            store.DiscardChanges();
+            var detail = string.Join("; ", shortages.Select(item => $"{item.Sku}: requested {item.Requested:0.###}, available {item.Available:0.###}"));
+            return StockLevelErrors.InsufficientStockOfVariants(detail, shortages);
+        }
+
+        await store.SaveChangesAsync(cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> ReleaseSaleReservationAsync(Guid saleId, CancellationToken cancellationToken = default)
+    {
+        await using var scope = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
+        var reservations = await store.GetReservationsAsync(saleId, cancellationToken);
+        if (reservations.Count > 0)
+        {
+            var branchId = reservations[0].BranchId;
+            var levels = await store.LockLevelsAsync(branchId, [.. reservations.Select(reservation => reservation.VariantId)], cancellationToken);
+            var now = clock.UtcNow;
+            foreach (var reservation in reservations)
+            {
+                var released = levels[reservation.VariantId].Release(reservation.Quantity, now);
+                if (released.IsFailure)
+                {
+                    store.DiscardChanges();
+                    return released.Error;
+                }
+
+                store.Remove(reservation);
+            }
+
+            await store.SaveChangesAsync(cancellationToken);
+        }
+
+        await scope.CommitAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
     public async Task<Result> ReverseSaleAsync(Guid saleId, CancellationToken cancellationToken = default)
     {
         var sold = (await store.GetMovementsBySourceAsync(SaleSource, saleId, cancellationToken))

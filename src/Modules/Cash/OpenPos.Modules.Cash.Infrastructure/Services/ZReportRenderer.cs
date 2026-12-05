@@ -58,6 +58,7 @@ internal sealed class ZReportRenderer : IZReportRenderer
             section,
             ("Fondo inicial", Money(c.OpeningFloat)),
             ("Ventas en efectivo (neto de cambio)", Money(c.CashSales)),
+            ("Abonos de clientes en efectivo", Money(c.CustomerCreditPayments)),
             ("Ingresos", Money(c.MovementsIn)),
             ("Retiros", Money(c.MovementsOut)),
             ("Reembolsos en efectivo", Money(c.CashRefunds)),

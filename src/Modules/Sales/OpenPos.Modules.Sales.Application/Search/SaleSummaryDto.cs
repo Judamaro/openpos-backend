@@ -18,6 +18,10 @@ namespace OpenPos.Modules.Sales.Application.Search;
 /// <param name="ParkedLabel">The label of a parked sale (POS-02).</param>
 /// <param name="ParkedAt">When the sale was parked.</param>
 /// <param name="ParkedBy">Who parked the sale.</param>
+/// <param name="PaidTotal">What a layaway has received so far (PAG-03).</param>
+/// <param name="Balance">What a layaway still has to receive.</param>
+/// <param name="ExpiresAt">When a layaway expires.</param>
+/// <param name="Expired">Whether a PARTIALLY_PAID layaway is past its expiry (it is never cancelled by itself).</param>
 public sealed record SaleSummaryDto(
     Guid Id,
     string? TicketNumber,
@@ -33,4 +37,8 @@ public sealed record SaleSummaryDto(
     int ReprintCount,
     string? ParkedLabel = null,
     DateTimeOffset? ParkedAt = null,
-    Guid? ParkedBy = null);
+    Guid? ParkedBy = null,
+    [property: MoneyString] decimal? PaidTotal = null,
+    [property: MoneyString] decimal? Balance = null,
+    DateTimeOffset? ExpiresAt = null,
+    bool? Expired = null);

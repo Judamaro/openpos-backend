@@ -424,7 +424,6 @@ namespace OpenPos.Modules.Inventory.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("OpenPos.Modules.Inventory.Domain.StockCountLine", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -709,6 +708,40 @@ namespace OpenPos.Modules.Inventory.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Inventory.Domain.StockReservation", b =>
+                {
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<Guid>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal>("Quantity")
+                        .HasColumnType("numeric(19,3)")
+                        .HasColumnName("quantity");
+
+                    b.HasKey("SaleId", "VariantId")
+                        .HasName("pk_stock_reservations");
+
+                    b.HasIndex("BranchId", "VariantId")
+                        .HasDatabaseName("ix_stock_reservations_branch_id_variant_id");
+
+                    b.ToTable("stock_reservations", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_reservations_quantity", "quantity > 0");
+                        });
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Inventory.Domain.StockTransfer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -802,7 +835,6 @@ namespace OpenPos.Modules.Inventory.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("OpenPos.Modules.Inventory.Domain.StockTransferLine", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 

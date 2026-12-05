@@ -99,7 +99,8 @@ internal sealed class ZReportHandler(
                 session.ClosingTolerance,
                 CashDifferencePolicy.IsOutOfTolerance(difference, session.ClosingTolerance),
                 ledgerView.Totals.VaultDrops,
-                session.FloatLeft ?? 0m),
+                session.FloatLeft ?? 0m,
+                ledgerView.Totals.CustomerCreditPayments),
             methodTotals,
             new ZReportSales(
                 sales.SalesCount,

@@ -15,6 +15,8 @@ internal sealed class VoidSaleHandler(
     IFiscalVoidHook fiscalHook,
     IInventoryLedger inventory,
     ICashLedger cashLedger,
+    ICustomerCreditLedger customerCredit,
+    SaleMarketingSettlement marketing,
     ICashSessionGateway cash,
     ITerminalDirectory terminals,
     ICurrentActor actor,
@@ -91,6 +93,23 @@ internal sealed class VoidSaleHandler(
             return reversed.Error;
         }
 
+        // CLI-04 RN-4: the STORE_CREDIT part of the sale is reversed in the customer ledger.
+        if (sale.Payments.Any(payment => payment.Status == PaymentStatus.Captured && payment.Kind == PaymentKind.StoreCredit))
+        {
+            var creditReversed = await customerCredit.ReverseSaleChargeAsync(sale.Id, cancellationToken);
+            if (creditReversed.IsFailure)
+            {
+                return creditReversed.Error;
+            }
+        }
+
+        // CLI-03 RN-4 and RN-6: the points earned are reversed, the points redeemed are given back and the use of the coupon is released.
+        var marketingReversed = await marketing.ReverseAsync(sale, now, cancellationToken);
+        if (marketingReversed.IsFailure)
+        {
+            return marketingReversed.Error;
+        }
+
         var cashRefunds = sale.Payments
             .Where(payment => payment.Status == PaymentStatus.Captured && payment.Kind == PaymentKind.Cash)
             .Select(payment => new SaleRefundEntry(payment.MethodId, PaymentMethodKind.Cash, payment.Amount))
@@ -144,7 +163,7 @@ internal sealed class VoidSaleHandler(
                     ReceiptBuilder.KindName(payment.Kind),
                     sale.Currency,
                     payment.Amount,
-                    payment.Kind != PaymentKind.Cash,
+                    payment.Kind is not (PaymentKind.Cash or PaymentKind.StoreCredit),
                     payment.Kind == PaymentKind.Cash ? refundSessionId : null,
                     now),
                 sale.BranchId,

@@ -39,6 +39,20 @@ public interface IStockLedgerStore
     /// <returns>The variants that have at least one movement.</returns>
     Task<IReadOnlySet<Guid>> VariantsWithMovementsAsync(Guid branchId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 
+    /// <summary>The stock a layaway sale holds (tracked, so the rows can be removed).</summary>
+    /// <param name="saleId">The layaway sale.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The reservations of the sale.</returns>
+    Task<IReadOnlyList<StockReservation>> GetReservationsAsync(Guid saleId, CancellationToken cancellationToken);
+
+    /// <summary>Tracks a new reservation.</summary>
+    /// <param name="reservation">The reservation to insert.</param>
+    void Add(StockReservation reservation);
+
+    /// <summary>Tracks the removal of a reservation.</summary>
+    /// <param name="reservation">The reservation to delete.</param>
+    void Remove(StockReservation reservation);
+
     /// <summary>Tracks a new ledger entry.</summary>
     /// <param name="movement">The movement to insert.</param>
     void Add(StockMovement movement);

@@ -14,6 +14,15 @@ internal sealed class CustomersDbContext(DbContextOptions<CustomersDbContext> op
     /// <summary>Gets the customers.</summary>
     public DbSet<Customer> Customers => Set<Customer>();
 
+    /// <summary>Gets the credit ledger lines.</summary>
+    public DbSet<CustomerCreditEntry> CreditEntries => Set<CustomerCreditEntry>();
+
+    /// <summary>Gets the loyalty ledger lines.</summary>
+    public DbSet<CustomerLoyaltyEntry> LoyaltyEntries => Set<CustomerLoyaltyEntry>();
+
+    /// <summary>Gets the single-row loyalty settings.</summary>
+    public DbSet<LoyaltySettings> LoyaltySettings => Set<LoyaltySettings>();
+
     /// <summary>Gets the purchase metrics per customer.</summary>
     public DbSet<CustomerStats> CustomerStats => Set<CustomerStats>();
 

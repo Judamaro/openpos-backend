@@ -4,6 +4,7 @@ namespace OpenPos.Modules.Customers.Application.Customers;
 
 /// <summary>Handlers of the customer requests (CLI-01): search, read, export, create, update and anonymize.</summary>
 /// <param name="customers">The customer repository.</param>
+/// <param name="credit">The credit repository, to check the balance before anonymizing.</param>
 /// <param name="unitOfWork">The unit of work of the module.</param>
 /// <param name="normalizer">Normalizes the phone, e-mail and document a client sends.</param>
 /// <param name="clock">The clock.</param>
@@ -11,6 +12,7 @@ namespace OpenPos.Modules.Customers.Application.Customers;
 /// <param name="events">The integration event bus.</param>
 internal sealed class CustomerHandlers(
     ICustomerRepository customers,
+    ICustomerCreditRepository credit,
     ICustomersUnitOfWork unitOfWork,
     CustomerInputNormalizer normalizer,
     IClock clock,
@@ -227,6 +229,12 @@ internal sealed class CustomerHandlers(
     /// <inheritdoc />
     public async Task<Result<CustomerDto>> Handle(AnonymizeCustomerCommand command, CancellationToken cancellationToken)
     {
+        // The row lock first, so a charge or a payment in flight settles before the balance is read (an anonymized customer cannot be charged or pay).
+        if (await credit.LockAccountAsync(command.Id, cancellationToken) is null)
+        {
+            return CustomerErrors.NotFound();
+        }
+
         Customer? customer = await customers.GetAsync(command.Id, cancellationToken);
         if (customer is null)
         {
@@ -236,6 +244,11 @@ internal sealed class CustomerHandlers(
         if (customer.IsAnonymized)
         {
             return CustomerDto.From(customer);
+        }
+
+        if (await credit.GetBalanceAsync(customer.Id, cancellationToken) is var balance and not 0m)
+        {
+            return CustomerErrors.CreditBalanceOutstanding(balance);
         }
 
         Result anonymized = customer.Anonymize(clock.UtcNow);

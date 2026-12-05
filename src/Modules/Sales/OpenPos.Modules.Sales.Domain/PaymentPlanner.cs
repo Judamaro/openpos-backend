@@ -90,6 +90,77 @@ public static class PaymentPlanner
         return new PaymentPlan(adjustment, payable, payable, tenderedSum - cashDue, planned);
     }
 
+    /// <summary>
+    /// Plans an installment of a layaway (PAG-03 RN-1 and RN-3). It <b>completes</b> the sale when the payments reach what is still pending (judged on the
+    /// amounts, so the tendered money of a cash payment never turns a deposit into a completion; it only decides when the amounts reach the pending amount but
+    /// not its cash rounding); then the plan is the one of <see cref="Plan"/> over the
+    /// pending amount: cash rounding on the cash portion, change, and excess only in cash. Otherwise it is a <b>partial</b> payment: every payment counts for
+    /// its <c>amount</c>, a cash payment may be tendered with more (the change is the difference) and no rounding applies.
+    /// </summary>
+    /// <param name="total">The total of the sale (before the cash rounding).</param>
+    /// <param name="alreadyPaid">What the earlier installments paid, net of change.</param>
+    /// <param name="cashRoundingIncrement">The business cash rounding increment, if any.</param>
+    /// <param name="roundingMode">The rounding mode.</param>
+    /// <param name="payments">The payments of this installment.</param>
+    /// <returns>The installment plan, or the validation error (TOO_MANY_PAYMENTS, REFERENCE_REQUIRED, NON_CASH_OVERPAYMENT, PAYMENT_INSUFFICIENT...).</returns>
+    public static Result<InstallmentPlan> PlanInstallment(decimal total, decimal alreadyPaid, decimal? cashRoundingIncrement, RoundingMode roundingMode, IReadOnlyList<PaymentInput> payments)
+    {
+        if (payments.Count == 0)
+        {
+            return SaleErrors.Required("payments", "send at least one payment");
+        }
+
+        if (payments.Count > MaxPayments)
+        {
+            return SaleErrors.TooManyPayments(MaxPayments);
+        }
+
+        for (var index = 0; index < payments.Count; index++)
+        {
+            var invalid = ValidateInput(payments[index], index);
+            if (invalid.IsFailure)
+            {
+                return invalid.Error;
+            }
+        }
+
+        var pending = Math.Max(total - alreadyPaid, 0m);
+        var byAmount = payments.Select(payment => payment with { TenderedAmount = null }).ToList();
+        var completion = Plan(pending, cashRoundingIncrement, roundingMode, byAmount);
+        if (completion.IsSuccess)
+        {
+            var settled = Plan(pending, cashRoundingIncrement, roundingMode, payments);
+            return settled.IsSuccess ? new InstallmentPlan(true, settled.Value) : settled.Error;
+        }
+
+        var sum = payments.Sum(payment => payment.Amount);
+        var nonCash = payments.Where(payment => payment.Kind != PaymentKind.Cash).Sum(payment => payment.Amount);
+        var roundedAway = completion.Error.Code == ErrorCodes.NonCashOverpayment && nonCash < pending && sum < pending;
+        if (completion.Error.Code != ErrorCodes.PaymentInsufficient && !roundedAway)
+        {
+            // Another rule failed: non-cash overpayment, references... A NON_CASH_OVERPAYMENT of a request that does not reach the pending amount is only
+            // the cash remainder rounding to zero, so it is a partial installment (no rounding applies to it).
+            return completion.Error;
+        }
+
+        if (sum >= pending)
+        {
+            // The amounts reach the pending amount but not its cash rounding: what the customer tendered decides (it may cover the rounding up).
+            var settled = Plan(pending, cashRoundingIncrement, roundingMode, payments);
+            return settled.IsSuccess ? new InstallmentPlan(true, settled.Value) : settled.Error;
+        }
+
+        var planned = new List<PlannedPayment>(payments.Count);
+        foreach (var payment in payments)
+        {
+            planned.Add(payment.Kind == PaymentKind.Cash
+                ? new PlannedPayment(payment, payment.Amount, payment.TenderedAmount ?? payment.Amount, (payment.TenderedAmount ?? payment.Amount) - payment.Amount)
+                : new PlannedPayment(payment, payment.Amount, null, 0m));
+        }
+
+        return new InstallmentPlan(false, new PaymentPlan(0m, pending, sum, planned.Sum(item => item.ChangeAmount), planned));
+    }
+
     private static Result ValidateInput(PaymentInput payment, int index)
     {
         if (payment.Amount <= 0m)

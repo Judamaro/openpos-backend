@@ -4,7 +4,8 @@ namespace OpenPos.Modules.Sales.Infrastructure.Services;
 
 /// <summary>Read side of the sales with Dapper: the search of TIC-03 RN-5 (keyset pagination) and the last sale of a session.</summary>
 /// <param name="session">The session.</param>
-internal sealed class SalesQueries(IDbSession session) : ISalesQueries
+/// <param name="clock">The clock (the expired flag of a layaway).</param>
+internal sealed class SalesQueries(IDbSession session, IClock clock) : ISalesQueries
 {
     /// <summary>The sorts of <c>GET /sales</c>; the default is newest first, as before.</summary>
     public static readonly SortDefinition<SummaryRow> Sort = new(
@@ -25,11 +26,21 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
         new("id", "s.id", SortType.Guid, row => row.Id),
         "-parked_at");
 
+    /// <summary>The sorts of <c>GET /sales?status=PARTIALLY_PAID</c> (PAG-03 RN-5); the default is the layaway that expires first.</summary>
+    public static readonly SortDefinition<SummaryRow> LayawaySort = new(
+        [
+            new("expires_at", "s.layaway_expires_at", SortType.Timestamp, row => row.LayawayExpiresAt!.Value),
+            new("total", "s.total", SortType.Decimal, row => row.Total),
+        ],
+        new("id", "s.id", SortType.Guid, row => row.Id),
+        "expires_at");
+
     public async Task<Result<CursorPage<SaleSummaryDto>>> SearchAsync(SaleSearchCriteria criteria, CancellationToken cancellationToken)
     {
         var parked = criteria.Status == SaleStatus.Parked;
+        var layaway = criteria.Status is SaleStatus.PartiallyPaid or SaleStatus.Cancelled;
         var limit = PageLimits.Normalize(criteria.Limit);
-        Result<SortPlan<SummaryRow>> planned = (parked ? ParkedSort : Sort).Prepare(criteria.Sort, criteria.Cursor);
+        Result<SortPlan<SummaryRow>> planned = (parked ? ParkedSort : layaway ? LayawaySort : Sort).Prepare(criteria.Sort, criteria.Cursor);
         if (planned.IsFailure)
         {
             return planned.Error;
@@ -56,11 +67,13 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
         var rows = (await session.QueryAsync<SummaryRow>(
             $"""
             SELECT s.id, s.ticket_number, s.status, s.total, s.currency, s.customer_id, s.cashier_id, s.register_id, s.cash_session_id,
-                   s.completed_at, s.voided_at, s.reprint_count, s.parked_label, s.parked_at, s.parked_by
+                   s.completed_at, s.voided_at, s.reprint_count, s.parked_label, s.parked_at, s.parked_by, s.paid_total, s.layaway_expires_at
               FROM sales.sales s
              WHERE {(parked
                  ? "s.status = 'PARKED'"
-                 : "s.ticket_number IS NOT NULL AND s.completed_at IS NOT NULL AND s.status IN ('COMPLETED', 'VOIDED', 'VOID_PENDING_FISCAL')")}
+                 : layaway
+                     ? "s.status IN ('PARTIALLY_PAID', 'CANCELLED')"
+                     : "s.ticket_number IS NOT NULL AND s.completed_at IS NOT NULL AND s.status IN ('COMPLETED', 'VOIDED', 'VOID_PENDING_FISCAL')")}
                AND (@registerId::uuid IS NULL OR s.register_id = @registerId)
                AND (@ticket::text IS NULL OR upper(s.ticket_number) = upper(@ticket))
                AND (@from::timestamptz IS NULL OR s.completed_at >= @from)
@@ -80,7 +93,7 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
 
         var page = rows.Take(limit).ToList();
         var next = rows.Count > limit && page.Count > 0 ? plan.EncodeCursor(page[^1]) : null;
-        return Result<CursorPage<SaleSummaryDto>>.Success(new CursorPage<SaleSummaryDto>([.. page.Select(row => row.ToDto())], next));
+        return Result<CursorPage<SaleSummaryDto>>.Success(new CursorPage<SaleSummaryDto>([.. page.Select(row => row.ToDto(clock.UtcNow))], next));
     }
 
     public Task<Guid?> GetLastCompletedSaleIdAsync(Guid cashSessionId, CancellationToken cancellationToken) =>
@@ -121,7 +134,11 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
 
         public Guid? ParkedBy { get; set; }
 
-        public SaleSummaryDto ToDto() => new(
+        public decimal PaidTotal { get; set; }
+
+        public DateTime? LayawayExpiresAt { get; set; }
+
+        public SaleSummaryDto ToDto(DateTimeOffset now) => new(
             Id,
             TicketNumber,
             Status,
@@ -136,6 +153,10 @@ internal sealed class SalesQueries(IDbSession session) : ISalesQueries
             ReprintCount,
             ParkedLabel,
             ParkedAt is { } parkedAt ? new DateTimeOffset(DateTime.SpecifyKind(parkedAt, DateTimeKind.Utc)) : null,
-            ParkedBy);
+            ParkedBy,
+            Status == "PARTIALLY_PAID" ? PaidTotal : null,
+            Status == "PARTIALLY_PAID" ? Math.Max(Total - PaidTotal, 0m) : null,
+            LayawayExpiresAt is { } expires ? new DateTimeOffset(DateTime.SpecifyKind(expires, DateTimeKind.Utc)) : null,
+            Status == "PARTIALLY_PAID" ? LayawayExpiresAt is { } due && new DateTimeOffset(DateTime.SpecifyKind(due, DateTimeKind.Utc)) < now : null);
     }
 }

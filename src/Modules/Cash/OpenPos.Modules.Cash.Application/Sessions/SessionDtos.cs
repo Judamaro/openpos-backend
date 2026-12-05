@@ -10,6 +10,7 @@ namespace OpenPos.Modules.Cash.Application.Sessions;
 /// <param name="MovementsOut">The money taken out of the drawer.</param>
 /// <param name="VaultDrops">The withdrawals to the vault.</param>
 /// <param name="ExpectedCash">The expected cash.</param>
+/// <param name="CustomerCreditPayments">The payments received in cash on customer credit accounts (CLI-04).</param>
 public sealed record CashSummaryDto(
     [property: MoneyString] decimal OpeningFloat,
     [property: MoneyString] decimal CashSales,
@@ -17,7 +18,8 @@ public sealed record CashSummaryDto(
     [property: MoneyString] decimal MovementsIn,
     [property: MoneyString] decimal MovementsOut,
     [property: MoneyString] decimal VaultDrops,
-    [property: MoneyString] decimal ExpectedCash);
+    [property: MoneyString] decimal ExpectedCash,
+    [property: MoneyString] decimal CustomerCreditPayments = 0m);
 
 /// <summary>Per payment method: what is expected (null when hidden), what the cashier declared and the difference.</summary>
 /// <param name="MethodId">The payment method.</param>
@@ -196,6 +198,7 @@ public sealed record ZReportSession(
 /// <param name="OutOfTolerance">Whether the difference is beyond the tolerance.</param>
 /// <param name="VaultDrop">The cash withdrawn to the vault when closing.</param>
 /// <param name="FloatLeft">The float left in the drawer for the next session.</param>
+/// <param name="CustomerCreditPayments">The payments received in cash on customer credit accounts (CLI-04), an income of the drawer.</param>
 public sealed record ZReportCash(
     [property: MoneyString] decimal OpeningFloat,
     [property: MoneyString] decimal CashSales,
@@ -208,7 +211,8 @@ public sealed record ZReportCash(
     [property: MoneyString] decimal Tolerance,
     bool OutOfTolerance,
     [property: MoneyString] decimal VaultDrop,
-    [property: MoneyString] decimal FloatLeft);
+    [property: MoneyString] decimal FloatLeft,
+    [property: MoneyString] decimal CustomerCreditPayments = 0m);
 
 /// <summary>What one cashier sold in the session.</summary>
 /// <param name="CashierId">The cashier.</param>

@@ -165,4 +165,17 @@
   <data name="LINE_IS_MODIFIER" xml:space="preserve"><value>A modifier line cannot be edited, deleted or discounted directly</value></data>
   <data name="MODIFIER_GROUP_INACTIVE" xml:space="preserve"><value>An archived modifier group cannot be assigned</value></data>
   <data name="MODIFIER_CONSUMPTION_INVALID" xml:space="preserve"><value>The consumed variant does not track stock or has modifiers</value></data>
+  <data name="CREDIT_NOT_ALLOWED" xml:space="preserve"><value>The customer has no credit enabled</value></data>
+  <data name="CREDIT_LIMIT_EXCEEDED" xml:space="preserve"><value>The charge exceeds the credit limit of the customer</value></data>
+  <data name="CUSTOMER_REQUIRED" xml:space="preserve"><value>The operation requires an identified customer</value></data>
+  <data name="CREDIT_OVERPAYMENT" xml:space="preserve"><value>The payment exceeds the balance owed</value></data>
+  <data name="DEPOSIT_TOO_LOW" xml:space="preserve"><value>The deposit is below the minimum of the layaway</value></data>
+  <data name="METHOD_NOT_ALLOWED" xml:space="preserve"><value>The payment method cannot be used for this operation</value></data>
+  <data name="CREDIT_BALANCE_OUTSTANDING" xml:space="preserve"><value>The customer has an outstanding credit balance: settle it before anonymizing</value></data>
+  <data name="LAYAWAY_DISCOUNT_NOT_ALLOWED" xml:space="preserve"><value>A layaway cannot hold a points or coupon discount</value></data>
+  <data name="SALE_NOT_PARTIALLY_PAID" xml:space="preserve"><value>The sale is not a layaway in progress</value></data>
+  <data name="INSUFFICIENT_POINTS" xml:space="preserve"><value>The customer does not have enough points to redeem</value></data>
+  <data name="COUPON_INVALID" xml:space="preserve"><value>The coupon cannot be used on this sale</value></data>
+  <data name="DOCUMENT_DISCOUNT_TAKEN" xml:space="preserve"><value>The sale already has a document discount</value></data>
+  <data name="LOYALTY_DISABLED" xml:space="preserve"><value>The loyalty program is not enabled</value></data>
 </root>

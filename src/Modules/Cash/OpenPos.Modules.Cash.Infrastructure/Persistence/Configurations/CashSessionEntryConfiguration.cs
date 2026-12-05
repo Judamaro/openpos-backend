@@ -8,7 +8,7 @@ internal sealed class CashSessionEntryConfiguration : IEntityTypeConfiguration<C
     {
         b.ToTable("cash_session_entries", item => item.HasCheckConstraint("ck_cash_session_entries_amount", "amount > 0"));
         b.HasKey(entity => entity.Id);
-        b.Property(entity => entity.Type).HasUpperSnakeConversion(20);
+        b.Property(entity => entity.Type).HasUpperSnakeConversion(30);
         b.Property(entity => entity.KindSnapshot).HasUpperSnakeConversion(20);
         b.Property(entity => entity.Amount).HasColumnType("numeric(19,4)");
         b.Property(entity => entity.SourceType).IsRequired().HasMaxLength(20);

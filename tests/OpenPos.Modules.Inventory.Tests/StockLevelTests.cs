@@ -308,4 +308,86 @@ public sealed class StockLevelTests
             Assert.Equal(sum, level.OnHand);
         }
     }
+
+    // ---- reservations (PAG-03 RN-2) ----
+
+    [Fact]
+    public void Reserve_RaisesReservedAndLowersWhatCanBeSold()
+    {
+        var level = NewLevel();
+        Entry(level, 10, 100m);
+
+        Assert.True(level.Reserve(4m, false, Now).IsSuccess);
+
+        Assert.Equal(10m, level.OnHand);
+        Assert.Equal(4m, level.Reserved);
+        Assert.Equal(6m, level.Available);
+        Assert.Equal(ErrorCodes.InsufficientStock, Exit(level, 7m).Error.Code);
+        Assert.True(Exit(level, 6m).IsSuccess);
+    }
+
+    [Fact]
+    public void Reserve_AboveTheAvailable_IsRejectedUnlessTheVariantAllowsNegativeStock()
+    {
+        var level = NewLevel();
+        Entry(level, 5, 100m);
+
+        var rejected = level.Reserve(6m, false, Now);
+        Assert.Equal(ErrorCodes.InsufficientStock, rejected.Error.Code);
+        Assert.Equal(0m, level.Reserved);
+
+        Assert.True(level.Reserve(6m, true, Now).IsSuccess);
+        Assert.Equal(-1m, level.Available);
+    }
+
+    [Fact]
+    public void Reserve_CountsWhatIsAlreadyReserved()
+    {
+        var level = NewLevel();
+        Entry(level, 10, 100m);
+        level.Reserve(8m, false, Now);
+
+        Assert.Equal(ErrorCodes.InsufficientStock, level.Reserve(3m, false, Now).Error.Code);
+        Assert.True(level.Reserve(2m, false, Now).IsSuccess);
+        Assert.Equal(0m, level.Available);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void ReserveAndRelease_RejectNonPositiveQuantities(decimal quantity)
+    {
+        var level = NewLevel();
+        Entry(level, 10, 100m);
+
+        Assert.Equal(ErrorCodes.InvalidQuantity, level.Reserve(quantity, false, Now).Error.Code);
+        Assert.Equal(ErrorCodes.InvalidQuantity, level.Release(quantity, Now).Error.Code);
+    }
+
+    [Fact]
+    public void Release_GivesTheStockBackAndNeverGoesBelowZero()
+    {
+        var level = NewLevel();
+        Entry(level, 10, 100m);
+        level.Reserve(4m, false, Now);
+
+        Assert.True(level.Release(4m, Now).IsSuccess);
+        Assert.Equal(0m, level.Reserved);
+        Assert.Equal(10m, level.Available);
+
+        Assert.True(level.Release(1m, Now).IsSuccess);
+        Assert.Equal(0m, level.Reserved);
+    }
+
+    [Fact]
+    public void ReservedStock_DoesNotChangeOnHandOrTheCost()
+    {
+        var level = NewLevel();
+        Entry(level, 10, 100m);
+
+        level.Reserve(10m, false, Now);
+
+        Assert.Equal(10m, level.OnHand);
+        Assert.Equal(100m, level.AvgCost);
+    }
 }

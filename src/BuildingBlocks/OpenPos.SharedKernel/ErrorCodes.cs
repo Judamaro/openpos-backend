@@ -437,6 +437,45 @@ public static class ErrorCodes
     /// <summary>Error code <c>MODIFIER_CONSUMPTION_INVALID</c> (the consumed variant does not track stock or has modifiers); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string ModifierConsumptionInvalid = "MODIFIER_CONSUMPTION_INVALID";
 
+    /// <summary>Error code <c>CREDIT_NOT_ALLOWED</c> (the customer has no credit account enabled, or cannot have one); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CreditNotAllowed = "CREDIT_NOT_ALLOWED";
+
+    /// <summary>Error code <c>CREDIT_BALANCE_OUTSTANDING</c> (the customer still has a credit balance, so it cannot be anonymized); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CreditBalanceOutstanding = "CREDIT_BALANCE_OUTSTANDING";
+
+    /// <summary>Error code <c>CREDIT_LIMIT_EXCEEDED</c> (the charge would exceed the credit limit of the customer); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string CreditLimitExceeded = "CREDIT_LIMIT_EXCEEDED";
+
+    /// <summary>Error code <c>CUSTOMER_REQUIRED</c> (the operation needs a customer other than Consumidor final); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CustomerRequired = "CUSTOMER_REQUIRED";
+
+    /// <summary>Error code <c>CREDIT_OVERPAYMENT</c> (the payment exceeds the balance owed); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CreditOverpayment = "CREDIT_OVERPAYMENT";
+
+    /// <summary>Error code <c>DEPOSIT_TOO_LOW</c> (the first payment of a layaway is below the minimum deposit); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string DepositTooLow = "DEPOSIT_TOO_LOW";
+
+    /// <summary>Error code <c>METHOD_NOT_ALLOWED</c> (the payment method cannot be used for this operation, e.g. STORE_CREDIT on a layaway); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
+
+    /// <summary>Error code <c>LAYAWAY_DISCOUNT_NOT_ALLOWED</c> (a layaway cannot start with a loyalty or coupon discount); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string LayawayDiscountNotAllowed = "LAYAWAY_DISCOUNT_NOT_ALLOWED";
+
+    /// <summary>Error code <c>SALE_NOT_PARTIALLY_PAID</c> (the operation needs a layaway sale in PARTIALLY_PAID); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SaleNotPartiallyPaid = "SALE_NOT_PARTIALLY_PAID";
+
+    /// <summary>Error code <c>INSUFFICIENT_POINTS</c> (the customer does not have the loyalty points to redeem, or fewer than the minimum); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string InsufficientPoints = "INSUFFICIENT_POINTS";
+
+    /// <summary>Error code <c>COUPON_INVALID</c> (the coupon cannot be used on the sale; the <c>reason</c> extension says why); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CouponInvalid = "COUPON_INVALID";
+
+    /// <summary>Error code <c>DOCUMENT_DISCOUNT_TAKEN</c> (the sale already has a document discount of another source); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string DocumentDiscountTaken = "DOCUMENT_DISCOUNT_TAKEN";
+
+    /// <summary>Error code <c>LOYALTY_DISABLED</c> (the loyalty program is not enabled); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string LoyaltyDisabled = "LOYALTY_DISABLED";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -586,6 +625,19 @@ public static class ErrorCodes
         [LineIsModifier] = ErrorType.Validation,
         [ModifierGroupInactive] = ErrorType.Conflict,
         [ModifierConsumptionInvalid] = ErrorType.Validation,
+        [CreditNotAllowed] = ErrorType.Conflict,
+        [CreditBalanceOutstanding] = ErrorType.Conflict,
+        [CreditLimitExceeded] = ErrorType.Conflict,
+        [CustomerRequired] = ErrorType.Validation,
+        [CreditOverpayment] = ErrorType.Validation,
+        [InsufficientPoints] = ErrorType.Validation,
+        [CouponInvalid] = ErrorType.Validation,
+        [DocumentDiscountTaken] = ErrorType.Conflict,
+        [LoyaltyDisabled] = ErrorType.Conflict,
+        [DepositTooLow] = ErrorType.Validation,
+        [MethodNotAllowed] = ErrorType.Validation,
+        [LayawayDiscountNotAllowed] = ErrorType.Conflict,
+        [SaleNotPartiallyPaid] = ErrorType.Conflict,
         [InternalError] = ErrorType.Failure,
     };
 

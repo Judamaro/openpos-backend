@@ -21,6 +21,8 @@ namespace OpenPos.Modules.Customers.Application.Customers;
 /// <param name="Status">The lifecycle status.</param>
 /// <param name="AnonymizedAt">When the personal data was erased.</param>
 /// <param name="FiscalData">Free-form fiscal data (a JSON object).</param>
+/// <param name="CreditEnabled">Whether the customer may buy on credit (CLI-04).</param>
+/// <param name="CreditLimit">The credit limit.</param>
 /// <param name="CreatedAt">When the customer was created.</param>
 /// <param name="Version">The optimistic-concurrency version (ETag).</param>
 public sealed record CustomerDto(
@@ -42,6 +44,8 @@ public sealed record CustomerDto(
     CustomerStatus Status,
     DateTimeOffset? AnonymizedAt,
     JsonElement? FiscalData,
+    bool CreditEnabled,
+    [property: MoneyString] decimal CreditLimit,
     DateTimeOffset CreatedAt,
     int Version) : IVersioned
 {
@@ -68,6 +72,8 @@ public sealed record CustomerDto(
             customer.Status,
             customer.AnonymizedAt,
             customer.FiscalDataJson is { } json ? JsonDocument.Parse(json).RootElement.Clone() : null,
+            customer.CreditEnabled,
+            customer.CreditLimit,
             customer.CreatedAt,
             customer.Version);
 }

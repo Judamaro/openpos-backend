@@ -15,8 +15,8 @@ coupons.
 Breaking changes: none in the HTTP API endpoints (every response change is an added field), with one exception for clients that render receipts: the receipt
 document `ticket_number` can now be null (a layaway has none until it completes). Migrations (forward-only, applied by `pos migrate`): Customers
 `CustomerCreditAccounts`, `LoyaltyPoints`, `LedgerSequence` and `LoyaltyZeroReversal`, Cash `CustomerCreditPaymentEntry`, Sales
-`ReceiptCreditBalanceLine`, `LayawayPartialPayments` and `LoyaltyAndCoupons` (they also update the default 58 and 80 mm receipt templates when they were
-never edited), Inventory `StockReservations`. See Upgrade notes before rolling back.
+`ReceiptCreditBalanceLine`, `LayawayPartialPayments` and `LoyaltyAndCoupons` (each also adds its block to the default 58 and 80 mm receipt templates,
+edited or not, when the block it anchors to is still there and its own block is not), Inventory `StockReservations`. See Upgrade notes before rolling back.
 
 ### Added
 
@@ -30,8 +30,9 @@ never edited), Inventory `StockReservations`. See Upgrade notes before rolling b
   `customer_credit_payments` in the session summary and the Z report. Events `customer.credit_charged`, `customer.credit_payment_recorded` and
   `customer.credit_adjusted`; error codes `CREDIT_NOT_ALLOWED`, `CREDIT_LIMIT_EXCEEDED`, `CUSTOMER_REQUIRED` and `CREDIT_OVERPAYMENT`. New permission
   `customers.credit.payment` (not sensitive; cashier, supervisor, admin). Migrations: Customers `CustomerCreditAccounts`, Cash `CustomerCreditPaymentEntry`
-  (widens `cash_session_entries.type`), Sales `ReceiptCreditBalanceLine` (adds the "Saldo pendiente" block to the default 58 and 80 mm receipt templates
-  when they were never edited). A `STORE_CREDIT` payment method is created by the administrator (`POST /payment-methods`); none is seeded.
+  (widens `cash_session_entries.type`), Sales `ReceiptCreditBalanceLine` (adds the "Saldo pendiente" block after the "Cambio" block of the default 58 and
+  80 mm receipt templates, edited or not, when that block is still there and the credit block is not). A `STORE_CREDIT` payment method is created by
+  the administrator (`POST /payment-methods`); none is seeded.
 - Layaway with partial payments, "separados" (PAG-03): `POST /sales/{id}/layaway` (DRAFT to PARTIALLY_PAID with a deposit of at least
   `layaway_min_deposit_percent` of the total, a customer other than Consumidor final, no `STORE_CREDIT`, optional `expires_at`),
   `POST /sales/{id}/payments` (installments in the open cash session of the caller's register, on any day or session; when they reach the balance the sale
@@ -43,7 +44,8 @@ never edited), Inventory `StockReservations`. See Upgrade notes before rolling b
   `layaway_min_deposit_percent` (default 20) and `layaway_days` (default 30). Events `sale.layaway_created`, `sale.layaway_payment_recorded` and
   `sale.layaway_cancelled`; error codes `DEPOSIT_TOO_LOW`, `METHOD_NOT_ALLOWED` and `SALE_NOT_PARTIALLY_PAID`. New sensitive permission
   `sales.layaway.cancel` (supervisor and admin). Migrations: Sales `LayawayPartialPayments` (sale columns, `CANCELLED` status, `sales_settings`, and the
-  "SEPARADO" block in the default receipt templates when they were never edited), Inventory `StockReservations`.
+  "SEPARADO" block after the "Saldo pendiente" block of the default receipt templates, edited or not, when that block is still there and the layaway block
+  is not), Inventory `StockReservations`.
 - Loyalty points and coupons (CLI-03). Points: a single program (`GET`/`PATCH /settings/loyalty`, `marketing.coupons.manage`, audited, off by default;
   `amount_per_point`, `point_value`, `min_points_to_redeem`), the append-only `customer_loyalty_entries` ledger (`EARN`, `REDEEM`, `REVERSAL`, `REFUND`,
   `ADJUSTMENT`), `GET /customers/{id}/loyalty` with cursor pagination and `POST /customers/{id}/loyalty/adjustments` (`customers.credit.manage`, reason
@@ -54,7 +56,8 @@ never edited), Inventory `StockReservations`. See Upgrade notes before rolling b
   lock of the coupon (two sales cannot take the last use) and released on void. Receipts show "Puntos ganados" and "Saldo de puntos". Events
   `loyalty.points_earned`, `loyalty.points_redeemed`, `coupon.created`, `coupon.updated` and `coupon.redeemed`; error codes `INSUFFICIENT_POINTS`,
   `COUPON_INVALID` (with a `reason`), `DOCUMENT_DISCOUNT_TAKEN` and `LOYALTY_DISABLED`. Migrations: Customers `LoyaltyPoints`, Sales `LoyaltyAndCoupons`
-  (adds the loyalty block to the default receipt templates when they were never edited).
+  (adds the loyalty block after the layaway block of the default receipt templates, edited or not, when that block is still there and the loyalty block is
+  not).
   A layaway cannot start with a points or coupon discount (`LAYAWAY_DISCOUNT_NOT_ALLOWED`, 409): they are only redeemed at completion, where they could
   have expired or been spent; remove them before starting the layaway. Both ledgers are ordered by a `seq` identity (Customers `LedgerSequence`), a
   customer with a credit balance cannot be anonymized (`CREDIT_BALANCE_OUTSTANDING`, 409), and the loyalty balance stays within +/- 1,000,000,000; a void

@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
+Phase 2, customers and payments: customer credit accounts ("fiado"), layaway with partial payments and stock reservation, and loyalty points with
+coupons.
+
+Breaking changes: none in the HTTP API endpoints (every response change is an added field), with one exception for clients that render receipts: the receipt
+document `ticket_number` can now be null (a layaway has none until it completes). Migrations (forward-only, applied by `pos migrate`): Customers
+`CustomerCreditAccounts`, `LoyaltyPoints`, `LedgerSequence` and `LoyaltyZeroReversal`, Cash `CustomerCreditPaymentEntry`, Sales
+`ReceiptCreditBalanceLine`, `LayawayPartialPayments` and `LoyaltyAndCoupons` (they also update the default 58 and 80 mm receipt templates when they were
+never edited), Inventory `StockReservations`. See Upgrade notes before rolling back.
+
 ### Added
 
 - Customer credit accounts, "fiado" (CLI-04): `credit_enabled` and `credit_limit` per customer (`PUT /customers/{id}/credit`, new permission-gated and
@@ -46,7 +57,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   (adds the loyalty block to the default receipt templates when they were never edited).
   A layaway cannot start with a points or coupon discount (`LAYAWAY_DISCOUNT_NOT_ALLOWED`, 409): they are only redeemed at completion, where they could
   have expired or been spent; remove them before starting the layaway. Both ledgers are ordered by a `seq` identity (Customers `LedgerSequence`), a
-  customer with a credit balance cannot be anonymized (`CREDIT_BALANCE_OUTSTANDING`, 409), and the loyalty balance stays within +/- 1,000,000,000.
+  customer with a credit balance cannot be anonymized (`CREDIT_BALANCE_OUTSTANDING`, 409), and the loyalty balance stays within +/- 1,000,000,000; a void
+  with the balance at that bound writes a `REVERSAL` or `REFUND` of 0 points (Customers `LoyaltyZeroReversal`), so the ledger reconciles row by row.
 
 ### Changed
 
@@ -239,7 +251,8 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The rate limiter stops writing to the database once a client has used its requests of the minute, and the in-memory store keys its counters by window.
 - A card brand of a payment must be exactly one brand name (`VISA,AMEX` and `1` are rejected).
 
-[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/openpos-dev/openpos-backend/releases/tag/v0.1.0

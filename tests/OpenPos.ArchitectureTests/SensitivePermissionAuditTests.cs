@@ -12,7 +12,6 @@ public sealed class SensitivePermissionAuditTests
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> NotImplementedYet = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        [PermissionCodes.PluginsManage] = "API-03 out-of-process plugins (phase 2)",
         [PermissionCodes.SystemKeysManage] = "SEG-04 field-level encryption keys (phase 3)",
     };
 

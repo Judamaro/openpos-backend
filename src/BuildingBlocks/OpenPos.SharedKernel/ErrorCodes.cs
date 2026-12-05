@@ -476,6 +476,39 @@ public static class ErrorCodes
     /// <summary>Error code <c>LOYALTY_DISABLED</c> (the loyalty program is not enabled); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string LoyaltyDisabled = "LOYALTY_DISABLED";
 
+    /// <summary>Error code <c>WEBHOOK_URL_INVALID</c> (the URL of the webhook is not allowed: scheme, credentials or a blocked address); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string WebhookUrlInvalid = "WEBHOOK_URL_INVALID";
+
+    /// <summary>Error code <c>UNKNOWN_EVENT_TYPE</c> (the event type is not in the catalog); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string UnknownEventType = "UNKNOWN_EVENT_TYPE";
+
+    /// <summary>Error code <c>WEBHOOK_NOT_ACTIVE</c> (the webhook is disabled or suspended); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string WebhookNotActive = "WEBHOOK_NOT_ACTIVE";
+
+    /// <summary>Error code <c>DELIVERY_IN_PROGRESS</c> (another delivery of the same event to the webhook is still pending); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string DeliveryInProgress = "DELIVERY_IN_PROGRESS";
+
+    /// <summary>Error code <c>SECRETS_KEY_NOT_CONFIGURED</c> (<c>Integrations:SecretsKey</c> is missing or invalid); maps to <see cref="ErrorType.Unavailable"/>.</summary>
+    public const string SecretsKeyNotConfigured = "SECRETS_KEY_NOT_CONFIGURED";
+
+    /// <summary>Error code <c>PLUGIN_SIGNATURE_INVALID</c> (the signature of the manifest does not verify with any trusted key of the source); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string PluginSignatureInvalid = "PLUGIN_SIGNATURE_INVALID";
+
+    /// <summary>Error code <c>PLUGIN_SETTINGS_INVALID</c> (the settings do not satisfy the settings schema of the plugin; <c>errors[]</c> lists them by path); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string PluginSettingsInvalid = "PLUGIN_SETTINGS_INVALID";
+
+    /// <summary>Error code <c>PLUGIN_INCOMPATIBLE</c> (the plugin does not support the running core version); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string PluginIncompatible = "PLUGIN_INCOMPATIBLE";
+
+    /// <summary>Error code <c>PLUGIN_ALREADY_INSTALLED</c> (the plugin is already installed); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string PluginAlreadyInstalled = "PLUGIN_ALREADY_INSTALLED";
+
+    /// <summary>Error code <c>PLUGIN_OWNED</c> (the webhook belongs to a plugin and is managed through it); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string PluginOwned = "PLUGIN_OWNED";
+
+    /// <summary>Error code <c>PLUGIN_PERMISSION_DENIED</c> (the plugin asks for a permission that does not exist or that would let it escalate); maps to <see cref="ErrorType.Forbidden"/>.</summary>
+    public const string PluginPermissionDenied = "PLUGIN_PERMISSION_DENIED";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -638,6 +671,17 @@ public static class ErrorCodes
         [MethodNotAllowed] = ErrorType.Validation,
         [LayawayDiscountNotAllowed] = ErrorType.Conflict,
         [SaleNotPartiallyPaid] = ErrorType.Conflict,
+        [WebhookUrlInvalid] = ErrorType.Validation,
+        [UnknownEventType] = ErrorType.Validation,
+        [WebhookNotActive] = ErrorType.Conflict,
+        [DeliveryInProgress] = ErrorType.Conflict,
+        [SecretsKeyNotConfigured] = ErrorType.Unavailable,
+        [PluginSignatureInvalid] = ErrorType.Validation,
+        [PluginSettingsInvalid] = ErrorType.Validation,
+        [PluginIncompatible] = ErrorType.Conflict,
+        [PluginAlreadyInstalled] = ErrorType.Conflict,
+        [PluginOwned] = ErrorType.Conflict,
+        [PluginPermissionDenied] = ErrorType.Forbidden,
         [InternalError] = ErrorType.Failure,
     };
 

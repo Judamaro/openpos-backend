@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Integrations.Infrastructure.Persistence;
+
+/// <summary>Applies the EF migrations of the module and then seeds the default plugin registry from <c>Integrations:Plugins:DefaultRegistry</c>, when one is configured.</summary>
+/// <param name="configuration">The configuration.</param>
+internal sealed class IntegrationsModuleMigrator(IConfiguration configuration) : IModuleMigrator
+{
+    /// <summary>Position of the module in the migration order.</summary>
+    public const int Order = 165;
+
+    private readonly EfModuleMigrator<IntegrationsDbContext> _ef = new("Integrations", Order, IntegrationsDbContext.SchemaName);
+
+    /// <inheritdoc />
+    public string Module => "Integrations";
+
+    /// <inheritdoc />
+    int IModuleMigrator.Order => Order;
+
+    /// <inheritdoc />
+    public string? Schema => _ef.Schema;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> KnownMigrations => _ef.KnownMigrations;
+
+    /// <inheritdoc />
+    public async Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        await _ef.MigrateAsync(connectionString, cancellationToken);
+        var options = new IntegrationsOptions();
+        configuration.GetSection(IntegrationsOptions.Section).Bind(options);
+        var registry = options.Plugins.DefaultRegistry;
+        var keys = registry.TrustedKeys.Where(PluginSignature.IsValidPublicKey).ToArray();
+        if (string.IsNullOrWhiteSpace(registry.Url) || keys.Length == 0)
+        {
+            return;
+        }
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await connection.ExecuteAsync(
+            new CommandDefinition(
+                """
+                INSERT INTO integrations.plugin_registry_sources (id, name, url, trusted_keys, enabled, created_at, updated_at, version)
+                SELECT @id, @name, @url, @keys, true, now(), now(), 1
+                WHERE NOT EXISTS (SELECT 1 FROM integrations.plugin_registry_sources WHERE url = @url)
+                """,
+                new { id = Guid.CreateVersion7(), name = string.IsNullOrWhiteSpace(registry.Name) ? "Default registry" : registry.Name.Trim(), url = registry.Url.Trim(), keys },
+                cancellationToken: cancellationToken));
+    }
+
+    /// <inheritdoc />
+    public Task<bool> IsUpToDateAsync(string connectionString, CancellationToken cancellationToken) =>
+        _ef.IsUpToDateAsync(connectionString, cancellationToken);
+}

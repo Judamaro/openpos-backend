@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>OpenPos.Samples.HelloPlugin</RootNamespace>
+    <AssemblyName>OpenPos.Samples.HelloPlugin</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="plugin.json;plugin.json.sig;README.md" />
+    <None Include="test-keys\*.pem" />
+  </ItemGroup>
+</Project>

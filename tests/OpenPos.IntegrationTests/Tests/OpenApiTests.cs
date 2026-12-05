@@ -165,4 +165,29 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         Assert.Contains("reports.cash.read", Conditional("GET", "/api/v1/reports/cash-differences"));
         Assert.Null(OperationOf(document, "GET", "/api/v1/sales/{id:guid}")["x-permission-conditional"]);
     }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/webhooks", "integrations.webhooks.manage", new[] { "WEBHOOK_URL_INVALID", "UNKNOWN_EVENT_TYPE", "SECRETS_KEY_NOT_CONFIGURED" })]
+    [InlineData("PATCH", "/api/v1/webhooks/{id}", "integrations.webhooks.manage", new[] { "WEBHOOK_URL_INVALID", "UNKNOWN_EVENT_TYPE", "PLUGIN_OWNED" })]
+    [InlineData("DELETE", "/api/v1/webhooks/{id}", "integrations.webhooks.manage", new[] { "PLUGIN_OWNED" })]
+    [InlineData("POST", "/api/v1/webhooks/{id}/rotate-secret", "integrations.webhooks.manage", new[] { "SECRETS_KEY_NOT_CONFIGURED", "PLUGIN_OWNED" })]
+    [InlineData("POST", "/api/v1/webhooks/{id}/test", "integrations.webhooks.manage", new[] { "WEBHOOK_NOT_ACTIVE" })]
+    [InlineData("POST", "/api/v1/webhook-deliveries/{id}/redeliver", "integrations.webhooks.manage", new[] { "DELIVERY_IN_PROGRESS", "WEBHOOK_NOT_ACTIVE" })]
+    [InlineData("GET", "/api/v1/events/types", "integrations.webhooks.manage", new[] { "FORBIDDEN" })]
+    [InlineData("POST", "/api/v1/plugins", "plugins.manage", new[] { "PLUGIN_SIGNATURE_INVALID", "PLUGIN_INCOMPATIBLE", "PLUGIN_ALREADY_INSTALLED", "PLUGIN_PERMISSION_DENIED", "WEBHOOK_URL_INVALID", "PROVIDER_UNAVAILABLE" })]
+    [InlineData("POST", "/api/v1/plugins/{id}/upgrade", "plugins.manage", new[] { "PLUGIN_SIGNATURE_INVALID", "PLUGIN_INCOMPATIBLE", "PLUGIN_SETTINGS_INVALID", "PLUGIN_PERMISSION_DENIED" })]
+    [InlineData("PUT", "/api/v1/plugins/{id}/settings", "plugins.manage", new[] { "PLUGIN_SETTINGS_INVALID", "SECRETS_KEY_NOT_CONFIGURED" })]
+    [InlineData("POST", "/api/v1/plugins/{id}/ping", "plugins.manage", new[] { "INVALID_STATE" })]
+    [InlineData("GET", "/api/v1/plugins/registry", "plugins.manage", new[] { "PROVIDER_UNAVAILABLE" })]
+    [InlineData("POST", "/api/v1/plugins/registry-sources", "plugins.manage", new[] { "WEBHOOK_URL_INVALID" })]
+    public async Task Document_DescribesTheIntegrationsEndpoints_WithTheirPermissionAndErrorCodes(string method, string route, string permission, string[] errorCodes)
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, method, route);
+
+        Assert.Equal(permission, operation["x-permission"]!.GetValue<string>());
+        var codes = operation["x-error-codes"]!.AsArray().Select(code => code!.GetValue<string>()).ToList();
+        Assert.All(errorCodes, code => Assert.Contains(code, codes));
+    }
 }

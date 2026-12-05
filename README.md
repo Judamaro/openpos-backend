@@ -78,6 +78,7 @@ openpos-backend
 | Purchasing | `purchasing` | Suppliers and their products, purchase orders, goods receipts that enter the stock |
 | Sales | `sales` | Cart, parked and split sales, pricing engine, discounts, checkout and payments, voids, receipts, printers and print templates |
 | Reporting | `reporting` | Sales and payment facts, reports (sales, payments, margin, inventory valuation), dashboard, asynchronous export jobs |
+| Integrations | `integrations` | Webhook subscriptions and signed deliveries with retries, and out-of-process plugins installed from signed registries (service accounts, hooks, settings) |
 
 Layer and module rules, enforced by `tests/OpenPos.ArchitectureTests` for every `OpenPos.Modules.*` assembly:
 
@@ -312,6 +313,18 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | `payments_daily_facts`, `payments_void_facts` | What was collected per day and method, and the voided amounts |
 | `export_jobs` | id, report, format, status, row_count, asset_id, expires_at (24 hours), claimed_at |
 
+### `integrations`
+
+| Table | Main columns |
+| --- | --- |
+| `webhook_subscriptions` | id, url, description, event_types (`text[]`), secret_encrypted, previous_secret_encrypted, previous_secret_expires_at, status (`ACTIVE`, `DISABLED`, `SUSPENDED`), consecutive_failures, owner_plugin_id (null unless a plugin owns it), deleted_at |
+| `webhook_deliveries` | id, subscription_id, event_id, event_type, entity_key, occurred_at, payload (`jsonb`), status (`PENDING`, `RETRYING`, `SUCCEEDED`, `DEAD`, `CANCELLED`), attempts, next_attempt_at, leased_until, last_response_code, last_error, completed_at; unique `(subscription_id, event_id)` while the delivery is not finished |
+| `webhook_delivery_attempts` | id, delivery_id, attempt, started_at, response_code, response_ms, response_excerpt (first 1024 bytes), error |
+| `plugins` | id (reverse-DNS text), version, status (`ACTIVE`, `DISABLED`, `ERROR`, `UNINSTALLED`), manifest (`jsonb`), manifest_signature, source_id, base_url, settings_encrypted, secret_encrypted, service_user_id, api_key_id, subscription_id, consecutive_hook_timeouts, installed_at, installed_by |
+| `plugin_registry_sources` | id, name, url, trusted_keys (`text[]`, ECDSA P-256 public keys in PEM), enabled |
+
+Secrets (webhook signing secrets, plugin settings) are stored encrypted with AES-256-GCM under `Integrations:SecretsKey`, which never lives in the database.
+
 ## API
 
 All routes live under `/api/v1`. The OpenAPI 3.1 document is served at `/api/v1/openapi.json` and the Scalar UI at `/docs`.
@@ -532,6 +545,26 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | GET, PUT | `/settings/backups` | `system.backups.manage` | Schedule and retention, `If-Match` on PUT |
 | GET | `/system/version` | (public) | Product version, commit and API version |
 | POST | `/system/export-all` | `system.data.export_all` | Queues the full data export; `202` with a job |
+
+### Integrations
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET, POST | `/webhooks` | `integrations.webhooks.manage` | List (cursor pagination, never the secret) and create a subscription; `201` returns the `secret` once. `WEBHOOK_URL_INVALID`, `UNKNOWN_EVENT_TYPE` (422), `SECRETS_KEY_NOT_CONFIGURED` (503); at most 50 subscriptions |
+| GET, PATCH, DELETE | `/webhooks/{id}` | `integrations.webhooks.manage` | One subscription; PATCH `If-Match` (`url`, `description`, `event_types`, `status` `ACTIVE` or `DISABLED`; `ACTIVE` reactivates a suspended one); DELETE is logical. A plugin's own subscription answers `409 PLUGIN_OWNED` |
+| POST | `/webhooks/{id}/rotate-secret` | `integrations.webhooks.manage` | New secret, shown once; the old one keeps signing for 24 hours |
+| POST | `/webhooks/{id}/test` | `integrations.webhooks.manage` | Queues a synthetic `ping` for that subscription only (`202` with the delivery); `409 WEBHOOK_NOT_ACTIVE` when disabled or suspended |
+| GET | `/webhooks/{id}/deliveries` | `integrations.webhooks.manage` | Deliveries with their attempts (`status`, `event_type`), newest first |
+| POST | `/webhook-deliveries/{id}/redeliver` | `integrations.webhooks.manage` | New delivery of the same event (same `X-POS-Event-Id`) for a `DEAD` or `SUCCEEDED` one; `409 DELIVERY_IN_PROGRESS` |
+| GET | `/events/types` | `integrations.webhooks.manage` | Catalog of event types with their `schema_version`, plus `ping` |
+| GET | `/plugins/registry` | `plugins.manage` | Versions offered by the enabled registry sources (`q`), with `installed_version` and compatibility |
+| GET, POST | `/plugins/registry-sources` | `plugins.manage` | Registry sources (index URL and trusted public keys) |
+| GET, DELETE | `/plugins/registry-sources/{id}` | `plugins.manage` | One source; it cannot be deleted while an installed plugin comes from it |
+| GET | `/plugins`, `/plugins/{id}` | `plugins.manage` | Installed plugins with manifest, status and `ui_extensions` |
+| POST | `/plugins` | `plugins.manage` | Installs `{ id, version, source_id, base_url, approved_permissions }`; `201` returns `api_key` and `signing_secret` once |
+| POST | `/plugins/{id}/enable`, `/disable`, `/upgrade`, `/ping` | `plugins.manage` | Lifecycle; upgrade takes `{ version, approved_permissions }`; ping calls the `Diagnostics.ping` hook (3 s limit) |
+| DELETE | `/plugins/{id}?purge=false` | `plugins.manage` | Uninstalls; `purge=true` also drops the settings and the record |
+| GET, PUT | `/plugins/{id}/settings` | `plugins.manage` | Settings validated against the manifest's `settings_schema`; PUT `If-Match`; `x-secret` fields come back as `null` with `<field>_set: true` |
 
 ### Conventions
 
@@ -1224,6 +1257,40 @@ sequenceDiagram
     end
 ```
 
+### Webhook delivery
+
+Fan-out inside the outbox transaction, sending outside it. The worker leases due deliveries with `FOR UPDATE SKIP LOCKED`, so replicas never send the same one twice.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Outbox as Worker (OutboxProcessor)
+    participant DB as PostgreSQL
+    participant Sender as Worker (delivery loop)
+    participant Receiver as Receiver endpoint
+
+    Outbox->>DB: BEGIN, dispatch the event to the module handlers
+    Outbox->>DB: INSERT integrations.webhook_deliveries, one per ACTIVE subscription that matches (unique subscription_id + event_id)
+    Outbox->>DB: UPDATE outbox SET dispatched_at, COMMIT
+    loop Every DeliveryPollInterval (2 s) when idle
+        Sender->>DB: UPDATE deliveries SET leased_until = now + 30 s WHERE due, no earlier unfinished delivery of the same entity_key, subscription ACTIVE (SKIP LOCKED)
+        Sender->>Receiver: POST event envelope, X-POS-Signature v1=HMAC(secret, timestamp.body), 10 s timeout (outside any transaction)
+        alt 2xx
+            Sender->>DB: attempt logged, delivery SUCCEEDED, consecutive_failures = 0
+        else Failure (timeout, network, blocked address, 3xx, 4xx, 5xx)
+            Sender->>DB: attempt logged, consecutive_failures + 1
+            alt Attempts left (7 in total)
+                Sender->>DB: RETRYING, next_attempt_at = now + 30 s, 2 min, 10 min, 1 h, 6 h or 24 h (+/- 20 %)
+            else Last attempt
+                Sender->>DB: DEAD (manual redeliver only)
+            end
+            opt consecutive_failures reaches 50
+                Sender->>DB: subscription SUSPENDED, audit integrations.webhook.suspended, event webhook.suspended
+            end
+        end
+    end
+```
+
 ### Product CSV import
 
 `POST /api/v1/imports/products`, `GET /api/v1/imports/{id}` and `POST /api/v1/imports/{id}/apply`. Validation and application run in the Worker
@@ -1371,6 +1438,144 @@ sequenceDiagram
     Note over Admin,API: With Backups:RestartAfterRestore the API stops itself 2 seconds later so the orchestrator restarts it
 ```
 
+## Webhooks
+
+Webhooks deliver the events of the outbox to external HTTPS endpoints, at least once, signed, with retries and a dead-letter queue (API-02). They are
+managed with `integrations.webhooks.manage` (see [Integrations](#integrations) in the API tables) and need `Integrations:SecretsKey` (below).
+
+**Subscriptions.** `POST /api/v1/webhooks` takes `url` (HTTPS, at most 2048 characters, no credentials in it), `description` (at most 200) and
+`event_types` (1 to 100 entries of `GET /events/types`; a prefix wildcard such as `sale.*` or `*` for everything is accepted). An unknown type is
+`422 UNKNOWN_EVENT_TYPE` and a URL whose host is, or resolves to, a blocked address is `422 WEBHOOK_URL_INVALID`. The server generates the secret
+(`whsec_` plus 32 random bytes in base64url), returns it **once** in the `201` (or when rotating) and stores it encrypted. Status is `ACTIVE`,
+`DISABLED` or `SUSPENDED`; a disabled or deleted subscription cancels its pending deliveries.
+
+**Event envelope.** The body of every delivery is the event as stored in the outbox, with the payload in snake_case:
+
+```json
+{ "id": "0190a1b2-0000-7000-8000-000000000001", "type": "sale.completed", "occurred_at": "2023-11-14T22:13:20.0000000Z", "branch_id": null,
+  "actor_id": null, "schema_version": 1, "payload": { "sale_id": "s-1", "total": "12500.0000" } }
+```
+
+**Request.** `POST <url>` with `Content-Type: application/json` and these headers:
+
+| Header | Value |
+| --- | --- |
+| `X-POS-Event-Id` | Id of the event; the same on every retry and on a redelivery. Receivers deduplicate on it |
+| `X-POS-Event-Type` | Event type, for example `sale.completed` |
+| `X-POS-Delivery-Id` | Id of this delivery |
+| `X-POS-Timestamp` | Unix time in seconds |
+| `X-POS-Signature` | `v1=<hex>` where `<hex>` is `HMAC-SHA256(secret, timestamp + "." + body)` in lower-case hexadecimal. During the 24 hours after a rotation it carries two signatures, `v1=<new>,v1=<previous>`: accept the request when any of them matches |
+
+**Verifying the signature.** Use the raw body bytes exactly as received, recompute the HMAC with your secret and compare in constant time; reject
+timestamps that are too old (five minutes is a sensible window). Reference example, checked byte for byte by the test
+`WebhookSignerTests.Sign_ReferenceExample_MatchesTheDocumentedSignature`:
+
+| Item | Value |
+| --- | --- |
+| secret | `whsec_test_secret` |
+| `X-POS-Timestamp` | `1700000000` |
+| body | `{"id":"0190a1b2-0000-7000-8000-000000000001","type":"sale.completed","occurred_at":"2023-11-14T22:13:20.0000000Z","branch_id":null,"actor_id":null,"schema_version":1,"payload":{"sale_id":"s-1","total":"12500.0000"}}` |
+| signed text | `1700000000.` followed by the body |
+| expected signature | `a5c3307227bab15418853a7758e544f3600a68efe45f1f8a3b9c56d743870eb0` |
+| with the previous secret `whsec_previous_secret` | `116ae8b33c01bf49755b281eb0718857cefbc78369b890452e6541779e92b5ae` (the header then reads `v1=a5c3...0eb0,v1=116a...5ae`) |
+
+```bash
+printf '%s' '1700000000.{"id":"0190a1b2-0000-7000-8000-000000000001","type":"sale.completed","occurred_at":"2023-11-14T22:13:20.0000000Z","branch_id":null,"actor_id":null,"schema_version":1,"payload":{"sale_id":"s-1","total":"12500.0000"}}' \
+  | openssl dgst -sha256 -hmac 'whsec_test_secret'
+```
+
+**Success, retries and dead letter.** Any `2xx` within 10 seconds is a success; a timeout, network error, blocked address at connect time, `3xx` (redirects
+are never followed), `4xx` or `5xx` is a failure. A delivery gets up to 7 attempts (the first and 6 retries) waiting 30 s, 2 min, 10 min, 1 h, 6 h
+and 24 h, each with +/- 20 % jitter; after the last failure it is `DEAD` and only a manual `POST /webhook-deliveries/{id}/redeliver` sends it again.
+Every attempt is logged (status, response code and time, the first 1024 bytes of the answer, error) and finished deliveries are purged after 30 days.
+
+**Suspension.** Each failed attempt adds one to the subscription's `consecutive_failures` and a success resets it. At 50 the subscription becomes
+`SUSPENDED`: its pending deliveries wait (they are neither attempted nor dropped), `integrations.webhook.suspended` is audited and the event
+`webhook.suspended` is published. `PATCH` with `status` `ACTIVE` resets the counter and resumes the queue.
+
+**Ordering and duplicates.** Delivery is at least once. Order is guaranteed per entity and subscription: a delivery is not attempted while an earlier
+one of the same subscription and `entity_key` is still `PENDING` or `RETRYING`. The `entity_key` is the value of the `<prefix>_id` property of the
+payload (`sale.completed` uses `sale_id`, `customer.updated` uses `customer_id`), or the event id when there is none (no ordering). A `DEAD` delivery does not
+block the next ones. Receivers must deduplicate on `X-POS-Event-Id`.
+
+**SSRF protection.** Outbound calls use a dedicated HTTP client without redirects and a connect callback that resolves DNS and refuses loopback,
+private, link-local, CGNAT, multicast and unspecified addresses at the moment of connecting (so DNS rebinding does not help). The URL check at creation
+rejects the same hosts with `WEBHOOK_URL_INVALID`.
+
+**Configuration.**
+
+| Key | Purpose |
+| --- | --- |
+| `Integrations__SecretsKey` | AES-256 key, base64 of 32 bytes (`openssl rand -base64 32`), never stored in the database. Without it creating or rotating a secret answers `503 SECRETS_KEY_NOT_CONFIGURED`, deliveries already queued wait without consuming retries, and a warning is logged at startup |
+| `Integrations__AllowPrivateNetworks` | `true` lets webhooks and plugins reach loopback and private networks (on-premise receivers, tests). Default `false` |
+| `Integrations__AllowInsecureHttp` | `true` accepts `http://` URLs; honored in Development only |
+
+## Plugins
+
+A plugin is an HTTP service that the administrator deploys; the core never loads third-party code. It is installed from a signed registry, gets its own
+service account with exactly the permissions the administrator approved, receives events as signed webhooks, and can implement hooks the core calls
+over HTTP (API-03). Everything is behind `plugins.manage` and audited. The working example is [`samples/hello-plugin`](samples/hello-plugin).
+
+**Manifest (`plugin.json`).**
+
+| Field | Rule |
+| --- | --- |
+| `id` | Reverse-DNS identifier, `^[a-z0-9]+(\.[a-z0-9-]+)+$`, at most 100 characters (`co.openpos.hello`) |
+| `name`, `version` (SemVer 2.0), `author`, `license`, `homepage?`, `description?` | Metadata |
+| `core_compat` | Range of core versions, for example `>=0.5.0 <1.0.0` (operators `>= > <= < =`, `^`, `~`) |
+| `permissions` | Permission codes the plugin asks for; the install must approve exactly this list |
+| `events` | Event types (or wildcards) it subscribes to; delivered to `events_path` (default `/pos/events`) |
+| `hooks` | Contracts it implements (`Diagnostics`, later `PaymentProvider`, `FiscalProvider`, `ReceiptChannel`) with `blocking` per operation |
+| `settings_schema` | JSON Schema (draft 2020-12) of its settings; `"x-secret": true` marks fields that are never returned |
+| `ui_extensions` | Free list that the core stores and exposes to the frontend |
+
+**Signing.** The manifest is signed byte for byte, so do not reformat it after signing. The signature is base64 of an ECDSA P-256 / SHA-256
+signature of the exact bytes of the file (what `openssl dgst -sha256 -sign` produces; see the sample's README for the commands). A registry source
+lists the public keys it trusts (PEM); a manifest is accepted when any of them verifies it, otherwise `422 PLUGIN_SIGNATURE_INVALID`.
+
+**Registry.** A source is the HTTPS URL of a JSON index, fetched with the outbound client (SSRF rules included) and cached for 5 minutes. There is no
+default registry (the project does not publish one yet); `Integrations__Plugins__DefaultRegistry__Name`, `__Url` and `__TrustedKeys__0` seed one at startup.
+
+```json
+{ "plugins": [ { "id": "co.openpos.hello", "name": "Hello plugin", "description": "...",
+  "versions": [ { "version": "1.0.0", "core_compat": ">=0.4.0 <1.0.0", "manifest_url": "https://example.org/hello/plugin.json", "signature": "<base64>" } ] } ] }
+```
+
+**Install, upgrade, uninstall.**
+
+1. `POST /api/v1/plugins` with `{ id, version, source_id, base_url, approved_permissions }` downloads the manifest and checks the signature, that `id`
+   and `version` match, `core_compat` against the running core (`409 PLUGIN_INCOMPATIBLE`; development builds compare without the prerelease) and that
+   `approved_permissions` equals `permissions` (`422 VALIDATION_FAILED` with the difference). A permission that does not exist, or that would allow
+   escalation (`plugins.manage`, `integrations.*`, `roles.manage`, `users.create`, `users.update`, `system.keys.manage`), is `403 PLUGIN_PERMISSION_DENIED`.
+   `base_url` goes through the same SSRF validation as a webhook URL; an installed plugin is `409 PLUGIN_ALREADY_INSTALLED`.
+2. In one transaction it creates the service account `plugin:<id>` (no password or PIN) with an immutable system role `plugin:<id>` holding exactly the approved
+   permissions, an API key, a signing secret and, when the plugin declares events, its own webhook subscription (`owner_plugin_id`, URL
+   `base_url + events_path`, same secret). The `201` returns `api_key` (`pos_sk_...`, for the plugin to call the core) and `signing_secret` once. A call
+   with that key to anything outside the approved permissions is `403`. The plugin's subscription cannot be edited or deleted through `/webhooks` (`409 PLUGIN_OWNED`).
+3. Status is `ACTIVE`, `DISABLED`, `ERROR` or `UNINSTALLED`. `disable` disables the account (its key gets `401`) and the subscription; `enable` reverses it.
+   A plugin goes to `ERROR` when its subscription is suspended or a blocking hook times out 5 times in a row; `enable` recovers it.
+4. `POST /plugins/{id}/upgrade` with `{ version, approved_permissions }` repeats the checks, moves the role to the new permissions, keeps the account, key,
+   secret and settings, and revalidates the settings against the new schema (`422 PLUGIN_SETTINGS_INVALID` leaves everything as it was).
+5. `DELETE /plugins/{id}` revokes the key, disables the account, deletes the subscription and leaves the plugin `UNINSTALLED` with its settings, so a
+   reinstall recovers them; `?purge=true` also deletes the settings and the record. The data a plugin keeps in its own service is its own.
+
+**Settings.** `GET`/`PUT /plugins/{id}/settings` validate against `settings_schema` (`422 PLUGIN_SETTINGS_INVALID` lists the errors by path), store the
+document encrypted, and return `x-secret` fields as `null` with `"<field>_set": true`; a PUT that omits a secret field keeps the stored value.
+
+**Hooks and lifecycle calls.** The core calls `POST {base_url}/pos/hooks/{contract}/{operation}` with `{ id, plugin_id, contract, operation, payload }`, signed
+like a webhook (same `X-POS-*` headers) and with a 3 second timeout. An inactive plugin, or one without the contract, counts as "no provider". When a
+**blocking** operation times out or fails, the core operation answers `504 PLUGIN_HOOK_TIMEOUT` or `503 PROVIDER_UNAVAILABLE`; a non-blocking one is
+logged and the operation continues. This release ships the `Diagnostics.ping` contract only (`POST /plugins/{id}/ping` returns latency and the answer,
+or `TIMEOUT`/`FAILED`); the concrete contracts arrive with their features. The core also notifies `POST {base_url}/pos/lifecycle` with
+`{ "event": "installed|enabled|disabled|upgraded|uninstalled|settings_changed", "purge": false }` (signed, never blocking).
+
+**Verifying calls in the plugin.** Events, hooks and lifecycle calls use the same signature as webhooks, with the plugin's `signing_secret`; the sample
+shows the check in `RequestSignature.cs`.
+
+**Sample.** [`samples/hello-plugin`](samples/hello-plugin) is an ASP.NET minimal API (AGPL) that verifies the signature, records `sale.completed`, answers
+`Diagnostics.ping` and ships a `plugin.json` signed with a test key (the private key is public: never trust that key in production). The integration tests
+start it in Kestrel with a local registry index and `Integrations:AllowPrivateNetworks=true` and walk through the whole lifecycle.
+
 ## Health checks
 
 | Endpoint | Checks | Used by |
@@ -1406,6 +1611,9 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `Outbox__BatchSize`, `Outbox__MaxAttempts`, `Outbox__PollInterval`, `Outbox__BaseRetryDelay`, `Outbox__MaxRetryDelay` | Worker outbox dispatch: 50 events per pass, 10 attempts, 1 s poll, backoff from 5 s up to 5 min |
 | `Security__PasswordHashing__MemoryKiB`, `__Iterations`, `__Parallelism` | Argon2id cost (19456 KiB, 2, 1) |
 | `Reporting__SyncExportMaxRows`, `Reporting__VerificationDays` | Rows above which an export becomes an asynchronous job (10,000) and the days checked by the facts verification job (3) |
+| `Integrations__SecretsKey` | AES-256 key (base64 of 32 bytes) that encrypts webhook and plugin secrets. Never stored in the database; without it secrets cannot be created and deliveries wait (see [Webhooks](#webhooks)) |
+| `Integrations__AllowPrivateNetworks`, `Integrations__AllowInsecureHttp` | Let outbound calls reach private networks (default `false`) and accept `http://` URLs (Development only) |
+| `Integrations__Plugins__DefaultRegistry__Name`, `__Url`, `__TrustedKeys__0` | Optional plugin registry source seeded at startup |
 | `Catalog__ScaleBarcodes__*` | Scale (weighted) barcode layout: `Enabled`, `ItemLength`, `ValueLength`, `ValidateCheckDigit` and the list of `Prefixes` |
 | `Serilog__MinimumLevel__Default` | Log level |
 
@@ -1417,6 +1625,7 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `OPENPOS_APP_PASSWORD` | Password of the restricted `openpos_app` login role the `api` and `worker` run as (required, different from the owner's) |
 | `JWT_SIGNING_KEY` | `Jwt__SigningKey` (required; rotating it invalidates every access token) |
 | `BACKUPS__ENCRYPTIONKEY`, `AUDIT__ARCHIVESIGNINGKEY` | `Backups__EncryptionKey` and `Audit__ArchiveSigningKey` (optional for compose to start, but see [Secrets](#secrets)) |
+| `INTEGRATIONS__SECRETSKEY`, `INTEGRATIONS__ALLOWPRIVATENETWORKS` | `Integrations__SecretsKey` and `Integrations__AllowPrivateNetworks` (see [Webhooks](#webhooks)) |
 | `API_PORT`, `CORS_ORIGIN_0`, `LOG_LEVEL` | Published port (8080), allowed origin, log level |
 | `OPENPOS_VERSION`, `OPENPOS_API_IMAGE`, `OPENPOS_WORKER_IMAGE` | Image tag and names |
 
@@ -1438,9 +1647,11 @@ Set these in `.env` before the first `docker compose up`. Generate each value; n
 | `JWT_SIGNING_KEY` | HS256 key that signs and verifies access tokens. Anyone holding it can forge a token for any user | Yes: compose refuses to start; the API refuses a key under 32 bytes | `openssl rand -base64 48` |
 | `BACKUPS__ENCRYPTIONKEY` | AES-256 key that encrypts every backup, base64 of exactly 32 bytes. Never stored in the database | Compose starts without it, but **backups (scheduled and manual) refuse to run** | `openssl rand -base64 32` |
 | `AUDIT__ARCHIVESIGNINGKEY` | HMAC-SHA256 key that signs the archived audit months, at least 32 characters | Compose starts without it, but audit partitions are **not archived** (the worker logs a warning) | `openssl rand -base64 32` |
+| `INTEGRATIONS__SECRETSKEY` | AES-256 key that encrypts webhook signing secrets and plugin settings, base64 of exactly 32 bytes. Never stored in the database | Compose starts without it, but **webhooks and plugins cannot be created or configured** and queued deliveries wait | `openssl rand -base64 32` |
 
 - The two database passwords go inside a connection string, so they must not contain `;` or `=`. `openssl rand -hex` never produces them; base64 output can (`=`), so do not use it for these two.
 - Keep a copy of `BACKUPS__ENCRYPTIONKEY` outside the server (a password manager): without it no backup can be restored, and a backup always needs the key it was made with.
+- Keep a copy of `INTEGRATIONS__SECRETSKEY` too: losing it makes the stored webhook secrets and plugin settings unreadable (rotate the secrets and re-enter the settings).
 - Rotating `JWT_SIGNING_KEY` signs everyone out. Rotating `OPENPOS_APP_PASSWORD` is editing `.env` and running `docker compose up -d` again (`migrate` reapplies it).
 
 | Service | What it does |
@@ -1448,7 +1659,7 @@ Set these in `.env` before the first `docker compose up`. Generate each value; n
 | `db` | PostgreSQL 17 (`postgres:17-alpine`) with a `pg_isready` healthcheck |
 | `migrate` | One-shot job (`pos migrate`): connects as the database owner under a PostgreSQL advisory lock, applies the migrations of every module and gives the restricted `openpos_app` role its password |
 | `api` | ASP.NET Core API on port 8080 as `openpos_app`; starts after `migrate` completed; healthcheck on `/health/ready`. Also ships the `pos` CLI under `/app/cli` |
-| `worker` | Outbox dispatcher and scheduled jobs (backups, audit chain verification, audit archive and partitions, CSV imports, export jobs, draft purge, statistics verification); starts when `api` is healthy |
+| `worker` | Outbox dispatcher and scheduled jobs (backups, audit chain verification, audit archive and partitions, CSV imports, export jobs, draft purge, statistics verification, webhook delivery and its 30-day purge); starts when `api` is healthy |
 
 | What | Where |
 | --- | --- |
@@ -1580,7 +1791,7 @@ dotnet test --solution OpenPos.slnx
 | Project | Container | Covers |
 | --- | --- | --- |
 | `OpenPos.SharedKernel.Tests` | no | Value objects, rounding, barcode check digits, Luhn and PAN redaction, phone normalization, error catalog |
-| `OpenPos.Modules.<Module>.Tests` (Identity, Organization, Catalog, Inventory, Cash, Customers, Purchasing, Sales, Reporting, Platform) | no | Domain and application rules of each module: policies, aggregates and state machines, the stock ledger, the expected-cash formula, the CSV import planner, backup retention and the encrypted file format, business-day cuts |
+| `OpenPos.Modules.<Module>.Tests` (Identity, Organization, Catalog, Inventory, Cash, Customers, Purchasing, Sales, Reporting, Platform, Integrations) | no | Domain and application rules of each module: policies, aggregates and state machines, the stock ledger, the expected-cash formula, the CSV import planner, backup retention and the encrypted file format, business-day cuts |
 | `OpenPos.ArchitectureTests` | no | The dependency rules above, endpoint access metadata, card-data names, sealed handlers, audited sensitive permissions, event payloads |
 | `OpenPos.IntegrationTests` | yes | The real API host over PostgreSQL: dispatcher pipeline, idempotency, outbox/inbox, audit chain, Problem Details, authorization, least-privilege role, setup, auth, catalog, inventory, cash, sales, reporting, backups and restore, OpenAPI coverage, rate limiting |
 
@@ -1619,7 +1830,7 @@ target is missed. Results go to `BenchmarkDotNet.Artifacts/` (ignored by git).
 Every module has its own `DbContext` and migrations history in its schema. Migrations run at startup when `Database:MigrateOnStartup` is `true`
 (the default for a local run) or, in compose, in the one-shot `migrate` job (`pos migrate`). In both cases `MigrationRunner` takes a PostgreSQL
 advisory lock, so concurrent replicas never migrate at once, applies the modules in order (Platform, Organization, Identity, Catalog, Inventory, Cash,
-Customers, Purchasing, Sales, Reporting) and sets the `openpos_app` password when `Database:AppRolePassword` is given. `/health/ready` is unhealthy while a migration is pending.
+Customers, Purchasing, Sales, Reporting, Integrations) and sets the `openpos_app` password when `Database:AppRolePassword` is given. `/health/ready` is unhealthy while a migration is pending.
 
 Create a migration from the repository root (needs `dotnet tool restore`, which installs the pinned `dotnet-ef`). The module's Infrastructure project is also the startup project, and each one has a design-time factory:
 
@@ -1631,7 +1842,7 @@ dotnet ef migrations add <Name> \
   --output-dir Persistence/Migrations
 ```
 
-Replace `Sales` with the module (`Platform`, `Organization`, `Identity`, `Catalog`, `Inventory`, `Cash`, `Customers`, `Purchasing`, `Sales` or `Reporting`) and `SalesDbContext` with its context.
+Replace `Sales` with the module (`Platform`, `Organization`, `Identity`, `Catalog`, `Inventory`, `Cash`, `Customers`, `Purchasing`, `Sales`, `Reporting` or `Integrations`) and `SalesDbContext` with its context.
 
 ## Code style
 

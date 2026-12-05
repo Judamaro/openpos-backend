@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="..\..\src\Hosts\OpenPos.Api\OpenPos.Api.csproj" />
+    <ProjectReference Include="..\..\samples\hello-plugin\OpenPos.Samples.HelloPlugin.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />

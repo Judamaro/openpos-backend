@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Same module list as the hosts (migrations and handlers of every module must be known to the CLI).
-IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller(), new CashModuleInstaller(), new CustomersModuleInstaller(), new PurchasingModuleInstaller(), new SalesModuleInstaller(), new ReportingModuleInstaller()];
+IModuleInstaller[] modules = [new PlatformModuleInstaller(), new OrganizationModuleInstaller(), new IdentityModuleInstaller(), new CatalogModuleInstaller(), new InventoryModuleInstaller(), new CashModuleInstaller(), new CustomersModuleInstaller(), new PurchasingModuleInstaller(), new SalesModuleInstaller(), new ReportingModuleInstaller(), new IntegrationsModuleInstaller()];
 
 // Commands of the operator. They talk to the database and the folders directly (never to the API), so they work with the API stopped.
 var root = new RootCommand("OpenPOS command line: operational tasks for self-hosters.");

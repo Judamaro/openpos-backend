@@ -69,6 +69,8 @@ services:
       Backups__Path: /data/backups
       Backups__EncryptionKey: ${BACKUPS__ENCRYPTIONKEY:-}
       Audit__ArchiveSigningKey: ${AUDIT__ARCHIVESIGNINGKEY:-}
+      Integrations__SecretsKey: ${INTEGRATIONS__SECRETSKEY:-}
+      Integrations__AllowPrivateNetworks: ${INTEGRATIONS__ALLOWPRIVATENETWORKS:-false}
       Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:-http://localhost:3000}
       Serilog__MinimumLevel__Default: ${LOG_LEVEL:-Information}
     ports:
@@ -100,6 +102,8 @@ services:
       Backups__Path: /data/backups
       Backups__EncryptionKey: ${BACKUPS__ENCRYPTIONKEY:-}
       Audit__ArchiveSigningKey: ${AUDIT__ARCHIVESIGNINGKEY:-}
+      Integrations__SecretsKey: ${INTEGRATIONS__SECRETSKEY:-}
+      Integrations__AllowPrivateNetworks: ${INTEGRATIONS__ALLOWPRIVATENETWORKS:-false}
       ConnectionStrings__Default: *app-connection
       Database__MigrateOnStartup: "false"
       Serilog__MinimumLevel__Default: ${LOG_LEVEL:-Information}

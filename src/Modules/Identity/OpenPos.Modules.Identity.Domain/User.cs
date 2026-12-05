@@ -122,6 +122,20 @@ public sealed partial class User : AggregateRoot<Guid>
         };
     }
 
+    /// <summary>Creates the service account of a plugin (API-03): username <c>plugin:&lt;id&gt;</c>, no usable password and no PIN.</summary>
+    /// <param name="pluginId">The plugin id.</param>
+    /// <param name="passwordHash">An unusable placeholder in place of a password hash.</param>
+    /// <returns>The new service account.</returns>
+    public static User CreateForPlugin(string pluginId, string passwordHash) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            Username = Role.PluginCodePrefix + pluginId,
+            FullName = "Plugin " + pluginId,
+            PasswordHash = passwordHash,
+            IsServiceAccount = true,
+        };
+
     /// <summary>Applies a profile change and returns the names of the fields that changed.</summary>
     /// <param name="fullName">The new full name, or null to keep it.</param>
     /// <param name="email">The new email, or null to keep it (an empty value clears it).</param>

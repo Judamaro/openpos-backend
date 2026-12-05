@@ -21,9 +21,9 @@ public static class RoleErrors
     /// <returns>VALIDATION_FAILED on <c>name</c>.</returns>
     public static Error InvalidName() => Error.Validation("name", "is required and at most 100 characters");
 
-    /// <summary>The administrator role cannot be modified.</summary>
+    /// <summary>The administrator role and the roles of plugins cannot be modified.</summary>
     /// <returns>SYSTEM_ROLE_IMMUTABLE.</returns>
-    public static Error AdminImmutable() => Error.From(ErrorCodes.SystemRoleImmutable, detail: "The admin role cannot be modified");
+    public static Error AdminImmutable() => Error.From(ErrorCodes.SystemRoleImmutable, detail: "The admin role and the plugin roles cannot be modified");
 
     /// <summary>System roles cannot be deleted.</summary>
     /// <returns>SYSTEM_ROLE_IMMUTABLE.</returns>

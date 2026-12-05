@@ -47,6 +47,7 @@ public static class DependencyInjection
 
         // Platform ports implemented over platform.* tables.
         _ = GetRegistry(services);
+        services.AddSingleton<IIntegrationEventCatalog, IntegrationEventCatalog>();
         services.AddScoped<IEventBus, OutboxEventBus>();
         services.AddSingleton<IOutboxProcessor, OutboxProcessor>();
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
@@ -156,12 +157,24 @@ public static class DependencyInjection
         return services;
     }
 
-    /// <summary>Hosted services of the worker: outbox dispatch loop and the scheduled-job runner.</summary>
+    /// <summary>Registers a loop that the worker host runs continuously (see <see cref="IWorkerLoop"/>).</summary>
+    /// <typeparam name="TLoop">The loop implementation (a singleton: it opens its own scopes).</typeparam>
+    /// <param name="services">The service collection to extend.</param>
+    /// <returns>The same <paramref name="services"/> instance, for chaining.</returns>
+    public static IServiceCollection AddWorkerLoop<TLoop>(this IServiceCollection services)
+        where TLoop : class, IWorkerLoop
+    {
+        services.AddSingleton<IWorkerLoop, TLoop>();
+        return services;
+    }
+
+    /// <summary>Hosted services of the worker: outbox dispatch loop, the module loops and the scheduled-job runner.</summary>
     /// <param name="services">The service collection to extend.</param>
     /// <returns>The same <paramref name="services"/> instance, for chaining.</returns>
     public static IServiceCollection AddOpenPosBackgroundServices(this IServiceCollection services)
     {
         services.AddHostedService<OutboxDispatcherService>();
+        services.AddHostedService<WorkerLoopRunner>();
         services.AddHostedService<ScheduledJobRunner>();
         return services;
     }

@@ -128,6 +128,11 @@
   <data name="PIN_LOCKED_ON_TERMINAL" xml:space="preserve"><value>PIN temporarily locked on this terminal</value></data>
   <data name="PROVIDER_UNAVAILABLE" xml:space="preserve"><value>The provider is unavailable</value></data>
   <data name="PLUGIN_HOOK_TIMEOUT" xml:space="preserve"><value>The plugin hook timed out</value></data>
+  <data name="WEBHOOK_URL_INVALID" xml:space="preserve"><value>The webhook URL is not valid or points to a blocked address</value></data>
+  <data name="UNKNOWN_EVENT_TYPE" xml:space="preserve"><value>The event type is not in the catalog</value></data>
+  <data name="WEBHOOK_NOT_ACTIVE" xml:space="preserve"><value>The webhook is not active</value></data>
+  <data name="DELIVERY_IN_PROGRESS" xml:space="preserve"><value>Another delivery of this event to the webhook is still pending</value></data>
+  <data name="SECRETS_KEY_NOT_CONFIGURED" xml:space="preserve"><value>The integrations secrets key is not configured</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Internal server error</value></data>
   <data name="BRANCH_CODE_TAKEN" xml:space="preserve"><value>The branch code is already in use</value></data>
   <data name="REGISTER_CODE_TAKEN" xml:space="preserve"><value>The register code is already in use in the branch</value></data>

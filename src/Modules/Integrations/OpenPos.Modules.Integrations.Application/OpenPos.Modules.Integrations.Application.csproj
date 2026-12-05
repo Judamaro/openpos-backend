@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\OpenPos.Modules.Integrations.Domain\OpenPos.Modules.Integrations.Domain.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Integrations.Contracts\OpenPos.Modules.Integrations.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPos.Modules.Integrations.Tests" />
+    <InternalsVisibleTo Include="OpenPos.Modules.Integrations.Infrastructure" />
+  </ItemGroup>
+</Project>

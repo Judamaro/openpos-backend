@@ -476,6 +476,21 @@ public static class ErrorCodes
     /// <summary>Error code <c>LOYALTY_DISABLED</c> (the loyalty program is not enabled); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string LoyaltyDisabled = "LOYALTY_DISABLED";
 
+    /// <summary>Error code <c>WEBHOOK_URL_INVALID</c> (the URL of the webhook is not allowed: scheme, credentials or a blocked address); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string WebhookUrlInvalid = "WEBHOOK_URL_INVALID";
+
+    /// <summary>Error code <c>UNKNOWN_EVENT_TYPE</c> (the event type is not in the catalog); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string UnknownEventType = "UNKNOWN_EVENT_TYPE";
+
+    /// <summary>Error code <c>WEBHOOK_NOT_ACTIVE</c> (the webhook is disabled or suspended); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string WebhookNotActive = "WEBHOOK_NOT_ACTIVE";
+
+    /// <summary>Error code <c>DELIVERY_IN_PROGRESS</c> (another delivery of the same event to the webhook is still pending); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string DeliveryInProgress = "DELIVERY_IN_PROGRESS";
+
+    /// <summary>Error code <c>SECRETS_KEY_NOT_CONFIGURED</c> (<c>Integrations:SecretsKey</c> is missing or invalid); maps to <see cref="ErrorType.Unavailable"/>.</summary>
+    public const string SecretsKeyNotConfigured = "SECRETS_KEY_NOT_CONFIGURED";
+
     /// <summary>Error code <c>INTERNAL_ERROR</c> (internal error); maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string InternalError = "INTERNAL_ERROR";
 
@@ -638,6 +653,11 @@ public static class ErrorCodes
         [MethodNotAllowed] = ErrorType.Validation,
         [LayawayDiscountNotAllowed] = ErrorType.Conflict,
         [SaleNotPartiallyPaid] = ErrorType.Conflict,
+        [WebhookUrlInvalid] = ErrorType.Validation,
+        [UnknownEventType] = ErrorType.Validation,
+        [WebhookNotActive] = ErrorType.Conflict,
+        [DeliveryInProgress] = ErrorType.Conflict,
+        [SecretsKeyNotConfigured] = ErrorType.Unavailable,
         [InternalError] = ErrorType.Failure,
     };
 

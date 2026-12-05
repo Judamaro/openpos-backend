@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Integrations\OpenPos.Modules.Integrations.Domain\OpenPos.Modules.Integrations.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Integrations\OpenPos.Modules.Integrations.Application\OpenPos.Modules.Integrations.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Integrations\OpenPos.Modules.Integrations.Infrastructure\OpenPos.Modules.Integrations.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

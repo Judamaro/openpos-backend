@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+global using System.Net;
+global using System.Text;
+global using System.Text.Json;
+global using Microsoft.Extensions.Hosting;
+global using Microsoft.Extensions.Options;
+global using NSubstitute;
+global using Xunit;
+global using OpenPos.Modules.Integrations.Domain;
+global using OpenPos.Modules.Integrations.Infrastructure.Delivery;
+global using OpenPos.Modules.Integrations.Infrastructure.Services;
+global using OpenPos.SharedKernel;
+global using OpenPos.SharedKernel.Results;

@@ -5,7 +5,8 @@ namespace OpenPos.Infrastructure.Outbox;
 /// <summary>
 /// Delivers outbox events to <see cref="IIntegrationEventHandler{TPayload}"/>s. Each event is processed in its own
 /// transaction and scope: <c>SELECT ... FOR UPDATE SKIP LOCKED</c> (so replicas never share an event), inbox rows
-/// give per-handler idempotency, and a failure rolls the handler effects back and schedules a retry with backoff.
+/// give per-handler idempotency, and a failure rolls the handler effects back and schedules a retry with backoff. Every
+/// <see cref="IOutboxEventObserver"/> sees every event (also those without a handler) in that same transaction.
 /// </summary>
 /// <param name="scopeFactory">Creates the scope (and transaction) of each delivered event.</param>
 /// <param name="registry">Resolves wire names to payload types.</param>
@@ -78,6 +79,23 @@ internal sealed class OutboxProcessor(
                     payloadType,
                     static eventType => Activator.CreateInstance(typeof(EventInvoker<>).MakeGenericType(eventType))!);
                 await invoker.InvokeAsync(scope.ServiceProvider, session, row, cancellationToken);
+            }
+
+            var observers = scope.ServiceProvider.GetServices<IOutboxEventObserver>().ToList();
+            if (observers.Count > 0)
+            {
+                var dispatched = new OutboxDispatchedEvent(
+                    row.Id,
+                    row.Type,
+                    new DateTimeOffset(DateTime.SpecifyKind(row.OccurredAt, DateTimeKind.Utc)),
+                    row.BranchId,
+                    row.ActorId,
+                    row.Payload,
+                    row.SchemaVersion);
+                foreach (var observer in observers)
+                {
+                    await observer.OnDispatchedAsync(dispatched, cancellationToken);
+                }
             }
 
             await session.ExecuteAsync(

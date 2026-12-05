@@ -128,6 +128,11 @@
   <data name="PIN_LOCKED_ON_TERMINAL" xml:space="preserve"><value>PIN bloqueado temporalmente en esta terminal</value></data>
   <data name="PROVIDER_UNAVAILABLE" xml:space="preserve"><value>El proveedor no está disponible</value></data>
   <data name="PLUGIN_HOOK_TIMEOUT" xml:space="preserve"><value>El plugin excedió el tiempo de espera</value></data>
+  <data name="WEBHOOK_URL_INVALID" xml:space="preserve"><value>La URL del webhook no es válida o apunta a una dirección no permitida</value></data>
+  <data name="UNKNOWN_EVENT_TYPE" xml:space="preserve"><value>El tipo de evento no existe en el catálogo</value></data>
+  <data name="WEBHOOK_NOT_ACTIVE" xml:space="preserve"><value>El webhook no está activo</value></data>
+  <data name="DELIVERY_IN_PROGRESS" xml:space="preserve"><value>Ya hay una entrega pendiente de este evento para el webhook</value></data>
+  <data name="SECRETS_KEY_NOT_CONFIGURED" xml:space="preserve"><value>La clave de secretos de integraciones no está configurada</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Error interno del servidor</value></data>
   <data name="BRANCH_CODE_TAKEN" xml:space="preserve"><value>El código de sucursal ya está en uso</value></data>
   <data name="REGISTER_CODE_TAKEN" xml:space="preserve"><value>El código de caja ya está en uso en la sucursal</value></data>

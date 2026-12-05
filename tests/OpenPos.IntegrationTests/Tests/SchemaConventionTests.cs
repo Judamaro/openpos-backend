@@ -10,7 +10,7 @@ namespace OpenPos.IntegrationTests.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 {
-    private static readonly string[] Schemas = ["cash", "catalog", "customers", "identity", "inventory", "organization", "platform", "purchasing", "reporting", "sales"];
+    private static readonly string[] Schemas = ["cash", "catalog", "customers", "identity", "integrations", "inventory", "organization", "platform", "purchasing", "reporting", "sales"];
 
     private static readonly string[] StandardColumns = ["created_at", "updated_at", "created_by", "version"];
 
@@ -44,6 +44,8 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("identity.login_attempts", [], Infrastructure),
         ("identity.override_tokens", [], Infrastructure),
         ("identity.pin_attempts", [], Infrastructure),
+        ("integrations.webhook_deliveries", [], "delivery queue rows written by the outbox fan-out and the delivery worker, purged after 30 days"),
+        ("integrations.webhook_delivery_attempts", [], Ledger),
         ("inventory.stock_movements", [], Ledger),
         ("inventory.stock_reservations", [], "what a layaway holds of a variant, inserted when it starts and deleted when it completes or is cancelled"),
         ("inventory.stock_adjustment_counters", [], CounterRow),
@@ -68,6 +70,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("catalog.__ef_migrations_history", [], EfHistory),
         ("customers.__ef_migrations_history", [], EfHistory),
         ("identity.__ef_migrations_history", [], EfHistory),
+        ("integrations.__ef_migrations_history", [], EfHistory),
         ("inventory.__ef_migrations_history", [], EfHistory),
         ("organization.__ef_migrations_history", [], EfHistory),
         ("platform.__ef_migrations_history", [], EfHistory),

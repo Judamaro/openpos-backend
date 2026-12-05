@@ -20,6 +20,9 @@ public sealed class OpenPosApiFactory(string ownerConnectionString, string appCo
     /// <summary>The AES-256 key (base64, 32 bytes) of the backups of the test host.</summary>
     public static readonly string BackupEncryptionKey = Convert.ToBase64String(Encoding.ASCII.GetBytes(new string('k', 32)));
 
+    /// <summary>The AES-256 key (base64, 32 bytes) of the webhook secrets of the test host.</summary>
+    public static readonly string IntegrationsSecretsKey = Convert.ToBase64String(Encoding.ASCII.GetBytes(new string('w', 32)));
+
     /// <summary>The HMAC key that signs the audit archives of the test host.</summary>
     public const string AuditSigningKey = "integration-tests-audit-archive-signing-key";
 
@@ -37,6 +40,9 @@ public sealed class OpenPosApiFactory(string ownerConnectionString, string appCo
         builder.UseSetting("Backups:Path", BackupsPath);
         builder.UseSetting("Backups:EncryptionKey", BackupEncryptionKey);
         builder.UseSetting("Audit:ArchiveSigningKey", AuditSigningKey);
+        builder.UseSetting("Integrations:SecretsKey", IntegrationsSecretsKey);
+        builder.UseSetting("Integrations:AllowPrivateNetworks", "true");
+        builder.UseSetting("Integrations:AllowInsecureHttp", "true");
         builder.UseSetting("RateLimiting:PublicPerMinute", "1000000");
         builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");
         builder.UseSetting("Serilog:MinimumLevel:Override:OpenPos", "Warning");

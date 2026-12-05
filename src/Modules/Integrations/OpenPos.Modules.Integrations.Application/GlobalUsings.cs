@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+global using System.Text.Json;
+global using OpenPos.Application.Abstractions.Auditing;
+global using OpenPos.Application.Abstractions.Events;
+global using OpenPos.Application.Abstractions.Messaging;
+global using OpenPos.Application.Abstractions.Pagination;
+global using OpenPos.Application.Abstractions.Security;
+global using OpenPos.Modules.Integrations.Application.Abstractions;
+global using OpenPos.Modules.Integrations.Application.Webhooks;
+global using OpenPos.Modules.Integrations.Contracts.Events;
+global using OpenPos.Modules.Integrations.Domain;
+global using OpenPos.SharedKernel;
+global using OpenPos.SharedKernel.Domain;
+global using OpenPos.SharedKernel.Results;
+global using OpenPos.SharedKernel.Time;

@@ -22,6 +22,7 @@ global using OpenPos.Modules.Sales.Application.Sales;
 global using OpenPos.Modules.Sales.Application.Search;
 global using OpenPos.Modules.Sales.Application.Services;
 global using OpenPos.Modules.Sales.Application.Voids;
+global using OpenPos.Modules.Sales.Contracts;
 global using OpenPos.Modules.Sales.Contracts.Events;
 global using OpenPos.Modules.Sales.Domain;
 global using OpenPos.Modules.Sales.Domain.Coupons;

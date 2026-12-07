@@ -643,6 +643,11 @@ namespace OpenPos.Modules.Organization.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.PrimitiveCollection<long[]>("UsedNumbers")
+                        .IsRequired()
+                        .HasColumnType("bigint[]")
+                        .HasColumnName("used_numbers");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer")

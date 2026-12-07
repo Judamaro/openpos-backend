@@ -25,6 +25,49 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
         return rows.SingleOrDefault();
     }
 
+    public async Task<CashSession?> LockForSyncAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var status = await session.QueryFirstOrDefaultAsync<string>("SELECT status FROM cash.cash_sessions WHERE id = @id", new { id }, cancellationToken);
+        if (status is null)
+        {
+            return null;
+        }
+
+        if (status != "CLOSED")
+        {
+            var shared = (await db.CashSessions
+                .FromSqlInterpolated($"SELECT * FROM cash.cash_sessions WHERE id = {id} FOR SHARE")
+                .AsNoTracking()
+                .ToListAsync(cancellationToken)).SingleOrDefault();
+            if (shared is null || shared.Status != SessionStatus.Closed)
+            {
+                return shared;
+            }
+        }
+
+        return await LockAsync(id, cancellationToken);
+    }
+
+    public async Task RewriteMethodTotalsAsync(Guid sessionId, Guid? cashMethodId, decimal cashExpected, IReadOnlyList<MethodExpected> nonCash, CancellationToken cancellationToken)
+    {
+        const string upsert =
+            """
+            INSERT INTO cash.cash_session_method_totals (session_id, payment_method_id, expected_amount, counted_amount, difference)
+            VALUES (@sessionId, @methodId, @expected, 0, -@expected)
+            ON CONFLICT (session_id, payment_method_id) DO UPDATE
+               SET expected_amount = EXCLUDED.expected_amount, difference = cash_session_method_totals.counted_amount - EXCLUDED.expected_amount
+            """;
+        if (cashMethodId is { } cash)
+        {
+            await session.ExecuteAsync(upsert, new { sessionId, methodId = cash, expected = cashExpected }, cancellationToken);
+        }
+
+        foreach (var method in nonCash)
+        {
+            await session.ExecuteAsync(upsert, new { sessionId, methodId = method.MethodId, expected = method.Expected }, cancellationToken);
+        }
+    }
+
     public Task<CashSession?> GetCurrentForRegisterAsync(Guid registerId, CancellationToken cancellationToken) =>
         db.CashSessions.AsNoTracking()
             .Where(item => item.RegisterId == registerId && (item.Status == SessionStatus.Open || item.Status == SessionStatus.Closing))

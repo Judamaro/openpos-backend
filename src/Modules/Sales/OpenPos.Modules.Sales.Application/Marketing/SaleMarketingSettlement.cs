@@ -49,6 +49,40 @@ internal sealed class SaleMarketingSettlement(ICouponRepository coupons, ICustom
         return Result.Success();
     }
 
+    /// <summary>
+    /// The settlement of a sale a terminal completed offline (OFF-02 RN-6): the sale is already charged, so the coupon is applied and its use counted even
+    /// when it was exhausted in the meantime, and the points of the sale are earned (an offline sale redeems no points).
+    /// </summary>
+    /// <param name="sale">The sale being applied.</param>
+    /// <param name="now">The application instant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see cref="CouponInvalidReason.Exhausted"/> or <see cref="CouponInvalidReason.CustomerExhausted"/> when the coupon went beyond its uses, otherwise null.</returns>
+    public async Task<CouponInvalidReason?> SettleOfflineAsync(Sale sale, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        CouponInvalidReason? overuse = null;
+        if (sale.HasDocumentDiscount && sale.DocDiscountSource == DocDiscountSource.Coupon && sale.DocDiscountCouponId is { } couponId && await coupons.LockAsync(couponId, cancellationToken) is { } coupon)
+        {
+            var hasCustomer = sale.CustomerId != CustomerIds.ConsumidorFinal;
+            var uses = (await coupons.CountUsesAsync([couponId], cancellationToken)).GetValueOrDefault(couponId);
+            var customerUses = hasCustomer && coupon.MaxUsesPerCustomer is not null ? await coupons.CountCustomerUsesAsync(couponId, sale.CustomerId, cancellationToken) : 0;
+            var reason = CouponRules.Check(coupon, now, sale.PurchaseAmount, hasCustomer, uses, customerUses);
+            if (reason is CouponInvalidReason.Exhausted or CouponInvalidReason.CustomerExhausted)
+            {
+                overuse = reason;
+            }
+
+            coupons.AddRedemption(CouponRedemption.Create(couponId, sale.Id, sale.CustomerId, sale.DocDiscountAmount, now));
+            await events.PublishAsync(new CouponRedeemed(couponId, coupon.Code, sale.Id, sale.CustomerId, sale.DocDiscountAmount), sale.BranchId, cancellationToken);
+        }
+
+        if (sale.CustomerId != CustomerIds.ConsumidorFinal)
+        {
+            await loyalty.EarnAsync(sale.CustomerId, sale.Id, sale.Total, cancellationToken);
+        }
+
+        return overuse;
+    }
+
     /// <summary>Gives back what the void of a sale releases: the points it redeemed and earned, and the use of its coupon (RN-4 and RN-6).</summary>
     /// <param name="sale">The voided sale.</param>
     /// <param name="now">The void instant.</param>

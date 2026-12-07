@@ -9,7 +9,7 @@ internal sealed class TerminalDirectory(IDbSession session, ITokenHasher hasher)
 {
     private const string Select =
         """
-        SELECT t.id, t.name, t.register_id, r.name AS register_name, r.branch_id, t.status
+        SELECT t.id, t.name, t.register_id, r.name AS register_name, r.branch_id, t.status, t.clock_skew_ms
           FROM organization.terminals t
           JOIN organization.registers r ON r.id = t.register_id
         """;
@@ -27,7 +27,7 @@ internal sealed class TerminalDirectory(IDbSession session, ITokenHasher hasher)
     private static TerminalInfo? Map(Row? row) =>
         row is null
             ? null
-            : new TerminalInfo(row.Id, row.Name, row.RegisterId, row.RegisterName, row.BranchId, row.Status == "REVOKED" ? TerminalState.Revoked : TerminalState.Active);
+            : new TerminalInfo(row.Id, row.Name, row.RegisterId, row.RegisterName, row.BranchId, row.Status == "REVOKED" ? TerminalState.Revoked : TerminalState.Active, row.ClockSkewMs);
 
     private sealed class Row
     {
@@ -42,5 +42,7 @@ internal sealed class TerminalDirectory(IDbSession session, ITokenHasher hasher)
         public Guid BranchId { get; set; }
 
         public string Status { get; set; } = string.Empty;
+
+        public long? ClockSkewMs { get; set; }
     }
 }

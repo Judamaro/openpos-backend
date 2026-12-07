@@ -41,6 +41,20 @@ internal static class SyncEndpoints
             .WithErrorCodes(ErrorCodes.SyncSigningKeyNotConfigured, ErrorCodes.Unauthenticated)
             .AllowAnonymousPublic();
 
+        endpoints.MapPost("/sync/push", async (HttpRequest request, PushRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new PushCommand(request.Headers[DeviceTokenHeader].ToString(), body), ct)).ToHttpResult())
+            .WithTags("Sync")
+            .WithSummary("The terminal pushes its offline queue (authenticated with X-Device-Token): 1 to 100 operations with a UUID v7 op_id, processed under a per-terminal lock ordered by op_id, each in its own transaction. Idempotent by op_id. Types: customer.created_offline, cash.movement_offline, sale.completed_offline. Returns one result per operation in the order sent: APPLIED, DUPLICATE, CONFLICT (applied, with a conflict_id) or REJECTED (with error code and detail)")
+            .WithErrorCodes(ErrorCodes.ValidationFailed, ErrorCodes.TerminalMismatch, ErrorCodes.Unauthenticated)
+            .AllowAnonymousPublic();
+
+        endpoints.MapGet("/sync/pull", async (HttpRequest request, string? since, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new PullQuery(request.Headers[DeviceTokenHeader].ToString(), since), ct)).ToHttpResult())
+            .WithTags("Sync")
+            .WithSummary("The terminal pulls what changed on the server (authenticated with X-Device-Token): since is the opaque next_cursor of the last pull; the response has the catalog page, the customers changed, bundle_changed (users, permissions, PINs, methods or settings changed: ask for the bundle again), next_cursor and has_more (repeat with next_cursor while true)")
+            .WithErrorCodes(ErrorCodes.ValidationFailed, ErrorCodes.Unauthenticated)
+            .AllowAnonymousPublic();
+
         endpoints.MapGet("/sync/bundle-key", async (IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Query(new GetBundleKeyQuery(), ct)).ToHttpResult())
             .WithTags("Sync")

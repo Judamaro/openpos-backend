@@ -14,6 +14,9 @@ public static class SyncLimits
     /// <summary>Largest allowed ticket block size.</summary>
     public const int MaxTicketBlockSize = 10_000;
 
+    /// <summary>Most operations a push batch may carry (OFF-02 RN-1).</summary>
+    public const int MaxPushOperations = 100;
+
     /// <summary>How long an offline bundle is valid after it is issued.</summary>
     public static readonly TimeSpan BundleValidity = TimeSpan.FromHours(24);
 

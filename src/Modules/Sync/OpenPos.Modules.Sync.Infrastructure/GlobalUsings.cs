@@ -18,6 +18,8 @@ global using OpenPos.Infrastructure.Persistence;
 global using OpenPos.Modules.Sync.Application.Abstractions;
 global using OpenPos.Modules.Sync.Application.Blocks;
 global using OpenPos.Modules.Sync.Application.Bundle;
+global using OpenPos.Modules.Sync.Application.Pull;
+global using OpenPos.Modules.Sync.Application.Push;
 global using OpenPos.Modules.Sync.Application.Settings;
 global using OpenPos.Modules.Sync.Contracts;
 global using OpenPos.Modules.Sync.Domain;

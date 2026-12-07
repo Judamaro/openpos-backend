@@ -446,4 +446,9 @@ public static class SaleErrors
     /// <summary>VALIDATION_FAILED: a layaway cancelled needs a reason.</summary>
     /// <returns>VALIDATION_FAILED on <c>reason</c>.</returns>
     public static Error CancelReasonRequired() => Error.Validation("reason", "is required", "required");
+
+    /// <summary>The document of a sale completed offline is not coherent (OFF-02 RN-6).</summary>
+    /// <param name="detail">What does not add up.</param>
+    /// <returns>SALE_INVALID.</returns>
+    public static Error OfflineInvalid(string detail) => Error.From(ErrorCodes.SaleInvalid, detail: detail);
 }

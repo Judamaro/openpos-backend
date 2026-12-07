@@ -184,6 +184,8 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     [InlineData("POST", "/api/v1/terminals/current/ticket-blocks", new[] { "TICKET_BLOCK_LIMIT", "UNAUTHENTICATED" })]
     [InlineData("GET", "/api/v1/terminals/current/offline-bundle", new[] { "SYNC_SIGNING_KEY_NOT_CONFIGURED", "UNAUTHENTICATED" })]
     [InlineData("GET", "/api/v1/sync/bundle-key", new[] { "SYNC_SIGNING_KEY_NOT_CONFIGURED" })]
+    [InlineData("POST", "/api/v1/sync/push", new[] { "VALIDATION_FAILED", "TERMINAL_MISMATCH", "UNAUTHENTICATED" })]
+    [InlineData("GET", "/api/v1/sync/pull", new[] { "VALIDATION_FAILED", "UNAUTHENTICATED" })]
     [InlineData("GET", "/api/v1/health", new string[0])]
     public async Task Document_DescribesThePublicOfflineEndpoints_WithTheirErrorCodes(string method, string route, string[] errorCodes)
     {

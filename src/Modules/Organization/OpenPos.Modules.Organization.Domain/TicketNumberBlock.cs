@@ -37,6 +37,49 @@ public sealed class TicketNumberBlock : AggregateRoot<Guid>
     /// <summary>Gets the instant the block was closed because the terminal was revoked or the register deactivated, if it was.</summary>
     public DateTimeOffset? ClosedAt { get; private set; }
 
+    /// <summary>Gets the numbers of the block that offline sales already used (OFF-02 RN-8).</summary>
+    public long[] UsedNumbers { get; private set; } = [];
+
+    /// <summary>Parses the ticket number a terminal printed from this block: the prefix of the block followed by the zero-padded number.</summary>
+    /// <param name="ticketNumber">The ticket number as the terminal sent it.</param>
+    /// <param name="number">The numeric part when it is one number of the block's range in its canonical format.</param>
+    /// <returns>True when <paramref name="ticketNumber"/> is <c>prefix + padded number</c> and the number is inside the range.</returns>
+    public bool TryParse(string ticketNumber, out long number)
+    {
+        number = 0;
+        if (!ticketNumber.StartsWith(Prefix, StringComparison.Ordinal)
+            || !long.TryParse(ticketNumber.AsSpan(Prefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            || parsed < RangeFrom
+            || parsed > RangeTo
+            || TicketNumbering.Format(Prefix, parsed) != ticketNumber)
+        {
+            return false;
+        }
+
+        number = parsed;
+        return true;
+    }
+
+    /// <summary>Marks a number of the block as used by an offline sale; the block is exhausted once its last number is used.</summary>
+    /// <param name="number">The number inside the range.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>False when the number was already used.</returns>
+    public bool Use(long number, DateTimeOffset now)
+    {
+        if (UsedNumbers.Contains(number))
+        {
+            return false;
+        }
+
+        UsedNumbers = [.. UsedNumbers, number];
+        if (number == RangeTo)
+        {
+            ExhaustedAt ??= now;
+        }
+
+        return true;
+    }
+
     /// <summary>Issues a block.</summary>
     /// <param name="registerId">The register.</param>
     /// <param name="terminalId">The terminal.</param>

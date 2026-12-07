@@ -21,4 +21,12 @@ public static class SyncErrors
     /// <summary>The business setup has not been completed, so there is nothing to issue.</summary>
     /// <returns>SETUP_REQUIRED.</returns>
     public static Error SetupRequired() => Error.From(ErrorCodes.SetupRequired, detail: "Complete the initial setup first");
+
+    /// <summary>The terminal of the body is not the terminal of the device token.</summary>
+    /// <returns>TERMINAL_MISMATCH.</returns>
+    public static Error TerminalMismatch() => Error.From(ErrorCodes.TerminalMismatch, detail: "terminal_id is not the terminal of the device token");
+
+    /// <summary>The pull cursor is not one this server issued.</summary>
+    /// <returns>VALIDATION_FAILED.</returns>
+    public static Error InvalidCursor() => Error.Validation("since", "is not a valid cursor", "invalid");
 }

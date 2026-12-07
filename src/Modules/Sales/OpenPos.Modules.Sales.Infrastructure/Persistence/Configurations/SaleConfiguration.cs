@@ -38,6 +38,7 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(sale => sale.ChangeTotal).HasColumnType("numeric(19,4)");
         builder.Property(sale => sale.Note).HasMaxLength(500);
         builder.Property(sale => sale.CatalogSnapshotVersion).HasMaxLength(200);
+        builder.Property(sale => sale.ProvisionalTicketNumber).HasMaxLength(60);
         builder.Property(sale => sale.VoidReason).HasMaxLength(40);
         builder.Property(sale => sale.VoidNote).HasMaxLength(500);
         builder.Property(sale => sale.CancelReason).HasMaxLength(500);

@@ -191,4 +191,11 @@
   <data name="PLUGIN_PERMISSION_DENIED" xml:space="preserve"><value>The plugin asks for a permission that does not exist or that would allow privilege escalation</value></data>
   <data name="TICKET_BLOCK_LIMIT" xml:space="preserve"><value>The terminal already holds two unused ticket blocks</value></data>
   <data name="SYNC_SIGNING_KEY_NOT_CONFIGURED" xml:space="preserve"><value>The offline bundle signing key is not configured</value></data>
+  <data name="TERMINAL_MISMATCH" xml:space="preserve"><value>The terminal in the body is not the one of the device token</value></data>
+  <data name="UNKNOWN_OPERATION" xml:space="preserve"><value>Unknown sync operation type</value></data>
+  <data name="SALE_INVALID" xml:space="preserve"><value>The offline sale document is not coherent</value></data>
+  <data name="TICKET_NUMBER_INVALID" xml:space="preserve"><value>The ticket number is not in a block of the terminal or was already used</value></data>
+  <data name="CASH_SESSION_INVALID" xml:space="preserve"><value>The cash session does not exist or belongs to another register</value></data>
+  <data name="CUSTOMER_INVALID" xml:space="preserve"><value>The customer created offline breaks the customer rules</value></data>
+  <data name="OPERATION_FAILED" xml:space="preserve"><value>The operation failed and was rolled back</value></data>
 </root>

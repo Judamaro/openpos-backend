@@ -59,6 +59,42 @@ internal sealed class TicketBlockService(IDbSession session, OrganizationDbConte
         return new TicketBlockInfo(block.Id, block.Prefix, block.RangeFrom, block.RangeTo);
     }
 
+    /// <inheritdoc />
+    public async Task<Result<ConsumedTicketNumber>> ConsumeAsync(Guid terminalId, Guid blockId, string ticketNumber, CancellationToken cancellationToken = default)
+    {
+        if (session.Transaction is null)
+        {
+            throw new InvalidOperationException("Ticket numbers must be consumed inside a transaction.");
+        }
+
+        var block = (await db.TicketNumberBlocks
+            .FromSqlInterpolated($"SELECT * FROM organization.ticket_number_blocks WHERE id = {blockId} FOR UPDATE")
+            .AsTracking()
+            .ToListAsync(cancellationToken)).SingleOrDefault();
+        if (block is null || block.TerminalId != terminalId)
+        {
+            return TerminalErrors.TicketNumberInvalid("the ticket block does not exist or belongs to another terminal");
+        }
+
+        if (block.ClosedAt is not null)
+        {
+            return TerminalErrors.TicketNumberInvalid("the ticket block is closed");
+        }
+
+        if (!block.TryParse(ticketNumber, out var number))
+        {
+            return TerminalErrors.TicketNumberInvalid($"'{ticketNumber}' is not a number of the block {block.Prefix}{block.RangeFrom}-{block.RangeTo}");
+        }
+
+        if (!block.Use(number, clock.UtcNow))
+        {
+            return TerminalErrors.TicketNumberInvalid($"'{ticketNumber}' was already used");
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return new ConsumedTicketNumber(number, block.ExhaustedAt is not null);
+    }
+
     private sealed class TerminalRow
     {
         public Guid RegisterId { get; set; }

@@ -41,6 +41,7 @@ public sealed class CatalogModuleInstaller : IModuleInstaller
         services.AddScoped<ITaxResolutionService>(sp => sp.GetRequiredService<TaxResolver>());
         services.AddScoped<ICatalogReader, CatalogReader>();
         services.AddScoped<ICatalogCursorReader, CatalogCursorReader>();
+        services.AddScoped<ICatalogSnapshotReader, CatalogSnapshotReader>();
 
         // Inventory (F3) replaces this with the real stock query; until then the POS shows no stock figures.
         services.TryAddScoped<IStockAvailabilityQuery, NullStockAvailabilityQuery>();

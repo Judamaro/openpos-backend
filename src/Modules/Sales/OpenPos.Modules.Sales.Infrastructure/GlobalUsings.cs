@@ -24,6 +24,7 @@ global using OpenPos.Modules.Sales.Application.Abstractions;
 global using OpenPos.Modules.Sales.Application.Discounts;
 global using OpenPos.Modules.Sales.Application.Layaway;
 global using OpenPos.Modules.Sales.Application.Marketing;
+global using OpenPos.Modules.Sales.Application.OfflineSync;
 global using OpenPos.Modules.Sales.Application.Lines;
 global using OpenPos.Modules.Sales.Application.Payments;
 global using OpenPos.Modules.Sales.Application.Printing;

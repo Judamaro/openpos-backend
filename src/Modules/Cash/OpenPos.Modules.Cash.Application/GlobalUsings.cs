@@ -10,6 +10,7 @@ global using OpenPos.Application.Abstractions.Security;
 global using OpenPos.Modules.Cash.Application.Abstractions;
 global using OpenPos.Modules.Cash.Application.Services;
 global using OpenPos.Modules.Cash.Application.Sessions;
+global using OpenPos.Modules.Cash.Contracts;
 global using OpenPos.Modules.Cash.Contracts.Events;
 global using OpenPos.Modules.Cash.Domain;
 global using OpenPos.Modules.Identity.Contracts;

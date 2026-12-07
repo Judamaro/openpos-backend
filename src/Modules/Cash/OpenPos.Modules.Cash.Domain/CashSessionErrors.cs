@@ -55,6 +55,11 @@ public static class CashSessionErrors
     /// <returns>SESSION_NOT_OPEN.</returns>
     public static Error NotOpen(SessionStatus status) => Error.From(ErrorCodes.SessionNotOpen, detail: $"The session is {status.ToString().ToUpperInvariant()}");
 
+    /// <summary>The session is not CLOSED.</summary>
+    /// <param name="status">The current status.</param>
+    /// <returns>INVALID_STATE.</returns>
+    public static Error NotClosed(SessionStatus status) => Error.From(ErrorCodes.InvalidState, detail: $"The session is {status.ToString().ToUpperInvariant()}, not CLOSED");
+
     /// <summary>The session is not CLOSING.</summary>
     /// <param name="status">The current status.</param>
     /// <returns>SESSION_NOT_CLOSING.</returns>

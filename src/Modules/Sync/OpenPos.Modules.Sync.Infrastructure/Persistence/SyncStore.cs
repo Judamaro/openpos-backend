@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Sync.Infrastructure.Persistence;
+
+/// <summary>EF Core implementation of <see cref="ISyncStore"/>.</summary>
+/// <param name="db">The Sync context.</param>
+internal sealed class SyncStore(SyncDbContext db) : ISyncStore
+{
+    /// <inheritdoc />
+    public Task<SyncOperation?> FindOperationAsync(Guid opId, CancellationToken cancellationToken) =>
+        db.Operations.AsNoTracking().SingleOrDefaultAsync(operation => operation.Id == opId, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Guid?> ResolveAliasAsync(string entityType, Guid clientId, CancellationToken cancellationToken) =>
+        await db.Aliases.AsNoTracking().Where(alias => alias.EntityType == entityType && alias.ClientId == clientId).Select(alias => (Guid?)alias.ServerId).SingleOrDefaultAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(SyncOperation operation) => db.Operations.Add(operation);
+
+    /// <inheritdoc />
+    public void Add(SyncIdAlias alias) => db.Aliases.Add(alias);
+
+    /// <inheritdoc />
+    public void Add(SyncConflict conflict) => db.Conflicts.Add(conflict);
+
+    /// <inheritdoc />
+    public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
+}

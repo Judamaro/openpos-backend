@@ -488,6 +488,10 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("client_created_at");
 
+                    b.Property<long?>("ClockSkewMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clock_skew_ms");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
@@ -567,6 +571,10 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at");
 
+                    b.Property<bool>("LateSync")
+                        .HasColumnType("boolean")
+                        .HasColumnName("late_sync");
+
                     b.Property<DateTimeOffset?>("LayawayExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("layaway_expires_at");
@@ -614,6 +622,11 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("print_status");
+
+                    b.Property<string>("ProvisionalTicketNumber")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("provisional_ticket_number");
 
                     b.Property<Guid>("RegisterId")
                         .HasColumnType("uuid")

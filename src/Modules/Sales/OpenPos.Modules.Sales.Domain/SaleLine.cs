@@ -152,6 +152,48 @@ public sealed class SaleLine : VersionedEntity<Guid>
         return line;
     }
 
+    /// <summary>A line of an offline sale: the snapshots and amounts the terminal charged, stored without recalculating.</summary>
+    internal static SaleLine CreateOffline(Guid saleId, int lineNo, OfflineLineData data)
+    {
+        var line = new SaleLine
+        {
+            Id = data.Id,
+            SaleId = saleId,
+            LineNo = lineNo,
+            VariantId = data.Spec.VariantId,
+            Sku = data.Spec.Sku,
+            Name = data.Spec.Name,
+            SellBy = data.Spec.SellBy,
+            Uom = data.Spec.Uom,
+            NoDiscount = data.Spec.NoDiscount,
+            Quantity = data.Quantity,
+            UnitPrice = data.Spec.UnitPrice,
+            UnitPriceOverridden = data.Spec.PriceOverridden,
+            Note = data.Note,
+            TaxProfile = data.Spec.TaxProfile,
+        };
+        if (data.Discount is not null)
+        {
+            line.SetDiscount(data.Discount, data.DiscountReasonCode, null);
+        }
+
+        line.ApplyPricing(data.Figures);
+        return line;
+    }
+
+    /// <summary>The sub-line of a modifier of an offline sale, with the amounts the terminal charged.</summary>
+    internal static SaleLine CreateOfflineModifier(Guid saleId, int lineNo, SaleLine parent, OfflineModifierData data, decimal quantity)
+    {
+        var line = CreateModifier(saleId, lineNo, parent, data.Modifier, quantity);
+        if (data.Id is { } id)
+        {
+            line.Id = id;
+        }
+
+        line.ApplyPricing(data.Figures);
+        return line;
+    }
+
     /// <summary>
     /// The sub-line of a modifier: the quantity of the parent, the price delta as unit price, the variant, sku, unit, discountability and tax profile
     /// of the parent (reports and taxes work through the variant of the parent). It takes no line discount.

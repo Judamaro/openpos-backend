@@ -134,6 +134,15 @@ public sealed class Sale : AggregateRoot<Guid>
     /// <summary>Gets the version of the catalog snapshot the terminal sold from (<c>catalog_version</c>); set only on offline sales, for audit (OFF-01 RN-5).</summary>
     public string? CatalogSnapshotVersion { get; private set; }
 
+    /// <summary>Gets the provisional ticket number the terminal printed when it sold offline without a ticket block (<c>OFF-&lt;terminal&gt;-&lt;seq&gt;</c>); <see cref="TicketNumber"/> is then the number the register gave it (OFF-02 RN-8).</summary>
+    public string? ProvisionalTicketNumber { get; private set; }
+
+    /// <summary>Gets a value indicating whether the sale reached the server after its cash session was closed (OFF-02 RN-9).</summary>
+    public bool LateSync { get; private set; }
+
+    /// <summary>Gets the clock skew of the terminal, in milliseconds, that <see cref="IssuedAt"/> was corrected by; null when it was not corrected (OFF-02 RN-7).</summary>
+    public long? ClockSkewMs { get; private set; }
+
     /// <summary>The instant the taxes are resolved at: creation for a draft, the completion instant once repriced.</summary>
     public DateTimeOffset IssuedAt { get; private set; }
 
@@ -275,6 +284,86 @@ public sealed class Sale : AggregateRoot<Guid>
             LastActivityAt = now,
             EngineVersion = PricingEngine.EngineVersion,
         };
+        return sale;
+    }
+
+    /// <summary>
+    /// Creates a COMPLETED sale from the document a terminal charged offline (OFF-02 RN-6): lines, taxes, totals and payments are stored as the client
+    /// computed them; nothing is recalculated.
+    /// </summary>
+    /// <param name="data">The document.</param>
+    /// <returns>The completed sale, or the error.</returns>
+    public static Result<Sale> CreateOffline(OfflineSaleData data)
+    {
+        if (data.Header.Id is null || data.Header.Id == Guid.Empty)
+        {
+            return SaleErrors.EmptyId();
+        }
+
+        if (data.Lines.Count == 0)
+        {
+            return SaleErrors.Empty();
+        }
+
+        var header = data.Header;
+        var sale = new Sale
+        {
+            Id = header.Id.Value,
+            BranchId = header.BranchId,
+            RegisterId = header.RegisterId,
+            TerminalId = header.TerminalId,
+            CashSessionId = header.CashSessionId,
+            CashierId = header.CashierId,
+            CustomerId = header.CustomerId,
+            Status = SaleStatus.Completed,
+            Currency = header.Currency,
+            MinorUnits = header.MinorUnits,
+            RoundingModeSnapshot = header.RoundingMode,
+            PricesIncludeTaxSnapshot = header.PricesIncludeTax,
+            OfflineOrigin = true,
+            ClientCreatedAt = header.ClientCreatedAt,
+            CatalogSnapshotVersion = data.CatalogSnapshotVersion,
+            IssuedAt = data.IssuedAt,
+            CompletedAt = data.CompletedAt,
+            LastActivityAt = data.CompletedAt,
+            EngineVersion = PricingEngine.EngineVersion,
+            TicketNumber = data.TicketNumber,
+            ProvisionalTicketNumber = data.ProvisionalTicketNumber,
+            LateSync = data.LateSync,
+            ClockSkewMs = data.ClockSkewMs,
+            Subtotal = data.Subtotal,
+            DiscountTotal = data.DiscountTotal,
+            TaxTotal = data.TaxTotal,
+            Total = data.Total,
+            RoundingAdjustment = data.RoundingAdjustment,
+            Note = string.IsNullOrWhiteSpace(data.Note) ? null : data.Note.Trim(),
+        };
+
+        foreach (var item in data.Lines)
+        {
+            var lineNo = sale._lines.Count + 1;
+            var line = SaleLine.CreateOffline(sale.Id, lineNo, item);
+            sale._lines.Add(line);
+            foreach (var modifier in item.Modifiers)
+            {
+                sale._lines.Add(SaleLine.CreateOfflineModifier(sale.Id, sale._lines.Count + 1, line, modifier, item.Quantity));
+            }
+        }
+
+        if (data.DocumentDiscount is { } discount)
+        {
+            sale.PutDocumentDiscount(discount.Input, discount.Source, discount.ReasonCode, null, discount.CouponId, discount.CouponCode);
+            sale.DocDiscountAmount = sale._lines.Sum(line => line.DocumentDiscountShare);
+        }
+
+        var position = 0;
+        foreach (var planned in data.Payments)
+        {
+            sale._payments.Add(Payment.Create(sale.Id, sale.CashSessionId, planned, position++));
+        }
+
+        sale.PaidTotal = data.Payments.Sum(payment => payment.Amount);
+        sale.ChangeTotal = data.Payments.Sum(payment => payment.ChangeAmount);
         return sale;
     }
 

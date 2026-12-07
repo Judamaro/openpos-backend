@@ -21,6 +21,11 @@ public sealed class SyncModuleInstaller : IModuleInstaller
         services.AddScoped<SyncSettingsStore>();
         services.AddScoped<ISyncSettingsStore>(provider => provider.GetRequiredService<SyncSettingsStore>());
         services.AddScoped<ISyncSettingsReader>(provider => provider.GetRequiredService<SyncSettingsStore>());
+
+        services.AddScoped<ISyncStore, SyncStore>();
+        services.AddScoped<OperationProcessor>();
+        services.AddScoped<IBatchLock, BatchLock>();
+        services.AddSingleton<ISyncOperationExecutor, SyncOperationExecutor>();
     }
 
     /// <inheritdoc />

@@ -497,6 +497,27 @@ public static class ErrorCodes
     /// <summary>Error code <c>SYNC_SIGNING_KEY_NOT_CONFIGURED</c> (<c>Sync:BundleSigningKey</c> is missing or invalid); maps to <see cref="ErrorType.Unavailable"/>.</summary>
     public const string SyncSigningKeyNotConfigured = "SYNC_SIGNING_KEY_NOT_CONFIGURED";
 
+    /// <summary>Error code <c>TERMINAL_MISMATCH</c> (the terminal of the request body is not the terminal of the device token); maps to <see cref="ErrorType.Forbidden"/>.</summary>
+    public const string TerminalMismatch = "TERMINAL_MISMATCH";
+
+    /// <summary>Error code <c>UNKNOWN_OPERATION</c> (a sync operation of a type the server does not know); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string UnknownOperation = "UNKNOWN_OPERATION";
+
+    /// <summary>Error code <c>SALE_INVALID</c> (the document of an offline sale is not coherent); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string SaleInvalid = "SALE_INVALID";
+
+    /// <summary>Error code <c>TICKET_NUMBER_INVALID</c> (the ticket number of an offline sale is not in a block of the terminal or is already used); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string TicketNumberInvalid = "TICKET_NUMBER_INVALID";
+
+    /// <summary>Error code <c>CASH_SESSION_INVALID</c> (the cash session of an offline operation does not exist or belongs to another register); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CashSessionInvalid = "CASH_SESSION_INVALID";
+
+    /// <summary>Error code <c>CUSTOMER_INVALID</c> (the customer created offline breaks the rules of CLI-01); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CustomerInvalid = "CUSTOMER_INVALID";
+
+    /// <summary>Error code <c>OPERATION_FAILED</c> (an unexpected failure while applying a sync operation; it was rolled back); reported in the result of the operation, maps to <see cref="ErrorType.Failure"/>.</summary>
+    public const string OperationFailed = "OPERATION_FAILED";
+
     /// <summary>Error code <c>PLUGIN_SIGNATURE_INVALID</c> (the signature of the manifest does not verify with any trusted key of the source); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string PluginSignatureInvalid = "PLUGIN_SIGNATURE_INVALID";
 
@@ -684,6 +705,13 @@ public static class ErrorCodes
         [SecretsKeyNotConfigured] = ErrorType.Unavailable,
         [TicketBlockLimit] = ErrorType.Conflict,
         [SyncSigningKeyNotConfigured] = ErrorType.Unavailable,
+        [TerminalMismatch] = ErrorType.Forbidden,
+        [UnknownOperation] = ErrorType.Validation,
+        [SaleInvalid] = ErrorType.Validation,
+        [TicketNumberInvalid] = ErrorType.Validation,
+        [CashSessionInvalid] = ErrorType.Validation,
+        [CustomerInvalid] = ErrorType.Validation,
+        [OperationFailed] = ErrorType.Failure,
         [PluginSignatureInvalid] = ErrorType.Validation,
         [PluginSettingsInvalid] = ErrorType.Validation,
         [PluginIncompatible] = ErrorType.Conflict,

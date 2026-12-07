@@ -12,6 +12,7 @@ internal sealed class TicketNumberBlockConfiguration : IEntityTypeConfiguration<
         builder.HasKey(block => block.Id);
         builder.Ignore(block => block.DomainEvents);
         builder.Property(block => block.Prefix).IsRequired().HasMaxLength(10);
+        builder.PrimitiveCollection(block => block.UsedNumbers).HasColumnType("bigint[]");
         builder.HasIndex(block => new { block.RegisterId, block.RangeFrom }).IsUnique();
         builder.HasIndex(block => block.TerminalId);
         builder.HasOne<Register>().WithMany().HasForeignKey(block => block.RegisterId).OnDelete(DeleteBehavior.Restrict);

@@ -28,6 +28,7 @@ internal sealed class CashSessionConfiguration : IEntityTypeConfiguration<CashSe
                 item => item.ToList()));
         b.Property(entity => entity.ExpectedCash).HasColumnType("numeric(19,4)");
         b.Property(entity => entity.CashDifference).HasColumnType("numeric(19,4)");
+        b.Property(entity => entity.DifferenceBeforeLateSync).HasColumnType("numeric(19,4)");
         b.Property(entity => entity.ClosingNote).HasMaxLength(500);
 
         // CAJ-01 RN-1: at most one OPEN or CLOSING session per register.

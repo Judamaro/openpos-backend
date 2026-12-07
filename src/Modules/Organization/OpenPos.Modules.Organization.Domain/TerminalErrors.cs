@@ -29,4 +29,9 @@ public static class TerminalErrors
     /// <returns>TICKET_BLOCK_LIMIT.</returns>
     public static Error TicketBlockLimit() =>
         Error.From(ErrorCodes.TicketBlockLimit, detail: $"The terminal already holds {TicketNumberBlock.MaxOpenPerTerminal} ticket blocks that are not used up");
+
+    /// <summary>The ticket number of an offline sale cannot be taken from a block of the terminal.</summary>
+    /// <param name="detail">Why the number is refused.</param>
+    /// <returns>TICKET_NUMBER_INVALID.</returns>
+    public static Error TicketNumberInvalid(string detail) => Error.From(ErrorCodes.TicketNumberInvalid, detail: detail);
 }

@@ -191,4 +191,11 @@
   <data name="PLUGIN_PERMISSION_DENIED" xml:space="preserve"><value>El plugin pide un permiso que no existe o que permitiría escalar privilegios</value></data>
   <data name="TICKET_BLOCK_LIMIT" xml:space="preserve"><value>La terminal ya tiene dos bloques de numeración sin agotar</value></data>
   <data name="SYNC_SIGNING_KEY_NOT_CONFIGURED" xml:space="preserve"><value>La clave de firma del paquete offline no está configurada</value></data>
+  <data name="TERMINAL_MISMATCH" xml:space="preserve"><value>La terminal del cuerpo no es la del token de dispositivo</value></data>
+  <data name="UNKNOWN_OPERATION" xml:space="preserve"><value>Tipo de operación de sincronización desconocido</value></data>
+  <data name="SALE_INVALID" xml:space="preserve"><value>El documento de la venta offline no es coherente</value></data>
+  <data name="TICKET_NUMBER_INVALID" xml:space="preserve"><value>El número de ticket no pertenece a un bloque de la terminal o ya se usó</value></data>
+  <data name="CASH_SESSION_INVALID" xml:space="preserve"><value>La sesión de caja no existe o es de otra caja</value></data>
+  <data name="CUSTOMER_INVALID" xml:space="preserve"><value>El cliente creado offline no cumple las reglas de clientes</value></data>
+  <data name="OPERATION_FAILED" xml:space="preserve"><value>La operación falló y se deshizo</value></data>
 </root>

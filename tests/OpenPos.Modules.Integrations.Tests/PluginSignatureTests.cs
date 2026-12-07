@@ -34,6 +34,18 @@ public sealed class PluginSignatureTests
     }
 
     [Fact]
+    public void IsValidPublicKey_APublicKeyWithOtherContentAround_IsRejected()
+    {
+        var (pem, _) = NewKey();
+        const string OpenSsh = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n-----END OPENSSH PRIVATE KEY-----\n";
+
+        Assert.True(PluginSignature.IsValidPublicKey("\n  " + pem + "\n\n  \t"));
+        Assert.False(PluginSignature.IsValidPublicKey(pem + "\n" + OpenSsh));
+        Assert.False(PluginSignature.IsValidPublicKey(pem + "\ntrailing text"));
+        Assert.False(PluginSignature.IsValidPublicKey("leading text\n" + pem));
+    }
+
+    [Fact]
     public void Verify_ASignatureOfATrustedKey_Succeeds()
     {
         var (pem, key) = NewKey();

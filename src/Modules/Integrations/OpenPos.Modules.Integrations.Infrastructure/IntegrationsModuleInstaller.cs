@@ -53,7 +53,7 @@ public sealed class IntegrationsModuleInstaller : IModuleInstaller
 
     /// <inheritdoc />
     public void RegisterMigrators(IServiceCollection services) =>
-        services.AddSingleton<IModuleMigrator>(provider => new IntegrationsModuleMigrator(provider.GetRequiredService<IConfiguration>()));
+        services.AddSingleton<IModuleMigrator>(provider => new IntegrationsModuleMigrator(provider.GetRequiredService<IConfiguration>(), provider.GetRequiredService<ILogger<IntegrationsModuleMigrator>>()));
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

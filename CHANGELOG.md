@@ -7,7 +7,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-Target 0.5.0. Phase 2, integrations: event webhooks with signed deliveries, retries and a dead-letter queue, and out-of-process plugins installed from
+## [0.5.0] - 2026-12-07
+
+Phase 2, integrations: event webhooks with signed deliveries, retries and a dead-letter queue, and out-of-process plugins installed from
 signed registries.
 
 Breaking changes: none in the HTTP API (every change is a new endpoint, permission use or error code). Migrations (forward-only, applied by `pos migrate`):
@@ -34,7 +36,8 @@ worker and the CLI. API and worker must be upgraded together (the worker sends t
   `WEBHOOK_URL_INVALID`, `UNKNOWN_EVENT_TYPE`, `WEBHOOK_NOT_ACTIVE`, `DELIVERY_IN_PROGRESS` and `SECRETS_KEY_NOT_CONFIGURED` (503). Migration: Integrations
   `Initial`.
 - Plugins from signed registries (API-03): plugins are HTTP services deployed by the administrator, never loaded into the core. Registry sources
-  (`/plugins/registry-sources`, an HTTPS JSON index plus trusted ECDSA P-256 public keys; `Integrations:Plugins:DefaultRegistry` can seed one), `GET /plugins/registry`,
+  (`/plugins/registry-sources`, an HTTPS JSON index plus trusted ECDSA P-256 public keys, each a single `PUBLIC KEY` PEM with nothing but whitespace around
+  it; `Integrations:Plugins:DefaultRegistry` can seed one), `GET /plugins/registry`,
   `GET /plugins`, `GET /plugins/{id}`, `POST /plugins` (install), `POST /plugins/{id}/enable`, `/disable`, `/upgrade` and `/ping`, `DELETE /plugins/{id}?purge=`
   and `GET`/`PUT /plugins/{id}/settings`, all under `plugins.manage` (audited). The manifest `plugin.json` is verified byte for byte with ECDSA P-256 / SHA-256, its
   `core_compat` range against the running core, and the approved permissions must equal the requested ones; permissions that allow escalation are refused.
@@ -44,7 +47,8 @@ worker and the CLI. API and worker must be upgraded together (the worker sends t
   (Integrations.Contracts) calls `POST {base_url}/pos/hooks/{contract}/{operation}` signed, with a 3 s timeout (blocking operations fail with
   `PLUGIN_HOOK_TIMEOUT` 504 or `PROVIDER_UNAVAILABLE` 503; five consecutive timeouts put the plugin in `ERROR`); this release ships the `Diagnostics.ping` contract only.
   Lifecycle calls (`installed`, `enabled`, `disabled`, `upgraded`, `uninstalled`, `settings_changed`) go to `{base_url}/pos/lifecycle`. New `IServiceAccountProvisioning`
-  contract in Identity.Contracts. `samples/hello-plugin` is a working example with a test-signed manifest. Events `plugin.installed`, `plugin.enabled`,
+  contract in Identity.Contracts. `samples/hello-plugin` is a working example with a test-signed manifest (its unauthenticated `GET /pos/received` is off unless
+  `HelloPluginState.ExposeReceived` is set). Events `plugin.installed`, `plugin.enabled`,
   `plugin.disabled`, `plugin.upgraded`, `plugin.uninstalled` and `plugin.failed`; audit actions `integrations.plugin.*` and `integrations.plugin_source.*`; error codes
   `PLUGIN_SIGNATURE_INVALID`, `PLUGIN_SETTINGS_INVALID`, `PLUGIN_INCOMPATIBLE`, `PLUGIN_ALREADY_INSTALLED`, `PLUGIN_OWNED`, `PLUGIN_PERMISSION_DENIED`, `PLUGIN_HOOK_TIMEOUT`
   and `PROVIDER_UNAVAILABLE`. Migrations: Integrations `Plugins`, Identity `PluginServiceAccounts`.
@@ -58,6 +62,10 @@ worker and the CLI. API and worker must be upgraded together (the worker sends t
   saving plugin settings answer `503 SECRETS_KEY_NOT_CONFIGURED`, and queued deliveries wait without using retries. Keep a copy outside the server: the secrets are
   unreadable without it.
 - No plugin registry is configured by default; add one with `POST /plugins/registry-sources` (or `Integrations__Plugins__DefaultRegistry__*`).
+  `pos migrate` seeds the default registry only when its URL is not registered yet, and only with the whole key set: if any configured key is not a single
+  P-256 `PUBLIC KEY` PEM it seeds nothing and logs an error (the migration still succeeds). Later changes to the configured keys do not update a seeded
+  registry; to change them, delete the source (`DELETE /plugins/registry-sources/{id}`, while no installed plugin comes from it) and run `pos migrate` again,
+  or add another source.
 - Receivers on a private network (on-premise) need `Integrations__AllowPrivateNetworks=true`; by default they are refused.
 
 ## [0.4.0] - 2026-12-05
@@ -307,7 +315,8 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The rate limiter stops writing to the database once a client has used its requests of the minute, and the in-memory store keys its counters by window.
 - A card brand of a payment must be exactly one brand name (`VISA,AMEX` and `1` are rejected).
 
-[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.1.0...v0.2.0

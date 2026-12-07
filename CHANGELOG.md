@@ -65,7 +65,8 @@ worker and the CLI. API and worker must be upgraded together (the worker sends t
   `pos migrate` seeds the default registry only when its URL is not registered yet, and only with the whole key set: if any configured key is not a single
   P-256 `PUBLIC KEY` PEM it seeds nothing and logs an error (the migration still succeeds). Later changes to the configured keys do not update a seeded
   registry; to change them, delete the source (`DELETE /plugins/registry-sources/{id}`, while no installed plugin comes from it) and run `pos migrate` again,
-  or add another source.
+  or add another source. A new source only serves new installs: an installed plugin keeps the source it was installed from and its upgrades are verified
+  only against that source's keys, so to use the keys of the new source uninstall the plugin and install it again from there.
 - Receivers on a private network (on-premise) need `Integrations__AllowPrivateNetworks=true`; by default they are refused.
 
 ## [0.4.0] - 2026-12-05

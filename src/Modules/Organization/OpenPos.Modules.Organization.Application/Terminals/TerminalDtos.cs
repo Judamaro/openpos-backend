@@ -52,13 +52,16 @@ public sealed record RegisterDto(Guid Id, Guid BranchId, string Code, string Nam
 /// <param name="PairedAt">Instant it was paired.</param>
 /// <param name="RevokedAt">Instant it was revoked, if it was.</param>
 /// <param name="Version">Optimistic-concurrency version.</param>
-public sealed record TerminalDto(Guid Id, Guid RegisterId, string Name, string Platform, string? AppVersion, DateTimeOffset? LastSeenAt, TerminalStatus Status, DateTimeOffset PairedAt, DateTimeOffset? RevokedAt, int Version) : IVersioned
+/// <param name="ClockSkewMs">Device clock minus server clock in milliseconds at the last heartbeat that carried the device time.</param>
+/// <param name="PendingOperations">Operations queued offline on the device at the last heartbeat.</param>
+/// <param name="OldestPendingAt">Creation instant of the oldest queued operation, if any.</param>
+public sealed record TerminalDto(Guid Id, Guid RegisterId, string Name, string Platform, string? AppVersion, DateTimeOffset? LastSeenAt, TerminalStatus Status, DateTimeOffset PairedAt, DateTimeOffset? RevokedAt, int Version, long? ClockSkewMs = null, int PendingOperations = 0, DateTimeOffset? OldestPendingAt = null) : IVersioned
 {
     /// <summary>Maps the aggregate to its DTO.</summary>
     /// <param name="terminal">The terminal.</param>
     /// <returns>The DTO.</returns>
     public static TerminalDto From(Terminal terminal) =>
-        new(terminal.Id, terminal.RegisterId, terminal.Name, terminal.Platform, terminal.AppVersion, terminal.LastSeenAt, terminal.Status, terminal.PairedAt, terminal.RevokedAt, terminal.Version);
+        new(terminal.Id, terminal.RegisterId, terminal.Name, terminal.Platform, terminal.AppVersion, terminal.LastSeenAt, terminal.Status, terminal.PairedAt, terminal.RevokedAt, terminal.Version, terminal.ClockSkewMs, terminal.PendingOperations, terminal.OldestPendingAt);
 }
 
 /// <summary>A freshly issued pairing code, shown once.</summary>
@@ -78,4 +81,5 @@ public sealed record PairedTerminalDto(Guid TerminalId, string DeviceToken, Guid
 /// <param name="TerminalId">Identifier of the terminal.</param>
 /// <param name="RegisterId">Register the terminal is paired to.</param>
 /// <param name="BranchId">Branch of the register.</param>
-public sealed record HeartbeatDto(DateTimeOffset ServerTime, Guid TerminalId, Guid RegisterId, Guid BranchId);
+/// <param name="ClockSkewMs">Device clock minus server clock in milliseconds, stored from this or the last heartbeat that carried <c>client_time</c>; null when it never did.</param>
+public sealed record HeartbeatDto(DateTimeOffset ServerTime, Guid TerminalId, Guid RegisterId, Guid BranchId, long? ClockSkewMs = null);

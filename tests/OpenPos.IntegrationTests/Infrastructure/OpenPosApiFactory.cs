@@ -23,10 +23,19 @@ public sealed class OpenPosApiFactory(string ownerConnectionString, string appCo
     /// <summary>The AES-256 key (base64, 32 bytes) of the webhook secrets of the test host.</summary>
     public static readonly string IntegrationsSecretsKey = Convert.ToBase64String(Encoding.ASCII.GetBytes(new string('w', 32)));
 
+    /// <summary>The ECDSA P-256 private key (PKCS#8 PEM) that signs the offline bundles of the test host, generated once per test run.</summary>
+    public static readonly string SyncBundleSigningKey = CreateSyncSigningKey();
+
     /// <summary>The HMAC key that signs the audit archives of the test host.</summary>
     public const string AuditSigningKey = "integration-tests-audit-archive-signing-key";
 
     public const string JwtSigningKey = "integration-tests-signing-key-0123456789abcdef";
+
+    private static string CreateSyncSigningKey()
+    {
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        return key.ExportPkcs8PrivateKeyPem();
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -41,6 +50,7 @@ public sealed class OpenPosApiFactory(string ownerConnectionString, string appCo
         builder.UseSetting("Backups:EncryptionKey", BackupEncryptionKey);
         builder.UseSetting("Audit:ArchiveSigningKey", AuditSigningKey);
         builder.UseSetting("Integrations:SecretsKey", IntegrationsSecretsKey);
+        builder.UseSetting("Sync:BundleSigningKey", SyncBundleSigningKey);
         builder.UseSetting("Integrations:AllowPrivateNetworks", "true");
         builder.UseSetting("Integrations:AllowInsecureHttp", "true");
         builder.UseSetting("RateLimiting:PublicPerMinute", "1000000");

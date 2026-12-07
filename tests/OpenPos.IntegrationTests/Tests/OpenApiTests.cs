@@ -167,6 +167,36 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     }
 
     [Theory]
+    [InlineData("GET", "/api/v1/settings/sync", "settings.branches.manage", new string[0])]
+    [InlineData("PATCH", "/api/v1/settings/sync", "settings.branches.manage", new[] { "VALIDATION_FAILED" })]
+    public async Task Document_DescribesTheSyncSettingsEndpoints_WithTheirPermissionAndErrorCodes(string method, string route, string permission, string[] errorCodes)
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, method, route);
+
+        Assert.Equal(permission, operation["x-permission"]!.GetValue<string>());
+        var codes = operation["x-error-codes"]?.AsArray().Select(code => code!.GetValue<string>()).ToList() ?? [];
+        Assert.All(errorCodes, code => Assert.Contains(code, codes));
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/terminals/current/ticket-blocks", new[] { "TICKET_BLOCK_LIMIT", "UNAUTHENTICATED" })]
+    [InlineData("GET", "/api/v1/terminals/current/offline-bundle", new[] { "SYNC_SIGNING_KEY_NOT_CONFIGURED", "UNAUTHENTICATED" })]
+    [InlineData("GET", "/api/v1/sync/bundle-key", new[] { "SYNC_SIGNING_KEY_NOT_CONFIGURED" })]
+    [InlineData("GET", "/api/v1/health", new string[0])]
+    public async Task Document_DescribesThePublicOfflineEndpoints_WithTheirErrorCodes(string method, string route, string[] errorCodes)
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, method, route);
+
+        Assert.Null(operation["x-permission"]);
+        var codes = operation["x-error-codes"]?.AsArray().Select(code => code!.GetValue<string>()).ToList() ?? [];
+        Assert.All(errorCodes, code => Assert.Contains(code, codes));
+    }
+
+    [Theory]
     [InlineData("POST", "/api/v1/webhooks", "integrations.webhooks.manage", new[] { "WEBHOOK_URL_INVALID", "UNKNOWN_EVENT_TYPE", "SECRETS_KEY_NOT_CONFIGURED" })]
     [InlineData("PATCH", "/api/v1/webhooks/{id}", "integrations.webhooks.manage", new[] { "WEBHOOK_URL_INVALID", "UNKNOWN_EVENT_TYPE", "PLUGIN_OWNED" })]
     [InlineData("DELETE", "/api/v1/webhooks/{id}", "integrations.webhooks.manage", new[] { "PLUGIN_OWNED" })]

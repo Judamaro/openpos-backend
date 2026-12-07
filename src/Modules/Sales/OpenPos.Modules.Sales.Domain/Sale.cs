@@ -131,6 +131,9 @@ public sealed class Sale : AggregateRoot<Guid>
     /// <summary>Gets the client created at.</summary>
     public DateTimeOffset? ClientCreatedAt { get; private set; }
 
+    /// <summary>Gets the version of the catalog snapshot the terminal sold from (<c>catalog_version</c>); set only on offline sales, for audit (OFF-01 RN-5).</summary>
+    public string? CatalogSnapshotVersion { get; private set; }
+
     /// <summary>The instant the taxes are resolved at: creation for a draft, the completion instant once repriced.</summary>
     public DateTimeOffset IssuedAt { get; private set; }
 

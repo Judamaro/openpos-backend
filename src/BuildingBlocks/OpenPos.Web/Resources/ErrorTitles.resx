@@ -189,4 +189,6 @@
   <data name="PLUGIN_ALREADY_INSTALLED" xml:space="preserve"><value>El plugin ya está instalado</value></data>
   <data name="PLUGIN_OWNED" xml:space="preserve"><value>El webhook pertenece a un plugin y se gestiona desde el plugin</value></data>
   <data name="PLUGIN_PERMISSION_DENIED" xml:space="preserve"><value>El plugin pide un permiso que no existe o que permitiría escalar privilegios</value></data>
+  <data name="TICKET_BLOCK_LIMIT" xml:space="preserve"><value>La terminal ya tiene dos bloques de numeración sin agotar</value></data>
+  <data name="SYNC_SIGNING_KEY_NOT_CONFIGURED" xml:space="preserve"><value>La clave de firma del paquete offline no está configurada</value></data>
 </root>

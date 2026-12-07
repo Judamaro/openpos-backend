@@ -491,6 +491,12 @@ public static class ErrorCodes
     /// <summary>Error code <c>SECRETS_KEY_NOT_CONFIGURED</c> (<c>Integrations:SecretsKey</c> is missing or invalid); maps to <see cref="ErrorType.Unavailable"/>.</summary>
     public const string SecretsKeyNotConfigured = "SECRETS_KEY_NOT_CONFIGURED";
 
+    /// <summary>Error code <c>TICKET_BLOCK_LIMIT</c> (the terminal already holds two ticket blocks it has not used up); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string TicketBlockLimit = "TICKET_BLOCK_LIMIT";
+
+    /// <summary>Error code <c>SYNC_SIGNING_KEY_NOT_CONFIGURED</c> (<c>Sync:BundleSigningKey</c> is missing or invalid); maps to <see cref="ErrorType.Unavailable"/>.</summary>
+    public const string SyncSigningKeyNotConfigured = "SYNC_SIGNING_KEY_NOT_CONFIGURED";
+
     /// <summary>Error code <c>PLUGIN_SIGNATURE_INVALID</c> (the signature of the manifest does not verify with any trusted key of the source); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string PluginSignatureInvalid = "PLUGIN_SIGNATURE_INVALID";
 
@@ -676,6 +682,8 @@ public static class ErrorCodes
         [WebhookNotActive] = ErrorType.Conflict,
         [DeliveryInProgress] = ErrorType.Conflict,
         [SecretsKeyNotConfigured] = ErrorType.Unavailable,
+        [TicketBlockLimit] = ErrorType.Conflict,
+        [SyncSigningKeyNotConfigured] = ErrorType.Unavailable,
         [PluginSignatureInvalid] = ErrorType.Validation,
         [PluginSettingsInvalid] = ErrorType.Validation,
         [PluginIncompatible] = ErrorType.Conflict,

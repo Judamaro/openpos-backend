@@ -32,6 +32,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
     /// <summary>Gets the paired terminals.</summary>
     public DbSet<Terminal> Terminals => Set<Terminal>();
 
+    /// <summary>Gets the ticket number blocks reserved for terminals (OFF-01).</summary>
+    public DbSet<TicketNumberBlock> TicketNumberBlocks => Set<TicketNumberBlock>();
+
     /// <summary>Gets the terminal pairing codes.</summary>
     public DbSet<TerminalPairingCode> TerminalPairingCodes => Set<TerminalPairingCode>();
 

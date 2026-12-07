@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\Modules\Cash\OpenPos.Modules.Cash.Infrastructure\OpenPos.Modules.Cash.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Customers\OpenPos.Modules.Customers.Infrastructure\OpenPos.Modules.Customers.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Integrations\OpenPos.Modules.Integrations.Infrastructure\OpenPos.Modules.Integrations.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Sync\OpenPos.Modules.Sync.Infrastructure\OpenPos.Modules.Sync.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Purchasing\OpenPos.Modules.Purchasing.Infrastructure\OpenPos.Modules.Purchasing.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Sales\OpenPos.Modules.Sales.Infrastructure\OpenPos.Modules.Sales.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Reporting\OpenPos.Modules.Reporting.Infrastructure\OpenPos.Modules.Reporting.Infrastructure.csproj" />

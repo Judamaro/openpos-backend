@@ -23,7 +23,7 @@ public sealed class RegisterHandlersTests
         _register = Register.CreateIn(_branch, "C2", "Caja 2", "B-", 120, null).Value;
         _registers.GetAsync(_register.Id, Arg.Any<CancellationToken>()).Returns(_register);
         _branches.GetAsync(_branch.Id, Arg.Any<CancellationToken>()).Returns(_branch);
-        var revoker = new TerminalRevoker(_unitOfWork, _sessions, _clock, _audit, _events);
+        var revoker = new TerminalRevoker(_unitOfWork, Substitute.For<ITicketBlockRepository>(), _sessions, _clock, _audit, _events);
         _handlers = new RegisterHandlers(_registers, _branches, _terminals, revoker, _probe, _unitOfWork, _clock, _audit, _events);
     }
 

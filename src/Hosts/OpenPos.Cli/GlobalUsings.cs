@@ -11,6 +11,7 @@ global using OpenPos.Modules.Catalog.Infrastructure;
 global using OpenPos.Modules.Customers.Infrastructure;
 global using OpenPos.Modules.Identity.Infrastructure;
 global using OpenPos.Modules.Integrations.Infrastructure;
+global using OpenPos.Modules.Sync.Infrastructure;
 global using OpenPos.Modules.Inventory.Infrastructure;
 global using OpenPos.Modules.Organization.Infrastructure;
 global using OpenPos.Modules.Platform.Infrastructure;

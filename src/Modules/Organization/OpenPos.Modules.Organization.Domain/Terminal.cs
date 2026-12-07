@@ -28,6 +28,15 @@ public sealed class Terminal : AggregateRoot<Guid>
     /// <summary>Gets the instant of the last heartbeat.</summary>
     public DateTimeOffset? LastSeenAt { get; private set; }
 
+    /// <summary>Gets the difference in milliseconds between the clock of the device and the server (device minus server) at the last heartbeat that carried the device time.</summary>
+    public long? ClockSkewMs { get; private set; }
+
+    /// <summary>Gets how many operations the device had queued offline at the last heartbeat.</summary>
+    public int PendingOperations { get; private set; }
+
+    /// <summary>Gets the creation instant of the oldest operation queued on the device at the last heartbeat, if any.</summary>
+    public DateTimeOffset? OldestPendingAt { get; private set; }
+
     /// <summary>Gets whether the device token is still valid.</summary>
     public TerminalStatus Status { get; private set; } = TerminalStatus.Active;
 
@@ -77,12 +86,36 @@ public sealed class Terminal : AggregateRoot<Guid>
     /// <summary>Records that the terminal is alive.</summary>
     /// <param name="now">Current instant.</param>
     /// <param name="appVersion">App version reported by the device, if any.</param>
-    /// <returns>Success, or UNAUTHENTICATED when the terminal was revoked.</returns>
-    public Result Heartbeat(DateTimeOffset now, string? appVersion)
+    /// <param name="report">The offline report of the device (clock, queue), if it sent one.</param>
+    /// <returns>Success, or UNAUTHENTICATED when the terminal was revoked, or VALIDATION_FAILED when the report is invalid.</returns>
+    public Result Heartbeat(DateTimeOffset now, string? appVersion, HeartbeatReport? report = null)
     {
         if (!IsActive)
         {
             return TerminalErrors.Revoked();
+        }
+
+        if (report?.PendingOperations is < 0)
+        {
+            return Error.Validation("pending_operations", "must be zero or greater");
+        }
+
+        if (report is not null)
+        {
+            if (report.ClientTime is { } clientTime)
+            {
+                ClockSkewMs = (long)(clientTime - now).TotalMilliseconds;
+            }
+
+            if (report.PendingOperations is { } pending)
+            {
+                PendingOperations = pending;
+                OldestPendingAt = pending == 0 ? null : report.OldestPendingAt;
+            }
+            else if (report.OldestPendingAt is { } oldest)
+            {
+                OldestPendingAt = oldest;
+            }
         }
 
         LastSeenAt = now;

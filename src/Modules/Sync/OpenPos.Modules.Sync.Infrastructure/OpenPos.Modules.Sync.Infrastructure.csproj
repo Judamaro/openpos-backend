@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\OpenPos.Modules.Sync.Domain\OpenPos.Modules.Sync.Domain.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Sync.Application\OpenPos.Modules.Sync.Application.csproj" />
+    <ProjectReference Include="..\OpenPos.Modules.Sync.Contracts\OpenPos.Modules.Sync.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\OpenPos.Modules.Organization.Contracts\OpenPos.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.SharedKernel\OpenPos.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Application.Abstractions\OpenPos.Application.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Infrastructure\OpenPos.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\OpenPos.Web\OpenPos.Web.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenPos.IntegrationTests" />
+    <InternalsVisibleTo Include="OpenPos.Modules.Sync.Tests" />
+  </ItemGroup>
+</Project>

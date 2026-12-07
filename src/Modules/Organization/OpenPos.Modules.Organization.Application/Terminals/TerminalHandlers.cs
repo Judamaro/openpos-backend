@@ -212,7 +212,7 @@ internal sealed class TerminalHeartbeatCommandHandler(
         }
 
         var now = clock.UtcNow;
-        var result = terminal.Heartbeat(now, command.AppVersion);
+        var result = terminal.Heartbeat(now, command.AppVersion, command.Report);
         if (result.IsFailure)
         {
             return result.Error;
@@ -220,6 +220,6 @@ internal sealed class TerminalHeartbeatCommandHandler(
 
         var register = await registers.GetAsync(terminal.RegisterId, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return new HeartbeatDto(now, terminal.Id, terminal.RegisterId, register?.BranchId ?? Guid.Empty);
+        return new HeartbeatDto(now, terminal.Id, terminal.RegisterId, register?.BranchId ?? Guid.Empty, terminal.ClockSkewMs);
     }
 }

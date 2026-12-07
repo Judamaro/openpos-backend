@@ -51,7 +51,8 @@ public sealed record RevokeTerminalCommand(Guid TerminalId) : ICommand<TerminalD
 /// <summary>Public (authenticated by its device token): the terminal reports it is alive.</summary>
 /// <param name="DeviceToken">The plain device token from the <c>X-Device-Token</c> header.</param>
 /// <param name="AppVersion">App version of the device, if reported.</param>
-public sealed record TerminalHeartbeatCommand(string? DeviceToken, string? AppVersion) : ICommand<HeartbeatDto>;
+/// <param name="Report">The offline report of the device (clock, queue), if it sent one (OFF-01 RN-2).</param>
+public sealed record TerminalHeartbeatCommand(string? DeviceToken, string? AppVersion, HeartbeatReport? Report = null) : ICommand<HeartbeatDto>;
 
 /// <summary>Renames a terminal (CFG-04 RN-9); <c>ExpectedVersion</c> comes from <c>If-Match</c>.</summary>
 /// <param name="TerminalId">The terminal to rename.</param>

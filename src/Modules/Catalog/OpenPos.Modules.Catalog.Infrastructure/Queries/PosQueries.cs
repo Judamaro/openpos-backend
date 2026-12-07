@@ -178,4 +178,26 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
             last,
             rows.Count > limit);
     }
+
+    /// <inheritdoc />
+    public async Task<SnapshotPosition?> LatestPositionAsync(CancellationToken cancellationToken)
+    {
+        var row = await session.QuerySingleOrDefaultAsync<PositionRow>(
+            $"""
+            SELECT v.id, GREATEST(v.updated_at, p.updated_at) AS changed_at
+              {From}
+             ORDER BY GREATEST(v.updated_at, p.updated_at) DESC, v.id DESC
+             LIMIT 1
+            """,
+            null,
+            cancellationToken);
+        return row is null ? null : new SnapshotPosition(CatalogSql.Utc(row.ChangedAt), row.Id);
+    }
+
+    private sealed class PositionRow
+    {
+        public Guid Id { get; set; }
+
+        public DateTime ChangedAt { get; set; }
+    }
 }

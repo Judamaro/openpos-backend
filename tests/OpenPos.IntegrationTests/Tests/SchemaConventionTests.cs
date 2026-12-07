@@ -10,7 +10,7 @@ namespace OpenPos.IntegrationTests.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(fixture)
 {
-    private static readonly string[] Schemas = ["cash", "catalog", "customers", "identity", "integrations", "inventory", "organization", "platform", "purchasing", "reporting", "sales"];
+    private static readonly string[] Schemas = ["cash", "catalog", "customers", "identity", "integrations", "inventory", "organization", "platform", "purchasing", "reporting", "sales", "sync"];
 
     private static readonly string[] StandardColumns = ["created_at", "updated_at", "created_by", "version"];
 
@@ -71,6 +71,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("customers.__ef_migrations_history", [], EfHistory),
         ("identity.__ef_migrations_history", [], EfHistory),
         ("integrations.__ef_migrations_history", [], EfHistory),
+        ("sync.__ef_migrations_history", [], EfHistory),
         ("inventory.__ef_migrations_history", [], EfHistory),
         ("organization.__ef_migrations_history", [], EfHistory),
         ("platform.__ef_migrations_history", [], EfHistory),

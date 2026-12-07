@@ -189,4 +189,6 @@
   <data name="PLUGIN_ALREADY_INSTALLED" xml:space="preserve"><value>The plugin is already installed</value></data>
   <data name="PLUGIN_OWNED" xml:space="preserve"><value>The webhook belongs to a plugin and is managed through the plugin</value></data>
   <data name="PLUGIN_PERMISSION_DENIED" xml:space="preserve"><value>The plugin asks for a permission that does not exist or that would allow privilege escalation</value></data>
+  <data name="TICKET_BLOCK_LIMIT" xml:space="preserve"><value>The terminal already holds two unused ticket blocks</value></data>
+  <data name="SYNC_SIGNING_KEY_NOT_CONFIGURED" xml:space="preserve"><value>The offline bundle signing key is not configured</value></data>
 </root>

@@ -53,6 +53,12 @@
     <Project Path="src/Modules/Integrations/OpenPos.Modules.Integrations.Contracts/OpenPos.Modules.Integrations.Contracts.csproj" />
     <Project Path="src/Modules/Integrations/OpenPos.Modules.Integrations.Infrastructure/OpenPos.Modules.Integrations.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/Modules/Sync/">
+    <Project Path="src/Modules/Sync/OpenPos.Modules.Sync.Domain/OpenPos.Modules.Sync.Domain.csproj" />
+    <Project Path="src/Modules/Sync/OpenPos.Modules.Sync.Application/OpenPos.Modules.Sync.Application.csproj" />
+    <Project Path="src/Modules/Sync/OpenPos.Modules.Sync.Contracts/OpenPos.Modules.Sync.Contracts.csproj" />
+    <Project Path="src/Modules/Sync/OpenPos.Modules.Sync.Infrastructure/OpenPos.Modules.Sync.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/Modules/Purchasing/">
     <Project Path="src/Modules/Purchasing/OpenPos.Modules.Purchasing.Domain/OpenPos.Modules.Purchasing.Domain.csproj" />
     <Project Path="src/Modules/Purchasing/OpenPos.Modules.Purchasing.Application/OpenPos.Modules.Purchasing.Application.csproj" />
@@ -88,6 +94,7 @@
     <Project Path="tests/OpenPos.Modules.Cash.Tests/OpenPos.Modules.Cash.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Customers.Tests/OpenPos.Modules.Customers.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Integrations.Tests/OpenPos.Modules.Integrations.Tests.csproj" />
+    <Project Path="tests/OpenPos.Modules.Sync.Tests/OpenPos.Modules.Sync.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Purchasing.Tests/OpenPos.Modules.Purchasing.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Sales.Tests/OpenPos.Modules.Sales.Tests.csproj" />
     <Project Path="tests/OpenPos.Modules.Reporting.Tests/OpenPos.Modules.Reporting.Tests.csproj" />

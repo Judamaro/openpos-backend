@@ -16,6 +16,7 @@ internal sealed class TerminalConfiguration : IEntityTypeConfiguration<Terminal>
         builder.Property(terminal => terminal.DeviceTokenHash).IsRequired().HasMaxLength(64);
         builder.Property(terminal => terminal.Platform).IsRequired().HasMaxLength(50);
         builder.Property(terminal => terminal.AppVersion).HasMaxLength(50);
+        builder.Property(terminal => terminal.PendingOperations).HasDefaultValue(0);
         builder.Property(terminal => terminal.Status).HasUpperSnakeConversion(20);
         builder.HasIndex(terminal => terminal.DeviceTokenHash).IsUnique();
         builder.HasOne<Register>().WithMany().HasForeignKey(terminal => terminal.RegisterId).OnDelete(DeleteBehavior.Restrict);

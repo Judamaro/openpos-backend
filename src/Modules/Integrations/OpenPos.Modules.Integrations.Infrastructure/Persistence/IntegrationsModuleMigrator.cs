@@ -35,7 +35,21 @@ internal sealed class IntegrationsModuleMigrator(IConfiguration configuration) :
             return;
         }
 
-        // Seeding is insert-only for the URL, so a partial key set could never be repaired by a corrected configuration: reject it whole.
+        var url = registry.Url.Trim();
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        var seeded = await connection.ExecuteScalarAsync<bool>(
+            new CommandDefinition(
+                "SELECT EXISTS (SELECT 1 FROM integrations.plugin_registry_sources WHERE url = @url)",
+                new { url },
+                cancellationToken: cancellationToken));
+        if (seeded)
+        {
+            // Seeding is insert-only: the configured keys are not used, so they cannot block the migration (or the steps after it).
+            return;
+        }
+
+        // A partial key set could never be repaired by a corrected configuration once inserted: reject it whole.
         var rejected = registry.TrustedKeys.Count(key => !PluginSignature.IsValidPublicKey(key));
         if (rejected > 0)
         {
@@ -50,8 +64,6 @@ internal sealed class IntegrationsModuleMigrator(IConfiguration configuration) :
             return;
         }
 
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             new CommandDefinition(
                 """
@@ -59,7 +71,7 @@ internal sealed class IntegrationsModuleMigrator(IConfiguration configuration) :
                 SELECT @id, @name, @url, @keys, true, now(), now(), 1
                 WHERE NOT EXISTS (SELECT 1 FROM integrations.plugin_registry_sources WHERE url = @url)
                 """,
-                new { id = Guid.CreateVersion7(), name = string.IsNullOrWhiteSpace(registry.Name) ? "Default registry" : registry.Name.Trim(), url = registry.Url.Trim(), keys },
+                new { id = Guid.CreateVersion7(), name = string.IsNullOrWhiteSpace(registry.Name) ? "Default registry" : registry.Name.Trim(), url, keys },
                 cancellationToken: cancellationToken));
     }
 

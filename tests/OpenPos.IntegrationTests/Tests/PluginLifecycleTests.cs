@@ -159,6 +159,76 @@ public sealed class PluginLifecycleTests(OpenPosFixture fixture) : PluginTestBas
     }
 
     [Fact]
+    public async Task Upgrade_ToAVersionThatNoLongerMarksAFieldSecret_DropsItsStoredValue()
+    {
+        const string open = """{ "type": "object", "properties": { "greeting": { "type": "string" }, "api_token": { "type": "string" } }, "required": ["greeting"] }""";
+        var (admin, _, _, _, _, _) = await InstalledAsync(registry => registry.Publish(TestPluginRegistry.Manifest(version: "2.0.0", settingsSchema: open)));
+        await PutSettingsAsync(admin, new { greeting = "hola", api_token = "s3cret" }, await ETagOf(admin, $"/api/v1/plugins/{HelloId}/settings"));
+
+        var upgrade = await CallAsync(admin, HttpMethod.Post, $"/api/v1/plugins/{HelloId}/upgrade", new { version = "2.0.0", approved_permissions = new[] { "reports.sales.read" } });
+
+        Assert.True(upgrade.IsSuccessStatusCode, upgrade.StatusCode.ToString());
+        var settings = await BodyOfAsync(await admin.GetAsync($"/api/v1/plugins/{HelloId}/settings"));
+        Assert.Equal("hola", settings["greeting"]!.GetValue<string>());
+        Assert.Null(settings["api_token"]);
+        Assert.DoesNotContain("s3cret", settings.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Reinstall_OfAVersionThatNoLongerMarksAFieldSecret_DropsItsStoredValue()
+    {
+        const string open = """{ "type": "object", "properties": { "greeting": { "type": "string" }, "api_token": { "type": "string" } }, "required": ["greeting"] }""";
+        var (admin, _, sourceId, hello, baseUrl, _) = await InstalledAsync(registry => registry.Publish(TestPluginRegistry.Manifest(version: "2.0.0", settingsSchema: open)));
+        await PutSettingsAsync(admin, new { greeting = "hola", api_token = "s3cret" }, await ETagOf(admin, $"/api/v1/plugins/{HelloId}/settings"));
+        Assert.True((await CallAsync(admin, HttpMethod.Delete, $"/api/v1/plugins/{HelloId}")).IsSuccessStatusCode);
+
+        await InstallAsync(admin, InstallBody(sourceId, baseUrl, version: "2.0.0"), hello);
+
+        var settings = await BodyOfAsync(await admin.GetAsync($"/api/v1/plugins/{HelloId}/settings"));
+        Assert.Equal("hola", settings["greeting"]!.GetValue<string>());
+        Assert.DoesNotContain("s3cret", settings.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Reinstall_BumpsThePermissionVersionOfEveryUserHoldingThePluginRole()
+    {
+        var (admin, _, sourceId, hello, baseUrl, _) = await InstalledAsync();
+        var holder = await CreateUserAsync("cajero");
+        await ExecuteSqlAsync(
+            "INSERT INTO identity.user_roles (id, user_id, role_id, created_at, updated_at, version) SELECT gen_random_uuid(), @user, id, now(), now(), 1 FROM identity.roles WHERE code = @code",
+            ("user", holder.Id),
+            ("code", "plugin:" + HelloId));
+        var before = await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", holder.Id));
+        Assert.True((await CallAsync(admin, HttpMethod.Delete, $"/api/v1/plugins/{HelloId}")).IsSuccessStatusCode);
+
+        await InstallAsync(admin, InstallBody(sourceId, baseUrl), hello);
+
+        Assert.True(await ScalarAsync<int>("SELECT perm_version FROM identity.users WHERE id = @id", ("id", holder.Id)) > before);
+    }
+
+    [Fact]
+    public async Task HelloPlugin_DoesNotMapTheUnauthenticatedReceivedListUnlessItIsEnabled()
+    {
+        var (state, baseUrl) = await StartHelloAsync();
+        using var http = new HttpClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(baseUrl + "/pos/received")).StatusCode);
+
+        var exposed = new HelloPluginState { ExposeReceived = true };
+        var app = await HelloPluginApp.StartAsync(exposed);
+        try
+        {
+            Assert.Equal(HttpStatusCode.OK, (await http.GetAsync(HelloPluginApp.BaseUrlOf(app) + "/pos/received")).StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+
+        Assert.False(state.ExposeReceived);
+    }
+
+    [Fact]
     public async Task Uninstall_WithPurge_DeletesTheSettingsAndTheRow()
     {
         var (admin, _, _, _, _, _) = await InstalledAsync();

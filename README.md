@@ -1495,7 +1495,9 @@ Every attempt is logged (status, response code and time, the first 1024 bytes of
 
 **Ordering and duplicates.** Delivery is at least once. Order is guaranteed per entity and subscription: a delivery is not attempted while an earlier
 one of the same subscription and `entity_key` is still `PENDING` or `RETRYING`. The `entity_key` is the value of the `<prefix>_id` property of the
-payload (`sale.completed` uses `sale_id`, `customer.updated` uses `customer_id`), or the event id when there is none (no ordering). A `DEAD` delivery does not
+payload (`sale.completed` uses `sale_id`, `customer.updated` uses `customer_id`), except where the id has another name (`purchase_order.*` uses `order_id`,
+`cash_session.*` uses `session_id`, `modifier_group.*` uses `group_id`, `stock.count_posted` uses `count_id`, `stock.transfer_*` uses `transfer_id`, and a few
+more are mapped explicitly), or the event id when there is none (no ordering). A `DEAD` delivery does not
 block the next ones. Receivers must deduplicate on `X-POS-Event-Id`.
 
 **SSRF protection.** Outbound calls use a dedicated HTTP client without redirects and a connect callback that resolves DNS and refuses loopback,

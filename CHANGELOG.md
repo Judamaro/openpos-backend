@@ -66,7 +66,9 @@ worker and the CLI. API and worker must be upgraded together (the worker sends t
   P-256 `PUBLIC KEY` PEM it seeds nothing and logs an error (the migration still succeeds). Later changes to the configured keys do not update a seeded
   registry; to change them, delete the source (`DELETE /plugins/registry-sources/{id}`, while no installed plugin comes from it) and run `pos migrate` again,
   or add another source. A new source only serves new installs: an installed plugin keeps the source it was installed from and its upgrades are verified
-  only against that source's keys, so to use the keys of the new source uninstall the plugin and install it again from there.
+  only against that source's keys, so using the keys of the new source means uninstalling the plugin and installing it again from there. Uninstalling
+  deletes the plugin's webhook subscription and cancels its unfinished deliveries, which cannot be redelivered: those events are lost for the plugin, and
+  so are the events raised until it is installed again (the new subscription only receives later events).
 - Receivers on a private network (on-premise) need `Integrations__AllowPrivateNetworks=true`; by default they are refused.
 
 ## [0.4.0] - 2026-12-05

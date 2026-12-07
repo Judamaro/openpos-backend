@@ -17,7 +17,7 @@ public sealed class IntegrationsMigratorTests(OpenPosFixture fixture) : WebhookT
         }
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        return new IntegrationsModuleMigrator(configuration).MigrateAsync(Fixture.ConnectionString, CancellationToken.None);
+        return new IntegrationsModuleMigrator(configuration, NullLogger<IntegrationsModuleMigrator>.Instance).MigrateAsync(Fixture.ConnectionString, CancellationToken.None);
     }
 
     private Task<long> SourcesAsync(string url) => CountAsync("integrations.plugin_registry_sources", $"url = '{url}'");
@@ -31,11 +31,11 @@ public sealed class IntegrationsMigratorTests(OpenPosFixture fixture) : WebhookT
     }
 
     [Fact]
-    public async Task AnInvalidKeyForAnUnseededUrl_FailsWithoutSeeding()
+    public async Task AnInvalidKeyForAnUnseededUrl_SeedsNothingWithoutFailing()
     {
         var url = NewUrl();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => MigrateAsync(url, ValidKey(), Invalid));
+        await MigrateAsync(url, ValidKey(), Invalid);
         Assert.Equal(0, await SourcesAsync(url));
     }
 

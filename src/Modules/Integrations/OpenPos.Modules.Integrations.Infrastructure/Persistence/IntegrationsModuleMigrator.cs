@@ -4,7 +4,8 @@ namespace OpenPos.Modules.Integrations.Infrastructure.Persistence;
 
 /// <summary>Applies the EF migrations of the module and then seeds the default plugin registry from <c>Integrations:Plugins:DefaultRegistry</c>, when one is configured.</summary>
 /// <param name="configuration">The configuration.</param>
-internal sealed class IntegrationsModuleMigrator(IConfiguration configuration) : IModuleMigrator
+/// <param name="logger">The logger; an invalid key set is reported here instead of failing the migration.</param>
+internal sealed class IntegrationsModuleMigrator(IConfiguration configuration, ILogger<IntegrationsModuleMigrator> logger) : IModuleMigrator
 {
     /// <summary>Position of the module in the migration order.</summary>
     public const int Order = 165;
@@ -49,13 +50,16 @@ internal sealed class IntegrationsModuleMigrator(IConfiguration configuration) :
             return;
         }
 
-        // A partial key set could never be repaired by a corrected configuration once inserted: reject it whole.
+        // A partial key set could never be repaired by a corrected configuration once inserted, so the registry is not seeded at all. The migration
+        // still succeeds: it also runs on startup and before and during a restore, which a seed of the default registry must never block.
         var rejected = registry.TrustedKeys.Count(key => !PluginSignature.IsValidPublicKey(key));
         if (rejected > 0)
         {
-            throw new InvalidOperationException(
-                $"Integrations:Plugins:DefaultRegistry:TrustedKeys has {rejected} entr{(rejected == 1 ? "y" : "ies")} that {(rejected == 1 ? "is" : "are")} not a single "
-                + "ECDSA P-256 PUBLIC KEY PEM; the default registry was not seeded. Fix the configuration and run the migration again.");
+            logger.LogError(
+                "Integrations:Plugins:DefaultRegistry:TrustedKeys has {Rejected} entries that are not a single ECDSA P-256 PUBLIC KEY PEM; the default registry {Url} was not seeded. Fix the configuration and run the migration again.",
+                rejected,
+                url);
+            return;
         }
 
         var keys = registry.TrustedKeys.ToArray();

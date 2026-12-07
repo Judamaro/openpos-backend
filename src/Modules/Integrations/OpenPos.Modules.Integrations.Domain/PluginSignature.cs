@@ -15,9 +15,12 @@ public static class PluginSignature
     {
         try
         {
-            // Only a PUBLIC KEY block: ImportFromPem would also import a private key, which must never be stored or returned.
+            // Only a single PUBLIC KEY block: ImportFromPem would also import a private key, and it ignores blocks it does not know (such as an
+            // OPENSSH PRIVATE KEY), which must never be stored or returned. Nothing but whitespace may surround the block.
             var fields = PemEncoding.Find(pem);
-            if (!pem.AsSpan()[fields.Label].SequenceEqual("PUBLIC KEY"))
+            if (!pem.AsSpan()[fields.Label].SequenceEqual("PUBLIC KEY")
+                || !pem.AsSpan(0, fields.Location.Start.Value).IsWhiteSpace()
+                || !pem.AsSpan()[fields.Location.End..].IsWhiteSpace())
             {
                 return false;
             }

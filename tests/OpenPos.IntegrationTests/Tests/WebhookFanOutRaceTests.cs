@@ -15,9 +15,10 @@ public sealed class WebhookFanOutRaceTests(OpenPosFixture fixture) : WebhookTest
         return (connection, await connection.BeginTransactionAsync());
     }
 
-    private static async Task<List<Guid>> SelectLockedAsync(NpgsqlConnection connection, NpgsqlTransaction transaction)
+    private static async Task<List<Guid>> SelectLockedAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid id)
     {
-        await using var command = new NpgsqlCommand(WebhookFanOutObserver.SelectSubscriptionsSql, connection, transaction);
+        await using var command = new NpgsqlCommand(WebhookFanOutObserver.LockMatchingSql, connection, transaction);
+        command.Parameters.AddWithValue("ids", new[] { id });
         await using var reader = await command.ExecuteReaderAsync();
         var ids = new List<Guid>();
         while (await reader.ReadAsync())
@@ -77,7 +78,7 @@ public sealed class WebhookFanOutRaceTests(OpenPosFixture fixture) : WebhookTest
         await using (fanOut)
         await using (disabler)
         {
-            Assert.Contains(id, await SelectLockedAsync(fanOut, fanOutTx));
+            Assert.Contains(id, await SelectLockedAsync(fanOut, fanOutTx, id));
             await InsertDeliveryAsync(fanOut, fanOutTx, id);
 
             var disabling = ExecuteAsync(disabler, disablerTx, Disable, ("id", id));
@@ -106,7 +107,7 @@ public sealed class WebhookFanOutRaceTests(OpenPosFixture fixture) : WebhookTest
             await ExecuteAsync(disabler, disablerTx, Disable, ("id", id));
             await ExecuteAsync(disabler, disablerTx, WebhookDeliveryStore.CancelSql, ("subscriptionId", id), ("now", DateTime.UtcNow));
 
-            var selecting = SelectLockedAsync(fanOut, fanOutTx);
+            var selecting = SelectLockedAsync(fanOut, fanOutTx, id);
             await Task.Delay(500);
             Assert.False(selecting.IsCompleted, "the fan-out must wait for the disable that holds the subscription");
 

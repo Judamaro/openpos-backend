@@ -30,8 +30,22 @@ internal sealed class IntegrationsModuleMigrator(IConfiguration configuration) :
         var options = new IntegrationsOptions();
         configuration.GetSection(IntegrationsOptions.Section).Bind(options);
         var registry = options.Plugins.DefaultRegistry;
-        var keys = registry.TrustedKeys.Where(PluginSignature.IsValidPublicKey).ToArray();
-        if (string.IsNullOrWhiteSpace(registry.Url) || keys.Length == 0)
+        if (string.IsNullOrWhiteSpace(registry.Url))
+        {
+            return;
+        }
+
+        // Seeding is insert-only for the URL, so a partial key set could never be repaired by a corrected configuration: reject it whole.
+        var rejected = registry.TrustedKeys.Count(key => !PluginSignature.IsValidPublicKey(key));
+        if (rejected > 0)
+        {
+            throw new InvalidOperationException(
+                $"Integrations:Plugins:DefaultRegistry:TrustedKeys has {rejected} entr{(rejected == 1 ? "y" : "ies")} that {(rejected == 1 ? "is" : "are")} not a single "
+                + "ECDSA P-256 PUBLIC KEY PEM; the default registry was not seeded. Fix the configuration and run the migration again.");
+        }
+
+        var keys = registry.TrustedKeys.ToArray();
+        if (keys.Length == 0)
         {
             return;
         }

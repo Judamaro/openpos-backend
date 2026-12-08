@@ -44,7 +44,7 @@ internal static class SyncEndpoints
         endpoints.MapPost("/sync/push", async (HttpRequest request, PushRequest body, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new PushCommand(request.Headers[DeviceTokenHeader].ToString(), body), ct)).ToHttpResult())
             .WithTags("Sync")
-            .WithSummary("The terminal pushes its offline queue (authenticated with X-Device-Token): 1 to 100 operations with a UUID v7 op_id, processed under a per-terminal lock ordered by op_id, each in its own transaction. Idempotent by op_id. Types: customer.created_offline, cash.movement_offline, sale.completed_offline. Returns one result per operation in the order sent: APPLIED, DUPLICATE, CONFLICT (applied, with a conflict_id) or REJECTED (with error code and detail)")
+            .WithSummary("The terminal pushes its offline queue (authenticated with X-Device-Token): 1 to 100 operations with a UUID v7 op_id, processed under a per-terminal lock ordered by op_id, each in its own transaction. Idempotent by op_id. Types: customer.created_offline, cash.movement_offline, sale.completed_offline. Returns one result per operation in the order sent: APPLIED, DUPLICATE, CONFLICT (applied, with a conflict_id) or REJECTED (with error code and detail; OPERATION_FAILED, an unexpected failure, is not stored and may be sent again)")
             .WithErrorCodes(ErrorCodes.ValidationFailed, ErrorCodes.TerminalMismatch, ErrorCodes.Unauthenticated)
             .AllowAnonymousPublic();
 

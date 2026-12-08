@@ -79,6 +79,7 @@ openpos-backend
 | Sales | `sales` | Cart, parked and split sales, pricing engine, discounts, checkout and payments, voids, receipts, printers and print templates |
 | Reporting | `reporting` | Sales and payment facts, reports (sales, payments, margin, inventory valuation), dashboard, asynchronous export jobs |
 | Integrations | `integrations` | Webhook subscriptions and signed deliveries with retries, and out-of-process plugins installed from signed registries (service accounts, hooks, settings) |
+| Sync | `sync` | Offline support: the signed offline bundle, the idempotent push and pull of the offline queue, the conflicts inbox and the id aliases (see [Offline and sync](#offline-and-sync)) |
 
 Layer and module rules, enforced by `tests/OpenPos.ArchitectureTests` for every `OpenPos.Modules.*` assembly:
 
@@ -220,7 +221,8 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | `currencies`, `currency_denominations` | ISO 4217 reference data: code, name, minor_units, symbol; bills and coins per currency |
 | `branches` | id, code, name, address, phone, timezone, fiscal_establishment_code, status, is_main, version |
 | `registers` | id, branch_id, code, name, ticket_prefix, next_ticket_number, status, version |
-| `terminals` | id, register_id, name, device_token_hash, platform, last_seen_at, status, paired_at, revoked_at |
+| `terminals` | id, register_id, name, device_token_hash, platform, last_seen_at, status, paired_at, revoked_at, clock_skew_ms, pending_operations, oldest_pending_at (the last two come from the heartbeat) |
+| `ticket_number_blocks` | id, register_id, terminal_id, prefix, range_from, range_to, used numbers, issued_at, exhausted_at, closed_at: the ranges of ticket numbers reserved for offline sales |
 | `terminal_pairing_codes` | code_hash, register_id, expires_at, used_at |
 | `retired_ticket_prefixes` | prefix (unique ignoring case), register_id, retired_at: prefixes a register stopped using, so numbers already issued are never repeated |
 
@@ -270,7 +272,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | Table | Main columns |
 | --- | --- |
 | `payment_methods` | id, code, name, kind (`CASH`, `CARD`, `TRANSFER`, ...), requires_reference, opens_drawer, plugin_provider, branch_ids, status, version |
-| `cash_sessions` | id, register_id, number, status, opened_by, opening_float, suggested_float, counted_cash, float_left, expected_cash, cash_difference, closing_tolerance, closed_by, approved_by, version |
+| `cash_sessions` | id, register_id, number, status, opened_by, opening_float, suggested_float, counted_cash, float_left, expected_cash, cash_difference, difference_before_late_sync, closing_tolerance, closed_by, approved_by, version |
 | `cash_session_entries` | id, session_id, type (sale payment, refund, vault drop, movement, customer credit payment), payment_method_id, amount, source_type, source_id |
 | `cash_movements` | id, session_id, number, type, amount, reason_code, authorized_by, is_automatic, reverses_id |
 | `cash_session_method_totals` | session_id, payment_method_id, expected_amount, counted_amount, difference |
@@ -280,7 +282,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 
 | Table | Main columns |
 | --- | --- |
-| `customers` | id, type, full_name, document_type, document_number, phone_e164, email, marketing_opt_in, consent_at, is_system (Consumidor final), status, anonymized_at, search_text, version |
+| `customers` | id, type, full_name, document_type, document_number, phone_e164, email, marketing_opt_in, consent_at, is_system (Consumidor final), status (`ACTIVE`, `INACTIVE`, `ARCHIVED`: a duplicate merged into another customer), anonymized_at, search_text, version |
 | `customer_credit_entries` | Append-only credit ledger (CLI-04): customer_id, type (`CHARGE`, `PAYMENT`, `REVERSAL`, `ADJUSTMENT`), amount, balance_after, sale_id, payment_method_id, cash_session_id, reference, note; `customers` also holds `credit_enabled` and `credit_limit` |
 | `customer_loyalty_entries`, `loyalty_settings` | Append-only points ledger (CLI-03): customer_id, type (`EARN`, `REDEEM`, `REVERSAL`, `REFUND`, `ADJUSTMENT`), points (signed), balance_after, sale_id, reason; and the single-row program settings |
 | `customer_stats`, `customer_product_stats` | Purchases, total spent, average ticket, last purchase; units per product (fed by events) |
@@ -298,7 +300,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 
 | Table | Main columns |
 | --- | --- |
-| `sales` | id, branch_id, register_id, cash_session_id, cashier_id, customer_id, status, ticket_number, currency, subtotal, discount_total, tax_total, total, rounding_adjustment, paid_total, change_total, completed_at, voided_at, void_reason, authorized_by, parked_at, parked_by, parked_label, split_from_id, split_into, version |
+| `sales` | id, branch_id, register_id, cash_session_id, cashier_id, customer_id, status, ticket_number, provisional_ticket_number, offline_origin, issued_at, late_sync, clock_skew_ms, catalog_snapshot_version, currency, subtotal, discount_total, tax_total, total, rounding_adjustment, paid_total, change_total, completed_at, voided_at, void_reason, authorized_by, parked_at, parked_by, parked_label, split_from_id, split_into, version |
 | `sale_lines` | id, sale_id, line_no, parent_line_id, is_modifier, modifier_option_id, variant_id, sku and name snapshots, quantity, unit_price, unit_cost_snapshot, discount, net_amount, tax_amount, total, tax_profile_snapshot |
 | `sale_line_taxes` | sale_line_id, tax_rate_id, sequence, name, rate, base, amount |
 | `payments` | id, sale_id, cash_session_id, method_id, kind_snapshot, position, amount, tendered_amount, change_amount, reference, card_brand, last4, status |
@@ -312,6 +314,15 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | `sales_daily_facts`, `sales_void_facts` | Business-day facts per branch, register, cashier, variant and category: units, gross, discounts, net, tax, total, cost, counters |
 | `payments_daily_facts`, `payments_void_facts` | What was collected per day and method, and the voided amounts |
 | `export_jobs` | id, report, format, status, row_count, asset_id, expires_at (24 hours), claimed_at |
+
+### `sync`
+
+| Table | Main columns |
+| --- | --- |
+| `sync_operations` | op_id (primary key: the idempotency key of the push), terminal_id, type, document_id, status (`APPLIED`, `CONFLICT`, `REJECTED`), result (`jsonb`, what a repeat answers), client_created_at, received_at |
+| `sync_conflicts` | id, op_id, kind, entity_type, entity_id, terminal_id, user_id, client_version and server_version (`jsonb`), status (`OPEN`, `RESOLVED`), resolution, merge_target_id, note, resolved_by, resolved_at, version |
+| `sync_id_aliases` | entity_type, client_id, server_id: the id a terminal generated for a customer that was merged into an existing one |
+| `sync_settings` | The single row: `ticket_block_size` |
 
 ### `integrations`
 
@@ -353,7 +364,7 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET, PATCH | `/terminals`, `/terminals/{id}` | `settings.branches.manage` | Terminals; PATCH renames, `If-Match` |
 | POST | `/terminals/pair` | public | Exchanges a pairing code for a terminal; the device token is shown once |
 | POST | `/terminals/{id}/revoke` | `settings.branches.manage` | Revokes the device token and the sessions of the terminal |
-| POST | `/terminals/current/heartbeat` | public (`X-Device-Token`) | Terminal liveness |
+| POST | `/terminals/current/heartbeat` | public (`X-Device-Token`) | Terminal liveness; optional `client_time`, `pending_operations` and `oldest_pending_at` feed the clock skew and the sync status (see [Offline and sync](#offline-and-sync)) |
 
 ### Identity and security
 
@@ -530,11 +541,12 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 
 | Method | Route | Permission | Description |
 | --- | --- | --- | --- |
-| GET | `/reports/sales` | `reports.sales.read` | Sales by day, week, month, branch, register, cashier, category or variant (at most 2 dimensions); `format=csv` or `pdf` needs `reports.export` |
+| GET | `/reports/sales` | `reports.sales.read` | Sales by day, week, month, branch, register, cashier, category or variant (at most 2 dimensions); `branch_id` may be repeated or `all`; the answer has `incomplete`; `format=csv` or `pdf` needs `reports.export` |
 | GET | `/reports/payments` | `reports.sales.read` | What was collected, net of voided sales |
 | GET | `/reports/margin` | `reports.margin.read` | Net sales, cost, gross margin and `margin_pct` by the dimensions of the sales report (default `category`); every request is audited; lines without a cost snapshot count cost 0; `format=csv` or `pdf` needs `reports.export` |
 | GET | `/reports/inventory-valuation` | `reports.inventory.read` | What the stock is worth now (on hand x average cost, catalog cost when there is none; negative stock valued 0) by `variant`, `category` or `branch`, with `branch_id`, `category_id` and `include_zero`; `format=csv` or `pdf` needs `reports.export` |
-| GET | `/dashboard` | `reports.dashboard.read` | KPIs of today, 7 days, 30 days or the month; margin needs `reports.margin.read` |
+| GET | `/dashboard` | `reports.dashboard.read` | KPIs of today, 7 days, 30 days or the month (also `sync_conflicts_overdue`); margin needs `reports.margin.read`; `branch_id` may be repeated or `all` |
+| GET | `/branches/sync-status` | `reports.sales.read` | How up to date each branch in the caller's scope is: `last_sync_at`, `pending_operations`, `oldest_pending_at` and its terminals |
 | GET | `/exports/{jobId}`, `/exports/{jobId}/download` | `reports.export`, `audit.export` or `system.data.export_all` | State and file of an asynchronous export (24 hours) |
 | GET | `/audit`, `/audit/verify`, `/audit/archives` | `audit.read` | Audit trail, hash-chain verification, archived months |
 | GET | `/audit/export`, `/audit/archives/{archiveId}/download` | `audit.export` | CSV or PDF export (more than 10,000 rows: `202` with a job) and archive download |
@@ -565,6 +577,20 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | POST | `/plugins/{id}/enable`, `/disable`, `/upgrade`, `/ping` | `plugins.manage` | Lifecycle; upgrade takes `{ version, approved_permissions }`; ping calls the `Diagnostics.ping` hook (3 s limit) |
 | DELETE | `/plugins/{id}?purge=false` | `plugins.manage` | Uninstalls; `purge=true` also drops the settings and the record |
 | GET, PUT | `/plugins/{id}/settings` | `plugins.manage` | Settings validated against the manifest's `settings_schema`; PUT `If-Match`; `x-secret` fields come back as `null` with `<field>_set: true` |
+
+### Offline and sync
+
+| Method | Route | Permission | Description |
+| --- | --- | --- | --- |
+| GET | `/health` | public | `{ status, server_time }` without touching the database; not rate limited and reachable in maintenance mode. The terminal uses it to detect the outage |
+| GET, PATCH | `/settings/sync` | `settings.branches.manage` | `ticket_block_size` (default 200, 10 to 10,000), `If-Match` on PATCH; audited |
+| POST | `/terminals/current/ticket-blocks` | public (`X-Device-Token`) | Reserves a block of consecutive ticket numbers of the terminal's register; `409 TICKET_BLOCK_LIMIT` with two blocks not used up |
+| GET | `/terminals/current/offline-bundle` | public (`X-Device-Token`) | The signed offline bundle (24 hours); `503 SYNC_SIGNING_KEY_NOT_CONFIGURED` |
+| GET | `/sync/bundle-key` | public | The public key (PEM), its `key_id` and the algorithm, for the terminal to pin when it is paired |
+| POST | `/sync/push` | public (`X-Device-Token`) | The offline queue: 1 to 100 operations, idempotent by `op_id` |
+| GET | `/sync/pull` | public (`X-Device-Token`) | What changed on the server since an opaque cursor |
+| GET | `/sync/conflicts`, `/sync/conflicts/{id}` | `sync.conflicts.resolve` | The inbox (`status`, `kind`, `terminal_id`, cursor pagination; `overdue`) and one conflict with the ETag |
+| POST | `/sync/conflicts/{id}/resolve` | `sync.conflicts.resolve` | Resolves a conflict (audited), `If-Match` |
 
 ### Conventions
 
@@ -1578,6 +1604,216 @@ shows the check in `RequestSignature.cs`.
 `Diagnostics.ping` and ships a `plugin.json` signed with a test key (the private key is public: never trust that key in production). The integration tests
 start it in Kestrel with a local registry index and `Integrations:AllowPrivateNetworks=true` and walk through the whole lifecycle.
 
+## Offline and sync
+
+A terminal keeps selling when the connection to the server drops (OFF-01 to OFF-04). This repository is the **server** side: the endpoints, the signed
+data a terminal needs and the rules it must follow. The client application (outage detection, the encrypted local store, the totals engine, the queue
+and the printing) is not part of it. The design decisions are in ADR 0017; the module is `Sync` (schema `sync`).
+
+```mermaid
+sequenceDiagram
+    participant T as Terminal
+    participant API as API
+    T->>API: POST /terminals/current/ticket-blocks (online)
+    API-->>T: { id, prefix, range_from, range_to }
+    T->>API: GET /terminals/current/offline-bundle
+    API-->>T: { bundle (JSON string), signature, key_id }
+    Note over T: verifies signature with the pinned key,<br/>keeps users, methods and settings
+    Note over T,API: the connection drops
+    T->>T: sells with the bundle, the local catalog and a block number,<br/>queues sale.completed_offline with a UUID v7 op_id
+    Note over T,API: the connection returns
+    T->>API: POST /sync/push (1 to 100 operations)
+    API-->>T: one result per operation: APPLIED, DUPLICATE, CONFLICT or REJECTED
+    T->>API: GET /sync/pull?since=cursor
+    API-->>T: catalog changes, customers, bundle_changed, next_cursor
+```
+
+### Signed offline bundle
+
+`GET /api/v1/terminals/current/offline-bundle` (header `X-Device-Token`) answers
+
+```json
+{ "bundle": "{\"terminal_id\":\"...\",\"register_id\":\"...\", ...}", "signature": "MEUCIQ...", "key_id": "3f9a0c1d2b7e4a58" }
+```
+
+`bundle` is a **string** that holds a JSON document. It is never re-serialized: the server signs the exact characters it sends. The document is
+
+| Field | Content |
+| --- | --- |
+| `terminal_id`, `register_id`, `branch_id` | Where the bundle is valid |
+| `issued_at`, `expires_at` | UTC, whole seconds; `expires_at` is `issued_at` plus 24 hours. After it the terminal must not sell offline |
+| `business` | `currency`, `minor_units`, `currency_symbol`, `prices_include_tax`, `rounding_mode`, `cash_rounding_increment`, `require_discount_reason`, `timezone`, `locale`, `legal_name`, `trade_name`, `tax_id`, `address`, `city`, `country_code` |
+| `payment_methods` | `id`, `code`, `name`, `type`, `requires_reference`, `opens_drawer`, `offline_allowed` (false for `STORE_CREDIT` and for methods that go through a gateway plugin) |
+| `users` | Active users with a PIN who may work in the terminal's branch (or everywhere) and hold `sales.create` or `cash.session.open`, never service accounts: `id`, `username`, `display_name`, `pin_hash`, `permissions[]` |
+| `catalog_cursor` | The `catalog_version` the terminal's local catalog must have reached (the cursor of the last catalog change) |
+
+**What is signed, byte by byte.** `signature` is the base64 (standard alphabet, with padding) of an ECDSA signature on curve P-256 with SHA-256 over the
+**UTF-8 bytes of the `bundle` string**, exactly as received, with no normalization of any kind. The signature is the 64-byte IEEE P1363 form (`r` and
+`s`, 32 bytes each, big endian, concatenated; WebCrypto and most libraries produce and verify this form). A client may also accept the ASN.1 DER form.
+
+**Pinning the key.** `GET /api/v1/sync/bundle-key` (public) answers `{ "public_key": "-----BEGIN PUBLIC KEY-----...", "key_id", "algorithm": "ECDSA-P256-SHA256" }`.
+The terminal reads it **once, when it is paired**, over the same channel it used to pair, and stores it; the `key_id` is the first 8 bytes of the SHA-256 of
+the DER `SubjectPublicKeyInfo`, in hex. On every bundle the client checks, in this order: the signature against the pinned key (a mismatch means the bundle
+or the key changed: refuse it and tell an administrator), `terminal_id` equal to its own, and `expires_at` in the future. Never replace the pinned key
+with one fetched later without the administrator pairing the terminal again. The key is `Sync:BundleSigningKey` (a PEM, outside the database; see
+Configuration). Without it both endpoints answer `503 SYNC_SIGNING_KEY_NOT_CONFIGURED`.
+
+**`pin_hash` and its accepted risk.** The user story requires validating a PIN while offline, so the Argon2id hash of each eligible user travels in the
+bundle exactly as it is stored: `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<tag>` (Argon2id version 0x13, the PIN as UTF-8 with no secret or associated data,
+16-byte salt and 32-byte tag, both base64 without padding; the cost parameters are those of `Security:PasswordHashing`, 19 MiB, 2 iterations, 1 lane by
+default, and each hash carries its own). The client verifies a typed PIN by recomputing the tag with the parameters in the string and comparing it in
+constant time. The risk is accepted (ADR 0017, decision 5): whoever holds the device and its token can attack a short PIN by brute force, because the
+server does not know the PINs and cannot issue another verifier. The mitigations are: only users of the terminal's branch with sales or cash permissions are
+included, the bundle expires after 24 hours, the client must keep it in an encrypted local store, revoking the terminal makes its token useless, and a
+PIN can be reset at any time (`POST /users/{id}/reset-pin`), which the terminal learns on the next bundle (`bundle_changed` in the pull). The audit entries
+of a bundle (`sync.offline_bundle.issued`) never contain the hashes.
+
+### Ticket blocks and provisional numbers
+
+Ticket numbers belong to the register's counter. `POST /api/v1/terminals/current/ticket-blocks` takes the next `ticket_block_size` numbers (default 200)
+under the lock of the register row and answers `201 { id, prefix, range_from, range_to }`: the terminal may print `prefix` plus the number, zero padded to
+8 digits like the online tickets, for any number in the range. A terminal holds at most **two blocks that are not used up**; a third request is
+`409 TICKET_BLOCK_LIMIT`. Numbers a terminal never uses stay as gaps in the register's series (a fiscal plugin that needs continuity defines its own
+sub-ranges). Revoking a terminal or deactivating a register closes its blocks.
+
+Reserve the next block while there is still connection, before the current one runs out. If the terminal has no block it sells with a **provisional
+number** `OFF-<terminal_id>-<sequence>` (at most 40 characters): when the sale is synchronized the server gives it the next consecutive number of the
+register, stores the provisional one in `provisional_ticket_number` and answers the real number in `server_ticket_number`. The terminal must then show
+the real number in later reprints. In `sale.completed_offline`, a number inside a block needs its `ticket_block_id`; the server checks that the number is in
+the block of that terminal and has not been used (`REJECTED TICKET_NUMBER_INVALID` otherwise).
+
+### Push
+
+`POST /api/v1/sync/push` with the header `X-Device-Token` and no user token (the access tokens of a terminal that was offline for hours have expired; the
+user of each operation travels in its payload):
+
+```json
+{ "terminal_id": "<own terminal>", "operations": [
+  { "op_id": "0190a1b2-...-7...", "type": "sale.completed_offline", "client_created_at": "2026-12-07T15:04:05Z", "payload": { "sale": { } } } ] }
+```
+
+| Rule | Detail |
+| --- | --- |
+| Envelope | 1 to 100 operations; `terminal_id` must be the terminal of the token (`403 TERMINAL_MISMATCH`); `op_id` is a UUID v7 generated by the client |
+| Idempotency | Every `op_id` that was processed is stored with its result. Sending it again, in the same batch or another one, answers the original result with status `DUPLICATE` and does nothing: retry freely after a timeout |
+| Order | A batch runs under a lock per terminal and in the order of the `op_id`s (they sort by creation time), whatever the order of the body, so a sale can refer to a customer created earlier in the queue. Pushes of one terminal are serialized, terminals run in parallel |
+| Isolation | Each operation is its own transaction: one that is rejected or conflicts never rolls back or blocks the others |
+| Results | `200 { "results": [ { "op_id", "status", "document_id", "server_ticket_number", "conflict_id", "error": { "code", "detail" } } ] }`, in the order sent |
+| `APPLIED` | Applied; `document_id` is the sale, customer or movement id |
+| `CONFLICT` | Applied **and** a conflict is open in the inbox (`conflict_id`); the terminal keeps the document as it is |
+| `DUPLICATE` | Already processed; the result of the first time is repeated |
+| `REJECTED` | Not applicable, with an `error.code`; it is stored and never retried (except `OPERATION_FAILED`, see below). Show it to the cashier or an administrator |
+
+Operation types (any other is `REJECTED UNKNOWN_OPERATION`):
+
+* `customer.created_offline`: `{ "customer": { "id", "name", "document_type", "document_number", "phone", "email" } }` with the rules of customer creation
+  (`REJECTED CUSTOMER_INVALID`). A customer with the same document as an existing one is **not** created: the server aliases the client id to the existing
+  customer, and later operations that mention the client id resolve through the alias. One that only shares the phone is created without it and opens a
+  `CUSTOMER_DUPLICATE` conflict.
+* `cash.movement_offline`: `{ "movement": { "id", "cash_session_id", "type": "CASH_IN" | "CASH_OUT", "amount", "reason", "note", "user_id" } }`.
+* `sale.completed_offline`: one atomic document with the sale and its payments: `{ "sale": { "id", "cash_session_id", "cashier_id", "customer_id",
+  "ticket_number", "ticket_block_id", "catalog_snapshot_version", "lines": [ { "id", "variant_id", "quantity", "unit_price", "price_overridden",
+  "discount_type", "discount_value", "gross_amount", "discount_amount", "document_discount_share", "net_amount", "tax_amount", "total", "taxes": [ ],
+  "modifiers": [ ] } ], "document_discount", "coupon_code", "totals": { "subtotal", "discount_total", "tax_total", "total", "rounding_adjustment" },
+  "payments": [ { "id", "method_id", "amount", "tendered", "reference", "card_brand", "last4" } ] } }`. Money is a string with 4 decimals and quantities a
+  string with 3, as everywhere else.
+
+Error codes of a `REJECTED` result: `UNKNOWN_OPERATION`, `SALE_INVALID` (the `detail` says what is wrong), `TICKET_NUMBER_INVALID`,
+`CASH_SESSION_INVALID` (the session does not exist or belongs to another register), `CUSTOMER_INVALID`, and `OPERATION_FAILED` (an unexpected server error). Unlike the others, `OPERATION_FAILED` is **not stored**: it says nothing about the document, so the terminal
+keeps the operation and sends it again later with the same `op_id`.
+
+**What the server does with a sale.** It stores the document as the terminal charged and printed it (see the rules below), deducts the stock with
+`offline_origin` (a sale made offline is never refused for lack of stock: if it leaves the stock negative a stock discrepancy opens, INV-02), consumes the
+stock of the modifiers as an online sale does, credits the loyalty points of the charged total, books the payments in the cash session and publishes
+`sale.completed` with `offline_origin: true`. `issued_at` is the `client_created_at` of the operation; `completed_at` is when the server applied it.
+If the cash session was already **closed**, the sale or movement is applied anyway with `late_sync = true`, the session recalculates its expected cash and
+difference (the original difference stays in `difference_before_late_sync`) and a `cash.session.late_sync` audit entry and `cash.session_late_synced`
+event are produced. Operations whose `client_created_at` is more than 72 hours old are applied and raise `sync.stale_operations_received`, the alert to
+the administrator.
+
+**Clock skew.** The heartbeat (`POST /terminals/current/heartbeat` with `client_time`) lets the server measure `clock_skew_ms = client_time - server time`
+and answers it. When its absolute value is above **5 minutes**, the server corrects `issued_at` to `client_created_at - clock_skew_ms` and stores the skew
+in the sale (`clock_skew_ms`); at 5 minutes or less it trusts the clock of the device. The terminal should send heartbeats with `client_time`,
+`pending_operations` and `oldest_pending_at` (the oldest operation still in the queue) whenever it is online, and can show the skew to the cashier.
+
+### Rules for the client
+
+1. **The client document is authoritative.** A sale is charged and printed before it reaches the server, so the server stores the lines, taxes and totals
+   the terminal sent. It checks that the document is internally consistent (each line's arithmetic and the totals with the currency's `minor_units`,
+   payments that cover the total, `offline_allowed` payment methods, existing variants and an existing cashier) and answers `REJECTED SALE_INVALID`
+   if not. A variant that was archived since still counts as existing. Then it recomputes the totals with its own engine and the taxes valid at `issued_at`;
+   if the total differs the sale is applied anyway and a `TOTALS_MISMATCH` conflict is opened for a person to review. The client therefore must compute
+   totals exactly like the server: see the golden cases below.
+2. **Only the methods with `offline_allowed`** may take a payment offline. `STORE_CREDIT` and the methods of a gateway plugin may not.
+3. **Deferred operations are not allowed offline**: voids, closing a cash session, editing the catalog or other master data, redeeming loyalty points,
+   selling on credit (`STORE_CREDIT`) and starting a layaway all need up-to-date balances and are disabled until the connection returns. Coupons can be
+   applied (the server cannot know a code was used up elsewhere: that is the `COUPON_OVERUSE` conflict).
+4. **Use the bundle, not memory.** Do not sell after `expires_at`; fetch a new bundle when the pull says `bundle_changed`. Sell with the catalog the terminal
+   has and send its `catalog_snapshot_version` in each sale (the `catalog_version` of the last catalog snapshot or pull it applied).
+5. **Generate every id on the device** (UUID v7): sales, lines, payments, customers, movements and operations. Never reuse an `op_id` for another content.
+6. **Keep the order**: queue the operations in the order they happened and push them in that order; resend the whole batch after any failure.
+7. **Send heartbeats** with the clock and the queue so reports can warn about unsynchronized data (below).
+
+### Pull
+
+`GET /api/v1/sync/pull?since=<cursor>` (header `X-Device-Token`) answers `{ "catalog": { "changed": [ ], "deleted": [ ], "catalog_version" }, "customers": [ ],
+"bundle_changed": false, "next_cursor": "...", "has_more": false }`. Start without `since`, store `next_cursor` and repeat with it while `has_more` is true.
+The cursor is opaque (a cursor the server did not issue is `400 VALIDATION_FAILED`). `bundle_changed` is true when users, permissions, PINs, payment
+methods or the business settings changed since the cursor: fetch the bundle again. `GET /pos/catalog-snapshot?since=` stays available and now also
+returns `catalog_version`.
+
+### Conflicts inbox
+
+No conflict blocks the queue or loses a sale. Each case has a fixed policy:
+
+| Case | What the server does | `kind` |
+| --- | --- | --- |
+| Sale with insufficient stock | Applied; stock discrepancy (INV-02) | none |
+| Sale with an archived product or a price different from the catalog | Applied with the data of the terminal; the `catalog_snapshot_version` is kept | none |
+| Sale whose total differs from the server's recalculation | Applied with the terminal's document | `TOTALS_MISMATCH` |
+| Sale with a customer that does not exist | Applied without customer | `CUSTOMER_MISSING` |
+| Coupon with no uses left | Applied (it was already charged); the use counts even above the maximum | `COUPON_OVERUSE` |
+| Customer with the same document as an existing one | Merged automatically: not created, the id is aliased | none |
+| Customer that only shares the phone | Created without the phone (it is unique); the phone stays in the client version | `CUSTOMER_DUPLICATE` |
+| Cash movement or sale in a closed session | Applied with `late_sync` | none |
+
+`GET /sync/conflicts` (permission `sync.conflicts.resolve`; filters `status`, `kind`, `terminal_id`) lists them newest first with `overdue: true` for an `OPEN`
+one older than 48 hours (the dashboard counts them in `sync_conflicts_overdue`); `GET /sync/conflicts/{id}` returns the `client_version` and `server_version`
+and an `ETag`. `POST /sync/conflicts/{id}/resolve` with `If-Match` and `{ "resolution", "merge_target_id", "note" }` (the note is required, 500 characters at most)
+accepts, by kind:
+
+| Kind | Resolutions | Effect |
+| --- | --- | --- |
+| `TOTALS_MISMATCH`, `COUPON_OVERUSE`, `CUSTOMER_MISSING` | `KEEP_CLIENT`, `DISCARD` | Only closes the conflict with the note: the sale is already applied, and any correction is a normal void or adjustment |
+| `CUSTOMER_DUPLICATE` | `MERGE` | Moves the sales of the customer created offline to `merge_target_id` (by default the existing one), leaves an alias and archives the duplicate (status `ARCHIVED`); `409 MERGE_NOT_ALLOWED` when the duplicate has credit or points |
+| `CUSTOMER_DUPLICATE` | `KEEP_CLIENT` | Gives the customer the phone if it is free (`409 PHONE_TAKEN` otherwise) |
+| `CUSTOMER_DUPLICATE` | `KEEP_SERVER` | Leaves the customer without the phone |
+
+Any other combination is `422 RESOLUTION_NOT_ALLOWED` and a resolved conflict is `409 CONFLICT_ALREADY_RESOLVED`. Each resolution is audited
+(`sync.conflict.resolved`, with before and after) and published as `sync.conflict_resolved`; a new conflict publishes `sync.conflict_detected`.
+
+### Multiple branches, sync status and `incomplete`
+
+The reports of sales, payments, margin and inventory valuation and the dashboard accept `branch_id` repeated (`?branch_id=a&branch_id=b`) or `branch_id=all`; with
+none they cover every branch the caller can see, and a branch outside the caller's scope is `403`. The `branch` dimension gives the subtotal of each one.
+The facts of a sale made offline use the day of `issued_at`, not the day it was synchronized, so a late sale adds to its own day and that day's report
+changes when it arrives.
+
+`GET /api/v1/branches/sync-status` (`reports.sales.read`) answers per branch `last_sync_at` (the oldest `last_seen_at` of its active terminals),
+`pending_operations` (the sum reported in the heartbeats), `oldest_pending_at` and the terminals with those figures. A report whose period includes
+the `oldest_pending_at` of some active terminal in scope also carries `incomplete: [ { branch_id, terminal_id, pending_operations, oldest_pending_at } ]`
+(an empty array when nothing is pending); the CSV and PDF exports include the same list as a note, because the figures may still grow.
+
+### Golden cases for the totals engine
+
+The client must compute exactly the totals of the server (POS-04). `samples/pricing-golden/pricing-cases.json` is the file the server's engine is tested
+against: `engine_version` and 295 cases, each with the inputs (`currency`, `minor_units`, `rounding_mode`, `prices_include_tax`, `document_discount`,
+`cash_rounding_increment`, `lines` with `unit_price`, `quantity`, `discountable`, `discount` and `taxes`) and the expected `subtotal`, `discount_total`,
+`tax_total`, `total`, per-line amounts, the tax `breakdown` and the cash rounding adjustment. Every number is a string, so no case depends on a floating
+point parse; implement the arithmetic with decimals. The file is a byte-for-byte copy of `tests/OpenPos.Modules.Sales.Tests/Pricing/pricing-cases.json`,
+and the test `ExportedCopyForTheClients_IsIdenticalToTheGoldenFile` fails when they differ; after changing the engine or the generator, refresh both with
+`OPENPOS_REGENERATE_GOLDEN=1 dotnet test --project tests/OpenPos.Modules.Sales.Tests`. A change of `engine_version` means the clients must update their engine.
+
 ## Health checks
 
 | Endpoint | Checks | Used by |
@@ -1616,6 +1852,7 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `Integrations__SecretsKey` | AES-256 key (base64 of 32 bytes) that encrypts webhook and plugin secrets. Never stored in the database; without it secrets cannot be created and deliveries wait (see [Webhooks](#webhooks)) |
 | `Integrations__AllowPrivateNetworks`, `Integrations__AllowInsecureHttp` | Let outbound calls reach private networks (default `false`) and accept `http://` URLs (Development only) |
 | `Integrations__Plugins__DefaultRegistry__Name`, `__Url`, `__TrustedKeys__0` | Optional plugin registry source seeded at startup |
+| `Sync__BundleSigningKey` | ECDSA P-256 private key in PEM that signs the offline bundles. Newlines may be written as `\n` so it fits an environment variable. Never stored in the database; without it terminals cannot get a bundle (`503`) and `GET /sync/bundle-key` answers `503` (see [Offline and sync](#offline-and-sync)) |
 | `Catalog__ScaleBarcodes__*` | Scale (weighted) barcode layout: `Enabled`, `ItemLength`, `ValueLength`, `ValidateCheckDigit` and the list of `Prefixes` |
 | `Serilog__MinimumLevel__Default` | Log level |
 
@@ -1628,6 +1865,7 @@ Everything is configured with `appsettings.json` and environment variables (doub
 | `JWT_SIGNING_KEY` | `Jwt__SigningKey` (required; rotating it invalidates every access token) |
 | `BACKUPS__ENCRYPTIONKEY`, `AUDIT__ARCHIVESIGNINGKEY` | `Backups__EncryptionKey` and `Audit__ArchiveSigningKey` (optional for compose to start, but see [Secrets](#secrets)) |
 | `INTEGRATIONS__SECRETSKEY`, `INTEGRATIONS__ALLOWPRIVATENETWORKS` | `Integrations__SecretsKey` and `Integrations__AllowPrivateNetworks` (see [Webhooks](#webhooks)) |
+| `SYNC__BUNDLESIGNINGKEY` | `Sync__BundleSigningKey` (the `api` service; see [Offline and sync](#offline-and-sync)) |
 | `API_PORT`, `CORS_ORIGIN_0`, `LOG_LEVEL` | Published port (8080), allowed origin, log level |
 | `OPENPOS_VERSION`, `OPENPOS_API_IMAGE`, `OPENPOS_WORKER_IMAGE` | Image tag and names |
 
@@ -1650,10 +1888,12 @@ Set these in `.env` before the first `docker compose up`. Generate each value; n
 | `BACKUPS__ENCRYPTIONKEY` | AES-256 key that encrypts every backup, base64 of exactly 32 bytes. Never stored in the database | Compose starts without it, but **backups (scheduled and manual) refuse to run** | `openssl rand -base64 32` |
 | `AUDIT__ARCHIVESIGNINGKEY` | HMAC-SHA256 key that signs the archived audit months, at least 32 characters | Compose starts without it, but audit partitions are **not archived** (the worker logs a warning) | `openssl rand -base64 32` |
 | `INTEGRATIONS__SECRETSKEY` | AES-256 key that encrypts webhook signing secrets and plugin settings, base64 of exactly 32 bytes. Never stored in the database | Compose starts without it, but **webhooks and plugins cannot be created or configured** and queued deliveries wait | `openssl rand -base64 32` |
+| `SYNC__BUNDLESIGNINGKEY` | ECDSA P-256 private key (PEM, newlines as `\n`) that signs the offline bundles. Never stored in the database | Compose starts without it, but **terminals cannot get an offline bundle** (the API logs a warning) | `openssl ecparam -name prime256v1 -genkey -noout \| openssl pkcs8 -topk8 -nocrypt` (see `.env.example` for the one-line form) |
 
 - The two database passwords go inside a connection string, so they must not contain `;` or `=`. `openssl rand -hex` never produces them; base64 output can (`=`), so do not use it for these two.
 - Keep a copy of `BACKUPS__ENCRYPTIONKEY` outside the server (a password manager): without it no backup can be restored, and a backup always needs the key it was made with.
 - Keep a copy of `INTEGRATIONS__SECRETSKEY` too: losing it makes the stored webhook secrets and plugin settings unreadable (rotate the secrets and re-enter the settings).
+- Keep a copy of `SYNC__BUNDLESIGNINGKEY` too. Changing it is a key rotation: terminals pin the public key when they are paired and reject bundles signed with another one, so they must be paired again.
 - Rotating `JWT_SIGNING_KEY` signs everyone out. Rotating `OPENPOS_APP_PASSWORD` is editing `.env` and running `docker compose up -d` again (`migrate` reapplies it).
 
 | Service | What it does |
@@ -1793,13 +2033,14 @@ dotnet test --solution OpenPos.slnx
 | Project | Container | Covers |
 | --- | --- | --- |
 | `OpenPos.SharedKernel.Tests` | no | Value objects, rounding, barcode check digits, Luhn and PAN redaction, phone normalization, error catalog |
-| `OpenPos.Modules.<Module>.Tests` (Identity, Organization, Catalog, Inventory, Cash, Customers, Purchasing, Sales, Reporting, Platform, Integrations) | no | Domain and application rules of each module: policies, aggregates and state machines, the stock ledger, the expected-cash formula, the CSV import planner, backup retention and the encrypted file format, business-day cuts |
+| `OpenPos.Modules.<Module>.Tests` (Identity, Organization, Catalog, Inventory, Cash, Customers, Purchasing, Sales, Reporting, Platform, Integrations, Sync) | no | Domain and application rules of each module: policies, aggregates and state machines, the stock ledger, the expected-cash formula, the CSV import planner, backup retention and the encrypted file format, business-day cuts |
 | `OpenPos.ArchitectureTests` | no | The dependency rules above, endpoint access metadata, card-data names, sealed handlers, audited sensitive permissions, event payloads |
-| `OpenPos.IntegrationTests` | yes | The real API host over PostgreSQL: dispatcher pipeline, idempotency, outbox/inbox, audit chain, Problem Details, authorization, least-privilege role, setup, auth, catalog, inventory, cash, sales, reporting, backups and restore, OpenAPI coverage, rate limiting |
+| `OpenPos.IntegrationTests` | yes | The real API host over PostgreSQL: dispatcher pipeline, idempotency, outbox/inbox, audit chain, Problem Details, authorization, least-privilege role, setup, auth, catalog, inventory, cash, sales, reporting, offline sync (idempotency properties, ordering, clock skew, conflicts, and a load test of 10 terminals pushing 500 sales each: about 5,000 sales in 20 seconds), backups and restore, OpenAPI coverage, rate limiting |
 
 **Pricing golden cases.** `tests/OpenPos.Modules.Sales.Tests/Pricing/pricing-cases.json` holds 295 cases of the totals engine (hand-written
 from the specification plus generated ones computed by an independent exact-fraction reference), run next to random property tests; the ESC/POS receipts have
 byte-exact snapshots. Regenerate them after changing the generator with `OPENPOS_REGENERATE_GOLDEN=1 dotnet test --project tests/OpenPos.Modules.Sales.Tests`.
+`samples/pricing-golden/pricing-cases.json` is a byte-for-byte copy of that file for client implementations (see [Offline and sync](#offline-and-sync)); a test fails when the two differ, and the regeneration command above refreshes both.
 The integration host runs as the restricted `openpos_app` role, like the compose file. [tests/README.md](tests/README.md) documents the fixtures and helpers.
 
 ## Benchmarks

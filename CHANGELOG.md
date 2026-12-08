@@ -7,6 +7,71 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+Phase 2, offline mode and synchronization: terminals keep selling without a connection and the server takes their queue back without duplicates. This is
+the server side only; the client application is not part of this repository.
+
+Breaking changes in the HTTP API: none for the existing endpoints (every change is a new endpoint, an optional parameter, an added field or a new error
+code). Notes for integrators: the reports and the dashboard now accept `branch_id` repeated or `all` (a single `branch_id` keeps working), report responses
+carry a new `incomplete` array, the dashboard carries `sync_conflicts_overdue`, the customer `status` can now be `ARCHIVED`, and the parameters saved
+with a queued export job keep the branch filter as a list (`BranchFilter`), and the audit entry of a margin report records `branch_ids_requested` (an array) instead of `branch_id`. In C#, `ReportRequest`, `InventoryValuationRequest` and `DashboardQuery`
+take `BranchIds` (a list of raw values) instead of `BranchId`. Migrations (forward-only, applied by `pos migrate`): Sync `Initial` and `Operations` (new `sync` schema),
+Organization `TicketBlocksAndHeartbeat` and `TicketBlockUsedNumbers`, Sales `CatalogSnapshotVersion` and `OfflineSales`, Cash `LateSync`. The new `Sync` module is
+registered in the API, the worker and the CLI.
+
+### Added
+
+- Offline bundle and numbering (OFF-01): `GET /health` (anonymous, no database, not rate limited, reachable in maintenance mode); the heartbeat takes
+  `client_time`, `pending_operations` and `oldest_pending_at` and answers `clock_skew_ms`; `POST /terminals/current/ticket-blocks` reserves a block of
+  consecutive ticket numbers of the register (`ticket_block_size`, 200 by default, 10 to 10,000, in `GET`/`PATCH /settings/sync`; at most two unused
+  blocks per terminal, `TICKET_BLOCK_LIMIT`); `GET /terminals/current/offline-bundle` returns the bundle (users with PIN hash and permissions, payment methods with
+  `offline_allowed`, business settings, catalog cursor; valid 24 hours) signed with ECDSA P-256 / SHA-256 over the exact bytes of the `bundle` string, and
+  `GET /sync/bundle-key` publishes the public key for the terminal to pin (`SYNC_SIGNING_KEY_NOT_CONFIGURED`, 503). The catalog snapshot returns `catalog_version`.
+  Audit actions `sync.ticket_block.issued` and `sync.offline_bundle.issued`.
+- Idempotent push and pull (OFF-02): `POST /sync/push` (authenticated by the device token) applies 1 to 100 operations under a per-terminal advisory lock in
+  `op_id` order, each in its own transaction, with a result per operation (`APPLIED`, `DUPLICATE`, `CONFLICT`, `REJECTED`) stored by `op_id`. Types:
+  `sale.completed_offline` (the document of the terminal is stored as charged, validated for coherence and recalculated to detect a mismatch; stock with `offline_origin`,
+  modifiers, loyalty points, `sale.completed` with `offline_origin: true`), `customer.created_offline` (merged by document through id aliases) and `cash.movement_offline`.
+  `issued_at` follows the client time, corrected when the measured skew is above 5 minutes; block or provisional ticket numbers (the server assigns the next real number);
+  sales and movements in a closed cash session are applied with `late_sync` and recompute the expected cash and the difference (audit `cash.session.late_sync`, event
+  `cash.session_late_synced`); operations older than 72 hours raise `sync.stale_operations_received`. `GET /sync/pull?since=` returns the catalog changes, the changed
+  customers, `bundle_changed` and an opaque cursor. Events `sync.batch_processed` and `sync.stale_operations_received`; error codes `TERMINAL_MISMATCH` and, in the results,
+  `UNKNOWN_OPERATION`, `SALE_INVALID`, `TICKET_NUMBER_INVALID`, `CASH_SESSION_INVALID`, `CUSTOMER_INVALID` and `OPERATION_FAILED` (an unexpected failure, answered but not stored so the same `op_id` can be sent again). New contracts `ISaleSyncApplier`,
+  `ICustomerSyncApplier`, `ICashSyncApplier` and `ITicketBlockService`.
+- Conflicts inbox (OFF-03): conflicts never block the queue (`TOTALS_MISMATCH`, `CUSTOMER_MISSING`, `COUPON_OVERUSE`, `CUSTOMER_DUPLICATE`), listed by `GET /sync/conflicts`
+  (`status`, `kind`, `terminal_id`, `overdue` after 48 hours) and read by `GET /sync/conflicts/{id}`; `POST /sync/conflicts/{id}/resolve` (`If-Match`, a note, audited as
+  `sync.conflict.resolved`) with `KEEP_CLIENT`, `KEEP_SERVER`, `MERGE` or `DISCARD` as each kind allows. `MERGE` moves the sales of the duplicate customer to the target
+  (`ICustomerMerge`, `ISaleCustomerReassignment`), leaves an alias and archives the duplicate. All of it under the `sync.conflicts.resolve` permission that Annex A already
+  had. Events `sync.conflict_detected` and `sync.conflict_resolved`; error codes `RESOLUTION_NOT_ALLOWED`, `CONFLICT_ALREADY_RESOLVED`, `MERGE_NOT_ALLOWED` and `PHONE_TAKEN`.
+- Multi-branch reports (OFF-04): sales, payments, margin, inventory valuation and the dashboard take `branch_id` repeated or `all` (a branch outside the caller's scope is 403);
+  the facts of an offline sale use the day of `issued_at` (also when the facts are rebuilt), so a late sale lands on its day; `GET /branches/sync-status` (`reports.sales.read`)
+  shows `last_sync_at`, `pending_operations` and `oldest_pending_at` per branch and terminal; reports and exports whose period includes the oldest pending operation of an
+  active terminal carry `incomplete` (CSV and PDF exports print it as a note); the dashboard has `sync_conflicts_overdue`.
+- Configuration: `Sync__BundleSigningKey` (ECDSA P-256 private key in PEM; `\n` may stand for newlines), passed to the API container by `docker-compose.yml` as
+  `SYNC__BUNDLESIGNINGKEY` (documented in `.env.example`). The API logs a warning at startup when it is missing or invalid. Error titles in Spanish and English for every
+  new code, now checked by `ErrorTitlesTests`.
+- Documentation and verification (O5): the README section "Offline and sync" (bundle format and signature, `pin_hash`, ticket blocks, push and pull contracts, rules for the client,
+  conflicts, multi-branch reports and `incomplete`); `samples/pricing-golden/pricing-cases.json`, the 295 POS-04 golden cases for client totals engines, kept identical to the
+  test file by a test; property tests of the idempotency of the push (shuffled, duplicated and repeated lots leave the same state), clock skew boundary tests, the missing rows of
+  the conflict policy, a load test (10 terminals pushing 500 sales each, about 20 seconds, nothing lost or duplicated) and OpenAPI tests for the new endpoints and the five
+  reports; the OpenAPI summaries of payments, margin, inventory valuation and dashboard now describe `branch_id` and `incomplete`.
+
+### Changed
+
+- `CustomerStatus` has a new value, `ARCHIVED`, for a duplicate customer merged into another one (it keeps its id and its history and can no longer be changed or merged).
+- `branch_id` of the reports and the dashboard is a repeatable query parameter (see above); the export job parameters keep the branch filter as a list and the margin audit entry records `branch_ids_requested`.
+- The heartbeat answers `clock_skew_ms` and terminal listings show `clock_skew_ms`, `pending_operations` and `oldest_pending_at`.
+
+### Upgrade notes
+
+- Offline selling needs `Sync__BundleSigningKey`: `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt` (see `.env.example` for the one-line form).
+  Without it the API starts, logs a warning and answers `503 SYNC_SIGNING_KEY_NOT_CONFIGURED` to the bundle and the public key. Keep a copy outside the server: terminals pin the
+  public key when they are paired, so changing the key means pairing them again.
+- The bundle carries the Argon2id hashes of the PINs of the users that can sell or open a cash session (the accepted risk of ADR 0017); revoke a lost terminal at once and reset the
+  PINs of its users.
+- Ticket blocks leave gaps in the numbering of a register for the numbers a terminal does not use. A fiscal plugin that requires continuity must define its own sub-ranges.
+- `sync_conflicts_overdue` and the conflicts inbox are global: conflicts have no branch, so a restricted user with `sync.conflicts.resolve` sees all of them.
+- API and worker must be upgraded together.
+
 ## [0.5.0] - 2026-12-07
 
 Phase 2, integrations: event webhooks with signed deliveries, retries and a dead-letter queue, and out-of-process plugins installed from

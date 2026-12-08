@@ -4,8 +4,8 @@ namespace OpenPos.Modules.Sync.Infrastructure.Services;
 
 /// <summary>
 /// <see cref="ISyncOperationExecutor"/>: every operation runs in a DI scope of its own, with its own connection, transaction and change trackers, so a
-/// failed operation rolls back only itself and leaves nothing half-tracked for the next one (OFF-02 RN-3). A rejected or failed operation is rolled back
-/// and its result is recorded afterwards in a small transaction of its own.
+/// failed operation rolls back only itself and leaves nothing half-tracked for the next one (OFF-02 RN-3). A rejected operation is rolled back and its result is recorded
+/// afterwards in a small transaction of its own; one that failed unexpectedly is rolled back and not recorded, so a retry applies it.
 /// </summary>
 /// <param name="scopes">Creates the scope of an operation.</param>
 /// <param name="logger">The logger.</param>
@@ -39,7 +39,8 @@ internal sealed class SyncOperationExecutor(IServiceScopeFactory scopes, ILogger
             outcome = OperationProcessor.Failed(operation.OpId, "The operation could not be applied because of an internal error");
         }
 
-        if (outcome.Kind == ExecutionKind.Rejected)
+        // An unexpected failure (a deadlock, a lost connection) says nothing about the document: it is answered but not remembered, so the terminal can send it again.
+        if (outcome.Kind == ExecutionKind.Rejected && outcome.Result.Error?.Code != ErrorCodes.OperationFailed)
         {
             await RecordRejectionAsync(batch, operation, outcome, cancellationToken);
         }

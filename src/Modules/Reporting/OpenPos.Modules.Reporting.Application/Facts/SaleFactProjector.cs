@@ -12,22 +12,27 @@ public static class SaleFactProjector
     /// <param name="sale">The event.</param>
     /// <returns>The record.</returns>
     public static SaleFactRecord From(SaleCompleted sale) =>
-        new(sale.SaleId, sale.TicketNumber, sale.BranchId, sale.RegisterId, sale.CashierId, sale.CustomerId, sale.Currency, sale.CompletedAt, null, sale.Lines, sale.Payments);
+        new(sale.SaleId, sale.TicketNumber, sale.BranchId, sale.RegisterId, sale.CashierId, sale.CustomerId, sale.Currency, sale.CompletedAt, null, sale.Lines, sale.Payments, sale.OfflineOrigin, sale.IssuedAt);
 
     /// <summary>Maps a <c>sale.voided</c> event to the common record.</summary>
     /// <param name="sale">The event.</param>
     /// <returns>The record.</returns>
     public static SaleFactRecord From(SaleVoided sale) =>
-        new(sale.SaleId, sale.TicketNumber, sale.BranchId, sale.RegisterId, sale.CashierId, sale.CustomerId, sale.Currency, sale.CompletedAt ?? sale.VoidedAt, sale.VoidedAt, sale.Lines, sale.Payments);
+        new(sale.SaleId, sale.TicketNumber, sale.BranchId, sale.RegisterId, sale.CashierId, sale.CustomerId, sale.Currency, sale.CompletedAt ?? sale.VoidedAt, sale.VoidedAt, sale.Lines, sale.Payments, sale.OfflineOrigin, sale.IssuedAt);
 
-    /// <summary>The rows a sale adds on its day.</summary>
+    /// <summary>
+    /// The rows a sale adds on its day. The day is the one of <see cref="SaleFactRecord.SaleAt"/>: the <c>issued_at</c> of a sale made offline (a late sync
+    /// adds to the day it was sold, OFF-04 RN-2), the completion instant of any other. Sales and payments share the day, so they never disagree.
+    /// The void rows of <see cref="ToVoid"/> keep that sale day and add the day of <c>voided_at</c>: voids are online-only, so the reversal is always on
+    /// the day it happened (<c>basis=accounting_date</c>) and, with <c>basis=sale_date</c>, on the day the sale counted.
+    /// </summary>
     /// <param name="sale">The sale.</param>
     /// <param name="calendar">The business calendar that decides the day.</param>
     /// <param name="categoryOf">The category of each variant; variants not listed have no category.</param>
     /// <returns>The sales and payments rows.</returns>
     public static FactSet Project(SaleFactRecord sale, BusinessCalendar calendar, IReadOnlyDictionary<Guid, Guid?> categoryOf)
     {
-        var date = calendar.DayOf(sale.CompletedAt);
+        var date = calendar.DayOf(sale.SaleAt);
         var rows = new List<SalesDailyFact>();
         foreach (var line in sale.Lines.OrderBy(item => item.LineNo))
         {

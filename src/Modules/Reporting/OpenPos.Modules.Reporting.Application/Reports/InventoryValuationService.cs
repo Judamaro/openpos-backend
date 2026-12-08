@@ -14,6 +14,7 @@ namespace OpenPos.Modules.Reporting.Application.Reports;
 /// <param name="branchScope">The branch scope of the caller.</param>
 /// <param name="actor">The caller.</param>
 /// <param name="clock">The clock.</param>
+/// <param name="incompleteData">Finds the terminals with offline operations still pending (OFF-04 RN-4).</param>
 public sealed class InventoryValuationService(
     IStockValuationQuery stock,
     ICatalogReader catalog,
@@ -21,7 +22,8 @@ public sealed class InventoryValuationService(
     IBusinessSettingsReader settings,
     IBranchScopeResolver branchScope,
     ICurrentActor actor,
-    IClock clock)
+    IClock clock,
+    IncompleteDataService incompleteData)
 {
     private const int CatalogChunk = 1000;
 
@@ -45,34 +47,26 @@ public sealed class InventoryValuationService(
             return ReportingErrors.InvalidDimension(groupBy);
         }
 
+        Result<IReadOnlyList<Guid>> requested = BranchSelection.Parse(request.BranchIds);
+        if (requested.IsFailure)
+        {
+            return requested.Error;
+        }
+
         var scope = await branchScope.ResolveAsync(actor.UserId ?? Guid.Empty, PermissionCodes.ReportsInventoryRead, cancellationToken);
-        if (!scope.HasAny)
+        Result<BranchSelection> selection = BranchSelection.Resolve(requested.Value, scope, PermissionCodes.ReportsInventoryRead);
+        if (selection.IsFailure)
         {
-            return ReportingErrors.NoBranchAccess(PermissionCodes.ReportsInventoryRead);
-        }
-
-        IReadOnlyList<Guid>? branchIds;
-        if (request.BranchId is { } requested)
-        {
-            if (!scope.Covers(requested))
-            {
-                return ReportingErrors.BranchNotAllowed(PermissionCodes.ReportsInventoryRead);
-            }
-
-            branchIds = [requested];
-        }
-        else
-        {
-            branchIds = scope.AllBranches ? null : scope.BranchIds;
+            return selection.Error;
         }
 
         return new InventoryValuationParameters(
             groupBy,
-            branchIds,
+            selection.Value.BranchIds,
             request.CategoryId,
             request.IncludeZero ?? false,
             actor.Username ?? actor.UserId?.ToString() ?? string.Empty,
-            request.BranchId);
+            selection.Value.Requested);
     }
 
     /// <summary>Values the stock as of now.</summary>
@@ -111,7 +105,10 @@ public sealed class InventoryValuationService(
             rows.Count,
             valued.NegativeCount,
             valued.CatalogCostCount);
-        return new InventoryValuationResultDto(business.BaseCurrency, asOf, parameters.GroupBy, rows, totals);
+
+        // The stock is a snapshot of now, so the period ends now: every terminal with queued operations is pending against it.
+        var incomplete = await incompleteData.FindAsync(parameters.BranchIds, asOf, cancellationToken);
+        return new InventoryValuationResultDto(business.BaseCurrency, asOf, parameters.GroupBy, rows, totals, incomplete);
     }
 
     /// <summary>Shapes the valuation as a table for the CSV and PDF exporters (REP-02).</summary>
@@ -150,9 +147,9 @@ public sealed class InventoryValuationService(
             .Select(item => (IReadOnlyList<object?>)[.. layout.Select(entry => Raw(entry.Key, item[entry.Key]))])
             .ToList();
         var filters = new List<string> { $"agrupado por {parameters.GroupBy}" };
-        if (parameters.BranchFilter is { } branch)
+        if (parameters.BranchFilter is { Count: > 0 } branches)
         {
-            filters.Add($"sucursal={branch}");
+            filters.Add($"sucursal={string.Join(",", branches)}");
         }
 
         if (parameters.CategoryId is { } category)
@@ -174,12 +171,15 @@ public sealed class InventoryValuationService(
             new("Generado", clock.UtcNow.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture)),
             new("Usuario", parameters.RequestedBy),
         };
+        IReadOnlyList<string>? notes = IncompleteDataService.Note(result.Incomplete) is { } note ? [note] : null;
+
         return new TabularReport(
             "Inventario valorizado",
             $"inventory-valuation_{result.AsOf:yyyyMMdd}",
             [.. layout.Select(entry => entry.Column)],
             rows,
-            header);
+            header,
+            notes);
     }
 
     // Quantities and amounts travel as strings in the JSON; the file gets numbers. Text (a numeric SKU, for one) is never parsed.

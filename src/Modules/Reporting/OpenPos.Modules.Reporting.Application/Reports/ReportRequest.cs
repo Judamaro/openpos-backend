@@ -7,7 +7,7 @@ namespace OpenPos.Modules.Reporting.Application.Reports;
 /// <param name="To">Last business day (default: today in the business time zone).</param>
 /// <param name="GroupBy">Comma separated dimensions, at most two.</param>
 /// <param name="Metrics">Comma separated metrics.</param>
-/// <param name="BranchId">Restricts the report to one branch.</param>
+/// <param name="BranchIds">The raw <c>branch_id</c> values: repeated, <c>all</c> or none (all the branches of the caller).</param>
 /// <param name="Basis"><c>sale_date</c> (default) or <c>accounting_date</c>.</param>
 /// <param name="Format"><c>json</c> (default), <c>csv</c> or <c>pdf</c>.</param>
 /// <param name="Delimiter">The CSV delimiter: comma, semicolon, tab or pipe.</param>
@@ -17,7 +17,7 @@ public sealed record ReportRequest(
     DateOnly? To,
     string? GroupBy,
     string? Metrics,
-    Guid? BranchId,
+    IReadOnlyList<string>? BranchIds,
     string? Basis,
     string? Format,
     string? Delimiter,

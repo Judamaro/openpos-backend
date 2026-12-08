@@ -28,6 +28,15 @@ internal sealed class TabularExporter : ITabularExporter
             text.Append("\r\n");
         }
 
+        if (report.Notes is { Count: > 0 } notes)
+        {
+            text.Append("\r\n");
+            foreach (var note in notes)
+            {
+                text.Append(Escape(note, delimiter)).Append("\r\n");
+            }
+        }
+
         var content = Utf8WithBom.GetPreamble().Concat(Utf8WithBom.GetBytes(text.ToString())).ToArray();
         return new ExportedFile(content, "text/csv; charset=utf-8", report.FileBaseName + ".csv");
     }
@@ -60,6 +69,14 @@ internal sealed class TabularExporter : ITabularExporter
             var line = section.AddParagraph();
             line.AddFormattedText(key + ": ", TextFormat.Bold);
             line.AddText(value);
+        }
+
+        foreach (var note in report.Notes ?? [])
+        {
+            var line = section.AddParagraph();
+            line.Format.Font.Color = Colors.DarkRed;
+            line.AddFormattedText("Nota: ", TextFormat.Bold);
+            line.AddText(note);
         }
 
         section.AddParagraph().Format.SpaceAfter = MigraDoc.DocumentObjectModel.Unit.FromPoint(6);

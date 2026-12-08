@@ -35,6 +35,7 @@ public sealed class OrganizationModuleInstaller : IModuleInstaller
         services.AddScoped<ICurrencyLock, CurrencyLock>();
         services.AddScoped<ITicketNumberAllocator, TicketNumberAllocator>();
         services.AddScoped<ITerminalDirectory, TerminalDirectory>();
+        services.AddScoped<ITerminalSyncStatusReader, TerminalSyncStatusReader>();
         services.AddScoped<ITicketBlockService, TicketBlockService>();
         services.AddScoped<IBranchDirectory, BranchDirectory>();
         services.AddScoped<ICurrencyCatalog, CurrencyCatalog>();

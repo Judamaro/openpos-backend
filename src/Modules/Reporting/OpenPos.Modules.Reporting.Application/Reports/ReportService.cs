@@ -14,6 +14,7 @@ namespace OpenPos.Modules.Reporting.Application.Reports;
 /// <param name="catalog">The catalog.</param>
 /// <param name="actor">The caller.</param>
 /// <param name="clock">The clock.</param>
+/// <param name="incompleteData">Finds the terminals with offline operations still pending (OFF-04 RN-4).</param>
 public sealed class ReportService(
     IReportQueries queries,
     IBusinessSettingsReader settings,
@@ -22,7 +23,8 @@ public sealed class ReportService(
     IUserDirectory users,
     ICatalogReader catalog,
     ICurrentActor actor,
-    IClock clock)
+    IClock clock,
+    IncompleteDataService incompleteData)
 {
     /// <summary>Validates a request and fixes its effective parameters.</summary>
     /// <param name="kind">Sales, payments or margin.</param>
@@ -92,28 +94,20 @@ public sealed class ReportService(
             return ReportingErrors.DateRangeTooLarge();
         }
 
+        Result<IReadOnlyList<Guid>> requested = BranchSelection.Parse(request.BranchIds);
+        if (requested.IsFailure)
+        {
+            return requested.Error;
+        }
+
         var scope = await branchScope.ResolveAsync(actor.UserId ?? Guid.Empty, permission, cancellationToken);
-        if (!scope.HasAny)
+        Result<BranchSelection> selection = BranchSelection.Resolve(requested.Value, scope, permission);
+        if (selection.IsFailure)
         {
-            return ReportingErrors.NoBranchAccess(permission);
+            return selection.Error;
         }
 
-        IReadOnlyList<Guid>? branchIds;
-        if (request.BranchId is { } requested)
-        {
-            if (!scope.Covers(requested))
-            {
-                return ReportingErrors.BranchNotAllowed(permission);
-            }
-
-            branchIds = [requested];
-        }
-        else
-        {
-            branchIds = scope.AllBranches ? null : scope.BranchIds;
-        }
-
-        return new ReportParameters(kind, from, to, dimensions, metrics, branchIds, basis, actor.Username ?? actor.UserId?.ToString() ?? string.Empty, request.BranchId);
+        return new ReportParameters(kind, from, to, dimensions, metrics, selection.Value.BranchIds, basis, actor.Username ?? actor.UserId?.ToString() ?? string.Empty, selection.Value.Requested);
     }
 
     /// <summary>Runs the aggregation of the effective parameters.</summary>
@@ -161,6 +155,8 @@ public sealed class ReportService(
             totals[metric] = Present(metric, total?.Metrics ?? new Dictionary<string, decimal>());
         }
 
+        var periodEnd = BusinessCalendar.For(business.Timezone).StartOf(parameters.To.AddDays(1));
+        var incomplete = await incompleteData.FindAsync(parameters.BranchIds, periodEnd, cancellationToken);
         return new ReportResultDto(
             business.BaseCurrency,
             parameters.From,
@@ -169,7 +165,8 @@ public sealed class ReportService(
             parameters.GroupBy,
             parameters.Metrics,
             data,
-            totals);
+            totals,
+            incomplete);
     }
 
     /// <summary>Shapes a report as a table for the CSV and PDF exporters (REP-02).</summary>
@@ -223,9 +220,9 @@ public sealed class ReportService(
             _ => ("payments", "Pagos por método"),
         };
         var filters = new List<string> { $"agrupado por {string.Join(", ", parameters.GroupBy)}", $"base {result.Basis}" };
-        if (parameters.BranchFilter is { } branch)
+        if (parameters.BranchFilter is { Count: > 0 } branches)
         {
-            filters.Add($"sucursal={branch}");
+            filters.Add($"sucursal={string.Join(",", branches)}");
         }
 
         var header = new List<KeyValuePair<string, string>>
@@ -237,12 +234,15 @@ public sealed class ReportService(
             new("Generado", clock.UtcNow.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture)),
             new("Usuario", parameters.RequestedBy),
         };
+        IReadOnlyList<string>? notes = IncompleteDataService.Note(result.Incomplete) is { } note ? [note] : null;
+
         return new TabularReport(
             title,
             $"{name}_{parameters.From:yyyyMMdd}_{parameters.To:yyyyMMdd}",
             columns,
             rows,
-            header);
+            header,
+            notes);
     }
 
     private static object? Present(string metric, IReadOnlyDictionary<string, decimal> values)

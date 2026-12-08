@@ -12,7 +12,7 @@ internal sealed class SaleFactReader(IDbSession session)
     private const int BatchSize = 500;
 
     /// <summary>Streams the sales whose <paramref name="timeColumn"/> falls in <c>[fromUtc, toUtc)</c>, oldest first.</summary>
-    /// <param name="timeColumn">Either <c>completed_at</c> or <c>voided_at</c> (a whitelisted constant, never user input).</param>
+    /// <param name="timeColumn"><c>completed_at</c>, <c>voided_at</c> or <c>sale_at</c> (the day a sale counts on in the reports: <c>issued_at</c> for an offline sale, <c>completed_at</c> otherwise); a whitelisted constant, never user input.</param>
     /// <param name="fromUtc">Inclusive start.</param>
     /// <param name="toUtc">Exclusive end.</param>
     /// <param name="branchIds">Branch filter, or null.</param>
@@ -25,10 +25,13 @@ internal sealed class SaleFactReader(IDbSession session)
         IReadOnlyCollection<Guid>? branchIds,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        if (timeColumn is not ("completed_at" or "voided_at"))
+        var time = timeColumn switch
         {
-            throw new ArgumentOutOfRangeException(nameof(timeColumn));
-        }
+            "completed_at" => "s.completed_at",
+            "voided_at" => "s.voided_at",
+            "sale_at" => "(CASE WHEN s.offline_origin THEN s.issued_at ELSE s.completed_at END)",
+            _ => throw new ArgumentOutOfRangeException(nameof(timeColumn)),
+        };
 
         DateTime? afterAt = null;
         Guid? afterId = null;
@@ -37,14 +40,14 @@ internal sealed class SaleFactReader(IDbSession session)
             var headers = (await session.QueryAsync<Header>(
                 $"""
                 SELECT s.id AS Id, s.ticket_number AS TicketNumber, s.branch_id AS BranchId, s.register_id AS RegisterId, s.cashier_id AS CashierId,
-                       s.customer_id AS CustomerId, s.currency AS Currency, s.completed_at AS CompletedAt, s.voided_at AS VoidedAt, s.{timeColumn} AS SortAt
+                       s.customer_id AS CustomerId, s.currency AS Currency, s.completed_at AS CompletedAt, s.voided_at AS VoidedAt, s.offline_origin AS OfflineOrigin, s.issued_at AS IssuedAt, {time} AS SortAt
                   FROM sales.sales s
-                 WHERE s.{timeColumn} >= @from AND s.{timeColumn} < @to
+                 WHERE {time} >= @from AND {time} < @to
                    AND s.status IN ('COMPLETED', 'VOIDED', 'VOID_PENDING_FISCAL')
                    AND s.ticket_number IS NOT NULL
                    AND (@branchIds::uuid[] IS NULL OR s.branch_id = ANY(@branchIds))
-                   AND (@afterAt::timestamptz IS NULL OR (s.{timeColumn}, s.id) > (@afterAt, @afterId::uuid))
-                 ORDER BY s.{timeColumn}, s.id
+                   AND (@afterAt::timestamptz IS NULL OR ({time}, s.id) > (@afterAt, @afterId::uuid))
+                 ORDER BY {time}, s.id
                  LIMIT @take
                 """,
                 new { from = fromUtc.UtcDateTime, to = toUtc.UtcDateTime, branchIds = branchIds?.ToArray(), afterAt, afterId, take = BatchSize },
@@ -87,7 +90,9 @@ internal sealed class SaleFactReader(IDbSession session)
                     Utc(header.CompletedAt!.Value),
                     header.VoidedAt is { } voided ? Utc(voided) : null,
                     [.. ToEvents(lines[header.Id].ToList())],
-                    [.. payments[header.Id].Select(payment => payment.ToEvent())]);
+                    [.. payments[header.Id].Select(payment => payment.ToEvent())],
+                    header.OfflineOrigin,
+                    Utc(header.IssuedAt));
             }
 
             if (headers.Count < BatchSize)
@@ -127,6 +132,10 @@ internal sealed class SaleFactReader(IDbSession session)
         public DateTime? CompletedAt { get; set; }
 
         public DateTime? VoidedAt { get; set; }
+
+        public bool OfflineOrigin { get; set; }
+
+        public DateTime IssuedAt { get; set; }
 
         public DateTime SortAt { get; set; }
     }

@@ -13,3 +13,4 @@ global using OpenPos.SharedKernel.ValueObjects;
 global using NSubstitute;
 global using OpenPos.Application.Abstractions.Security;
 global using OpenPos.Modules.Identity.Contracts;
+global using OpenPos.Modules.Organization.Contracts;

@@ -14,7 +14,7 @@ namespace OpenPos.Modules.Reporting.Application.Reports;
 /// <param name="BranchIds">The branches to read, or null for every branch.</param>
 /// <param name="Basis">The day on which voids are subtracted.</param>
 /// <param name="RequestedBy">Who asked for the report (shown in the PDF heading).</param>
-/// <param name="BranchFilter">The <c>branch_id</c> the caller asked for, for the heading.</param>
+/// <param name="BranchFilter">The branches the caller named in <c>branch_id</c> (null for all), for the heading.</param>
 public sealed record ReportParameters(
     ReportKind Kind,
     DateOnly From,
@@ -24,7 +24,7 @@ public sealed record ReportParameters(
     IReadOnlyList<Guid>? BranchIds,
     SalesBasis Basis,
     string RequestedBy,
-    Guid? BranchFilter)
+    IReadOnlyList<Guid>? BranchFilter)
 {
     /// <summary>JSON options of the stored parameters.</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };

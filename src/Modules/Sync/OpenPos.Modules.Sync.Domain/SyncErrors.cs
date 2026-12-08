@@ -26,6 +26,12 @@ public static class SyncErrors
     /// <returns>TERMINAL_MISMATCH.</returns>
     public static Error TerminalMismatch() => Error.From(ErrorCodes.TerminalMismatch, detail: "terminal_id is not the terminal of the device token");
 
+    /// <summary>The server cannot take the push now: no free slot, or the lock of the terminal stayed held.</summary>
+    /// <param name="retryAfter">When to try again.</param>
+    /// <returns>SYNC_BUSY.</returns>
+    public static Error Busy(TimeSpan retryAfter) =>
+        Error.From(ErrorCodes.SyncBusy, detail: "The server is processing other pushes; send the batch again").WithRetryAfter(retryAfter);
+
     /// <summary>The pull cursor is not one this server issued.</summary>
     /// <returns>VALIDATION_FAILED.</returns>
     public static Error InvalidCursor() => Error.Validation("since", "is not a valid cursor", "invalid");

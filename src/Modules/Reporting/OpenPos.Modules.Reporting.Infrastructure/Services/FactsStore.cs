@@ -50,9 +50,52 @@ internal sealed class FactsStore(IDbSession session, ReportingDbContext context)
            SET method_name = EXCLUDED.method_name, amount = f.amount + EXCLUDED.amount, payment_count = f.payment_count + EXCLUDED.payment_count
         """;
 
+    /// <summary>The days a range locks one by one; a longer range takes the lock of all the days instead.</summary>
+    private const int MaxDayLocks = 62;
+
+    private const string AllDaysKey = "reporting:facts:all";
+
+    /// <inheritdoc />
+    public async Task LockRangeAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        if (to.DayNumber - from.DayNumber + 1 > MaxDayLocks)
+        {
+            await session.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", new { key = AllDaysKey }, cancellationToken);
+            return;
+        }
+
+        // The all-days lock is taken shared by every writer, so a long rebuild (exclusive on it) waits for them and holds them back.
+        await session.ExecuteAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", new { key = AllDaysKey }, cancellationToken);
+        for (var day = from; day <= to; day = day.AddDays(1))
+        {
+            await session.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", new { key = DayKey(day) }, cancellationToken);
+        }
+    }
+
+    /// <summary>The key of the advisory lock of a business day.</summary>
+    /// <param name="day">The day.</param>
+    /// <returns>The key.</returns>
+    internal static string DayKey(DateOnly day) => $"reporting:facts:{day:yyyy-MM-dd}";
+
+    private async Task LockDaysSharedAsync(IEnumerable<DateOnly> days, CancellationToken cancellationToken)
+    {
+        var ordered = days.Distinct().Order().ToList();
+        if (ordered.Count == 0)
+        {
+            return;
+        }
+
+        await session.ExecuteAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", new { key = AllDaysKey }, cancellationToken);
+        foreach (var day in ordered)
+        {
+            await session.ExecuteAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", new { key = DayKey(day) }, cancellationToken);
+        }
+    }
+
     /// <inheritdoc />
     public async Task AddSaleAsync(FactSet facts, CancellationToken cancellationToken)
     {
+        await LockDaysSharedAsync(facts.Sales.Select(row => row.Date).Concat(facts.Payments.Select(row => row.Date)), cancellationToken);
         foreach (var row in facts.Sales)
         {
             await session.ExecuteAsync(UpsertSales, Sales(row), cancellationToken);
@@ -67,6 +110,9 @@ internal sealed class FactsStore(IDbSession session, ReportingDbContext context)
     /// <inheritdoc />
     public async Task AddVoidAsync(IReadOnlyList<SalesVoidFact> sales, IReadOnlyList<PaymentVoidFact> payments, CancellationToken cancellationToken)
     {
+        await LockDaysSharedAsync(
+            sales.SelectMany(row => new[] { row.SaleDate, row.VoidDate }).Concat(payments.SelectMany(row => new[] { row.SaleDate, row.VoidDate })),
+            cancellationToken);
         foreach (var row in sales)
         {
             await session.ExecuteAsync(UpsertSalesVoid, SalesVoid(row), cancellationToken);

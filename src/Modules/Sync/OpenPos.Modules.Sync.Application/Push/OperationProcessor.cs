@@ -14,6 +14,8 @@ internal sealed class OperationProcessor(
     ICustomerDirectory customerDirectory,
     IEventBus events)
 {
+    private const int MaxMergeHops = 8;
+
     private sealed record Applied(Guid DocumentId, string EntityType, string? TicketNumber, Guid? UserId, IReadOnlyList<ConflictDraft> Conflicts);
 
     private sealed record ConflictDraft(string Kind, object ClientVersion, object ServerVersion);
@@ -27,7 +29,18 @@ internal sealed class OperationProcessor(
     {
         if (await store.FindOperationAsync(operation.OpId, cancellationToken) is { } existing)
         {
-            return Replay(existing);
+            // The op_id is the key of the record for the whole installation: another terminal that sends it gets neither the stored result nor the document.
+            return existing.TerminalId == batch.Terminal.TerminalId
+                ? Replay(existing)
+                : Rejected(operation.OpId, ErrorCodes.OpIdConflict, "The op_id was already used by another terminal");
+        }
+
+        if (SyncJson.FindPan(operation.Payload) is { } pan)
+        {
+            // Nothing is written and the value is not echoed: only where it was.
+            return new ExecutionOutcome(
+                ExecutionKind.Rejected,
+                new OperationResult(operation.OpId, SyncOperationStatus.Rejected, null, null, null, new OperationError(ErrorCodes.SensitiveDataRejected, $"{pan}: must not contain a card number")));
         }
 
         var applied = await DispatchAsync(batch, operation, cancellationToken);
@@ -83,6 +96,7 @@ internal sealed class OperationProcessor(
     {
         if (await store.FindOperationAsync(operation.OpId, cancellationToken) is not null)
         {
+            // Already recorded (or the op_id belongs to another terminal): the rejection must not overwrite it.
             return;
         }
 
@@ -132,13 +146,17 @@ internal sealed class OperationProcessor(
             return outcome.Error;
         }
 
-        if (outcome.Value.MergedWithExisting && outcome.Value.CustomerId != customer.Id)
+        // The customer that holds the document may have been merged away (archived): the terminal is pointed at the one that survives.
+        var customerId = outcome.Value.MergedWithExisting
+            ? await store.ResolveAliasAsync(SyncIdAlias.CustomerType, outcome.Value.CustomerId, cancellationToken) ?? outcome.Value.CustomerId
+            : outcome.Value.CustomerId;
+        if (outcome.Value.MergedWithExisting && customerId != customer.Id)
         {
-            store.Add(SyncIdAlias.Create(SyncIdAlias.CustomerType, customer.Id, outcome.Value.CustomerId));
+            store.Add(SyncIdAlias.Create(SyncIdAlias.CustomerType, customer.Id, customerId));
         }
 
         List<ConflictDraft> conflicts = outcome.Value.Conflict is { } conflict ? [new ConflictDraft(conflict.Kind, conflict.ClientVersion, conflict.ServerVersion)] : [];
-        return new Applied(outcome.Value.CustomerId, "customer", null, null, conflicts);
+        return new Applied(customerId, "customer", null, null, conflicts);
     }
 
     private async Task<Result<Applied>> ApplyCashMovementAsync(BatchContext batch, ValidOperation operation, CancellationToken cancellationToken)
@@ -190,7 +208,30 @@ internal sealed class OperationProcessor(
         }
 
         var serverId = await store.ResolveAliasAsync(SyncIdAlias.CustomerType, id, cancellationToken) ?? id;
-        return await customerDirectory.GetAsync(serverId, cancellationToken) is null ? null : serverId;
+
+        // The row lock is held until the operation commits: a merge of this customer waits for the sale, or has already archived it, and then the alias the
+        // merge wrote in its transaction leads to the survivor.
+        for (var hop = 0; hop < MaxMergeHops; hop++)
+        {
+            switch (await customerDirectory.LockForSaleAsync(serverId, cancellationToken))
+            {
+                case CustomerLockStatus.Active:
+                    return serverId;
+                case CustomerLockStatus.Archived:
+                    var survivor = await store.ResolveAliasAsync(SyncIdAlias.CustomerType, serverId, cancellationToken);
+                    if (survivor is not { } next || next == serverId)
+                    {
+                        return null;
+                    }
+
+                    serverId = next;
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return null;
     }
 
     private static T? Read<T>(JsonElement payload, string property, out string? problem)

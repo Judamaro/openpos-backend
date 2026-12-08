@@ -94,13 +94,60 @@ public sealed class OfflineSaleValidatorTests
     }
 
     [Fact]
-    public void Validate_PaymentsThatDoNotCoverTheTotal_Fail()
+    public void Validate_PaymentsThatAreNotExactlyTheTotal_Fail_BothUnderAndOver()
     {
         var short_ = Sale(payments: [new OfflineSalePayment(null, Guid.NewGuid(), 1999m, 1999m, null, null, null)]);
+        var over = Sale(payments: [new OfflineSalePayment(null, Guid.NewGuid(), 2001m, 2001m, null, null, null)]);
         var covered = Sale(payments: [new OfflineSalePayment(null, Guid.NewGuid(), 1000m, null, null, null, null), new OfflineSalePayment(null, Guid.NewGuid(), 1000m, null, null, null, null)]);
+        var withChange = Sale(payments: [new OfflineSalePayment(null, Guid.NewGuid(), 2000m, 5000m, null, null, null)]);
 
-        Assert.Contains("cover", Detail(Check(short_)));
+        Assert.Equal(ErrorCodes.SaleInvalid, Check(short_).Error.Code);
+        Assert.Contains("not the total", Detail(Check(short_)));
+        Assert.Equal(ErrorCodes.SaleInvalid, Check(over).Error.Code);
+        Assert.Contains("not the total", Detail(Check(over)));
         Assert.True(Check(covered).IsSuccess);
+        Assert.True(Check(withChange).IsSuccess);
+    }
+
+    private static PaymentInput Input(PaymentKind kind, decimal amount) =>
+        new(null, Guid.NewGuid(), "m", "m", kind, false, false, amount, null, null);
+
+    [Fact]
+    public void CheckCashRounding_WithoutACashPayment_RequiresNoAdjustment()
+    {
+        var sale = Sale(totals: new OfflineSaleTotals(2000m, 0m, 0m, 2000m, 20m));
+        var card = new[] { Input(PaymentKind.Card, 2020m) };
+
+        var result = OfflineSaleValidator.CheckCashRounding(sale, card, 50m, RoundingMode.HalfUp);
+
+        Assert.Equal(ErrorCodes.SaleInvalid, result.Error.Code);
+        Assert.Contains("rounding_adjustment", Detail(result));
+        Assert.True(OfflineSaleValidator.CheckCashRounding(Sale(), card, 50m, RoundingMode.HalfUp).IsSuccess);
+    }
+
+    [Fact]
+    public void CheckCashRounding_ForACashSale_FollowsTheRuleOfTheOnlineSale()
+    {
+        var lines = new[] { Line(unit: 11930m, quantity: 1m) };
+        var cash = new[] { Input(PaymentKind.Cash, 11950m) };
+        var right = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 20m));
+        var wrong = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 0m));
+        var overAdjusted = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 70m));
+
+        Assert.True(OfflineSaleValidator.CheckCashRounding(right, cash, 50m, RoundingMode.HalfUp).IsSuccess);
+        Assert.True(OfflineSaleValidator.CheckCashRounding(wrong, cash, 50m, RoundingMode.HalfUp).IsFailure);
+        Assert.True(OfflineSaleValidator.CheckCashRounding(overAdjusted, cash, 50m, RoundingMode.HalfUp).IsFailure);
+        Assert.True(OfflineSaleValidator.CheckCashRounding(wrong, cash, null, RoundingMode.HalfUp).IsSuccess);
+    }
+
+    [Fact]
+    public void CheckCashRounding_RoundsOnlyWhatTheNonCashPaymentsLeave()
+    {
+        var lines = new[] { Line(unit: 11930m, quantity: 1m) };
+        var mixed = new[] { Input(PaymentKind.Card, 10000m), Input(PaymentKind.Cash, 1950m) };
+        var sale = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 20m));
+
+        Assert.True(OfflineSaleValidator.CheckCashRounding(sale, mixed, 50m, RoundingMode.HalfUp).IsSuccess);
     }
 
     [Fact]

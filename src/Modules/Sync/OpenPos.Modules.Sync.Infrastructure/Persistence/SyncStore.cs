@@ -4,15 +4,43 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence;
 
 /// <summary>EF Core implementation of <see cref="ISyncStore"/>.</summary>
 /// <param name="db">The Sync context.</param>
-internal sealed class SyncStore(SyncDbContext db) : ISyncStore
+/// <param name="session">The database session of the scope (set-based updates).</param>
+internal sealed class SyncStore(SyncDbContext db, IDbSession session) : ISyncStore
 {
     /// <inheritdoc />
     public Task<SyncOperation?> FindOperationAsync(Guid opId, CancellationToken cancellationToken) =>
         db.Operations.AsNoTracking().SingleOrDefaultAsync(operation => operation.Id == opId, cancellationToken);
 
+    private const int MaxAliasDepth = 8;
+
     /// <inheritdoc />
-    public async Task<Guid?> ResolveAliasAsync(string entityType, Guid clientId, CancellationToken cancellationToken) =>
-        await db.Aliases.AsNoTracking().Where(alias => alias.EntityType == entityType && alias.ClientId == clientId).Select(alias => (Guid?)alias.ServerId).SingleOrDefaultAsync(cancellationToken);
+    public async Task<Guid?> ResolveAliasAsync(string entityType, Guid clientId, CancellationToken cancellationToken)
+    {
+        Guid? resolved = null;
+        var current = clientId;
+        for (var hop = 0; hop < MaxAliasDepth; hop++)
+        {
+            var next = await db.Aliases.AsNoTracking()
+                .Where(alias => alias.EntityType == entityType && alias.ClientId == current)
+                .Select(alias => (Guid?)alias.ServerId)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (next is not { } id || id == clientId)
+            {
+                break;
+            }
+
+            resolved = current = id;
+        }
+
+        return resolved;
+    }
+
+    /// <inheritdoc />
+    public async Task RepointAliasesAsync(string entityType, Guid fromServerId, Guid toServerId, CancellationToken cancellationToken) =>
+        await session.ExecuteAsync(
+            "UPDATE sync.sync_id_aliases SET server_id = @toServerId, updated_at = now(), version = version + 1 WHERE entity_type = @entityType AND server_id = @fromServerId",
+            new { entityType, fromServerId, toServerId },
+            cancellationToken);
 
     /// <inheritdoc />
     public void Add(SyncOperation operation) => db.Operations.Add(operation);

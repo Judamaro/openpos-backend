@@ -7,8 +7,8 @@ public sealed class CustomerCreditTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 4, 10, 0, 0, TimeSpan.Zero);
 
-    private static CreditAccount Account(decimal balance, decimal limit = 500000m, bool enabled = true, bool system = false, bool anonymized = false) =>
-        new(Guid.CreateVersion7(), system, anonymized, enabled, limit, balance);
+    private static CreditAccount Account(decimal balance, decimal limit = 500000m, bool enabled = true, bool system = false, bool anonymized = false, bool archived = false) =>
+        new(Guid.CreateVersion7(), system, anonymized, enabled, limit, balance, archived);
 
     private static Customer NewCustomer() =>
         Customer.Create(null, Now, CustomerType.Person, "Ana Pérez", null, null, null, null, null, null, null, false, null, null, null).Value;
@@ -63,6 +63,35 @@ public sealed class CustomerCreditTests
     [Fact]
     public void CheckCharge_ForTheSystemCustomer_FailsWithCustomerRequired() =>
         Assert.Equal(ErrorCodes.CustomerRequired, CreditRules.CheckCharge(Account(0m, system: true), 1000m).Error.Code);
+
+    [Fact]
+    public void CheckCharge_PaymentAndAdjustment_ForAnArchivedCustomer_FailWithCreditNotAllowed()
+    {
+        var archived = Account(0m, archived: true);
+
+        Assert.Equal(ErrorCodes.CreditNotAllowed, CreditRules.CheckCharge(archived, 1000m).Error.Code);
+        Assert.Equal(ErrorCodes.CreditNotAllowed, CreditRules.CheckPayment(archived, 1000m).Error.Code);
+        Assert.Equal(ErrorCodes.CreditNotAllowed, CreditRules.CheckAdjustment(archived, 1000m, "x").Error.Code);
+    }
+
+    [Fact]
+    public async Task ChargeSale_ForAnArchivedCustomer_IsRefused_ButTheReversalOfAnEarlierChargeStillWorks()
+    {
+        var repository = Substitute.For<ICustomerCreditRepository>();
+        var customerId = Guid.NewGuid();
+        var saleId = Guid.NewGuid();
+        repository.LockAccountAsync(customerId, Arg.Any<CancellationToken>()).Returns(new CreditAccount(customerId, false, false, true, 500000m, 1000m, true));
+        var charge = CustomerCreditEntry.Charge(customerId, saleId, 1000m, 1000m);
+        repository.FindBySaleAsync(saleId, CreditEntryType.Charge, Arg.Any<CancellationToken>()).Returns(charge);
+        var ledger = new OpenPos.Modules.Customers.Application.Credit.CustomerCreditLedgerService(repository, Substitute.For<ICustomersUnitOfWork>(), Substitute.For<OpenPos.Application.Abstractions.Events.IEventBus>());
+
+        var charged = await ledger.ChargeSaleAsync(customerId, Guid.NewGuid(), 500m);
+        var reversed = await ledger.ReverseSaleChargeAsync(saleId);
+
+        Assert.Equal(ErrorCodes.CreditNotAllowed, charged.Error.Code);
+        Assert.True(reversed.IsSuccess);
+        repository.Received(1).Add(Arg.Is<CustomerCreditEntry>(entry => entry.Type == CreditEntryType.Reversal));
+    }
 
     [Fact]
     public void CheckCharge_ForAnAnonymizedCustomer_FailsWithCreditNotAllowed() =>

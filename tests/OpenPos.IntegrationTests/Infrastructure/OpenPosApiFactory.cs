@@ -51,6 +51,8 @@ public sealed class OpenPosApiFactory(string ownerConnectionString, string appCo
         builder.UseSetting("Audit:ArchiveSigningKey", AuditSigningKey);
         builder.UseSetting("Integrations:SecretsKey", IntegrationsSecretsKey);
         builder.UseSetting("Sync:BundleSigningKey", SyncBundleSigningKey);
+        builder.UseSetting("Sync:PullSafetyLagSeconds", "0");
+        builder.UseSetting("Sync:BatchLockTimeoutSeconds", "4");
         builder.UseSetting("Integrations:AllowPrivateNetworks", "true");
         builder.UseSetting("Integrations:AllowInsecureHttp", "true");
         builder.UseSetting("RateLimiting:PublicPerMinute", "1000000");

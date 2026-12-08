@@ -251,10 +251,32 @@ internal static class OfflineSaleValidator
             }
         }
 
+        // The amount of a payment is what it paid of the sale (the change is not in it), so the payments add up to exactly what the sale charges.
         var payable = sale.Totals.Total + sale.Totals.RoundingAdjustment;
-        return sale.Payments.Sum(payment => payment.Amount) < payable
-            ? $"the payments ({sale.Payments.Sum(payment => payment.Amount).ToString(CultureInfo.InvariantCulture)}) do not cover the total ({payable.ToString(CultureInfo.InvariantCulture)})"
+        var paid = sale.Payments.Sum(payment => payment.Amount);
+        return paid != payable
+            ? $"the payments ({paid.ToString(CultureInfo.InvariantCulture)}) are not the total plus the rounding adjustment ({payable.ToString(CultureInfo.InvariantCulture)})"
             : null;
+    }
+
+    /// <summary>
+    /// Checks the cash rounding adjustment against the rule of the online sale (<see cref="CashRounding"/> over what the non-cash payments leave to pay): it is
+    /// zero when no payment is in cash. The amounts of the terminal are never replaced; a document that does not follow the rule is rejected.
+    /// </summary>
+    /// <param name="sale">The document.</param>
+    /// <param name="payments">The payments with the kind of their method resolved.</param>
+    /// <param name="cashRoundingIncrement">The business cash rounding increment, if any.</param>
+    /// <param name="mode">The rounding mode of the business.</param>
+    /// <returns>Success, or SALE_INVALID.</returns>
+    public static Result CheckCashRounding(OfflineSale sale, IReadOnlyList<PaymentInput> payments, decimal? cashRoundingIncrement, RoundingMode mode)
+    {
+        var nonCash = payments.Where(payment => payment.Kind != PaymentKind.Cash).Sum(payment => payment.Amount);
+        var expected = payments.Any(payment => payment.Kind == PaymentKind.Cash)
+            ? CashRounding.Adjustment(Math.Max(sale.Totals.Total - nonCash, 0m), cashRoundingIncrement, mode)
+            : 0m;
+        return sale.Totals.RoundingAdjustment == expected
+            ? Result.Success()
+            : SaleErrors.OfflineInvalid($"totals.rounding_adjustment is {sale.Totals.RoundingAdjustment.ToString(CultureInfo.InvariantCulture)} but the cash rounding of the sale gives {expected.ToString(CultureInfo.InvariantCulture)}");
     }
 
     /// <summary>Parses a discount kind name (<c>PERCENT</c> or <c>AMOUNT</c>, any casing).</summary>

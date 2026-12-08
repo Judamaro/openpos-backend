@@ -60,7 +60,8 @@ public interface ICustomerChangeFeed
     /// <param name="since">The change instant of the last customer the terminal received, or null for every customer.</param>
     /// <param name="afterId">The id of that customer (ties on the instant).</param>
     /// <param name="limit">Maximum number of customers.</param>
+    /// <param name="changedUpTo">The watermark: customers changed after this instant are left for a later page, because a transaction that stamped them may not have committed yet. Null reads everything.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The page.</returns>
-    Task<SyncCustomerPage> ListChangedAsync(DateTimeOffset? since, Guid? afterId, int limit, CancellationToken cancellationToken = default);
+    Task<SyncCustomerPage> ListChangedAsync(DateTimeOffset? since, Guid? afterId, int limit, DateTimeOffset? changedUpTo, CancellationToken cancellationToken = default);
 }

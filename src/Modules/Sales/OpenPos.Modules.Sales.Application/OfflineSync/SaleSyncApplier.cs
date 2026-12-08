@@ -7,7 +7,7 @@ namespace OpenPos.Modules.Sales.Application.OfflineSync;
 /// terminal is authoritative (ADR 0017, decision 2): it is validated for coherence, stored as charged and recalculated only to detect a conflict.
 /// </summary>
 /// <remarks>
-/// Lock order is the one of the online sale: cash session first, then the ticket number (register), then the stock ledger.
+/// Lock order: cash session first, then the ticket number (register), then the coupon and the loyalty account, then the stock ledger (coupon before stock, as in <c>CompleteSaleHandler</c>).
 /// </remarks>
 internal sealed class SaleSyncApplier(
     PricingSettingsProvider pricing,
@@ -62,6 +62,12 @@ internal sealed class SaleSyncApplier(
             return inputs.Error;
         }
 
+        var rounding = OfflineSaleValidator.CheckCashRounding(sale, inputs.Value, business.CashRoundingIncrement, business.RoundingMode);
+        if (rounding.IsFailure)
+        {
+            return rounding.Error;
+        }
+
         // 1 cash session (locks it), 2 ticket number (locks the block or the register), 3 stock, 4 cash ledger.
         var session = await cash.ResolveSessionAsync(sale.CashSessionId, context.RegisterId, cancellationToken);
         if (session.IsFailure)
@@ -96,18 +102,20 @@ internal sealed class SaleSyncApplier(
         }
 
         sales.Add(document);
-        var stock = await completion.RecordStockAsync(document, cancellationToken);
-        if (stock.IsFailure)
-        {
-            return stock.Error;
-        }
 
+        // The coupon (and the points) before the stock, as the online sale does, so two sales that share a coupon and a product cannot lock them in opposite orders.
         if (await marketing.SettleOfflineAsync(document, now, cancellationToken) is { } overuse)
         {
             conflicts.Add(new SaleSyncConflict(
                 "COUPON_OVERUSE",
                 new { coupon_code = document.DocDiscountCouponCode, sale_id = document.Id },
                 new { reason = overuse == CouponInvalidReason.CustomerExhausted ? "CUSTOMER_EXHAUSTED" : "EXHAUSTED" }));
+        }
+
+        var stock = await completion.RecordStockAsync(document, cancellationToken);
+        if (stock.IsFailure)
+        {
+            return stock.Error;
         }
 
         var recorded = await cash.RecordSalePaymentsAsync(

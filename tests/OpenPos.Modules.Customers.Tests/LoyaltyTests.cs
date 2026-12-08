@@ -132,4 +132,31 @@ public sealed class LoyaltyTests
         Assert.Equal(-7, CustomerLoyaltyEntry.Adjustment(customer, -7, 0, " typo ").Points);
         Assert.Equal("typo", CustomerLoyaltyEntry.Adjustment(customer, -7, 0, " typo ").Note);
     }
+
+    [Fact]
+    public async Task AnArchivedCustomer_EarnsNothingAndCannotRedeem_ButTheReversalOfAPastSaleStillWorks()
+    {
+        var repository = Substitute.For<ILoyaltyRepository>();
+        var settings = LoyaltySettings.Defaults();
+        settings.Update(true, null, null, null, null, Now);
+        repository.GetSettingsAsync(Arg.Any<CancellationToken>()).Returns((settings, true));
+        var customerId = Guid.NewGuid();
+        var saleId = Guid.NewGuid();
+        var archived = new LoyaltyAccount(customerId, false, false, 40, true);
+        repository.LockAccountAsync(customerId, Arg.Any<CancellationToken>()).Returns(archived);
+        repository.GetAccountAsync(customerId, Arg.Any<CancellationToken>()).Returns(archived);
+        var earned = CustomerLoyaltyEntry.Earn(customerId, saleId, 10, 50);
+        repository.FindBySaleAsync(saleId, LoyaltyEntryType.Earn, Arg.Any<CancellationToken>()).Returns(earned);
+        var ledger = new OpenPos.Modules.Customers.Application.Loyalty.LoyaltyLedgerService(repository, Substitute.For<ICustomersUnitOfWork>(), Substitute.For<OpenPos.Application.Abstractions.Events.IEventBus>());
+
+        var earn = await ledger.EarnAsync(customerId, Guid.NewGuid(), 100000m);
+        var redeem = await ledger.RedeemAsync(customerId, Guid.NewGuid(), 10, 100m);
+        var reversal = await ledger.ReverseSaleAsync(saleId);
+
+        Assert.Null(earn);
+        Assert.True(redeem.IsFailure);
+        Assert.True(reversal.IsSuccess);
+        repository.Received(1).Add(Arg.Is<CustomerLoyaltyEntry>(entry => entry.Type == LoyaltyEntryType.Reversal));
+        repository.DidNotReceive().Add(Arg.Is<CustomerLoyaltyEntry>(entry => entry.Type == LoyaltyEntryType.Earn));
+    }
 }

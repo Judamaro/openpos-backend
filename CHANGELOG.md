@@ -61,8 +61,33 @@ registered in the API, the worker and the CLI.
 - `branch_id` of the reports and the dashboard is a repeatable query parameter (see above); the export job parameters keep the branch filter as a list and the margin audit entry records `branch_ids_requested`.
 - The heartbeat answers `clock_skew_ms` and terminal listings show `clock_skew_ms`, `pending_operations` and `oldest_pending_at`.
 
+- Review of the offline block (stricter and safer, none of it breaks the endpoints):
+  - Offline sales: the payments must add up to exactly `total + rounding_adjustment` (over- and underpayments are `SALE_INVALID`), `rounding_adjustment` must be zero without a cash
+    payment and follow the cash rounding rule of the business otherwise; card numbers anywhere in an offline sale, customer or cash movement are `REJECTED SENSITIVE_DATA_REJECTED`
+    (the push payload was not scanned before); the coupon is locked before the stock, as in the online sale; a coupon that is expired and also used up reports `COUPON_OVERUSE`.
+  - Push: new error codes `OP_ID_CONFLICT` (an `op_id` already used by another terminal; not stored, nothing of the other terminal is returned) and `SYNC_BUSY` (`503` with `Retry-After`).
+    A rejection that cannot be recorded, and a sale whose customer was created by a failed operation of the same batch, answer `OPERATION_FAILED` (retry) instead of a definitive result.
+    The push is bounded per instance and the wait for the lock of a terminal is bounded: new settings `Sync__MaxConcurrentPushes` (16), `Sync__PushQueueTimeoutSeconds` (10) and
+    `Sync__BatchLockTimeoutSeconds` (30). A terminal revoked while its batch waited is `401`; a failure publishing the events of the batch no longer hides the results.
+  - Pull: a watermark (`Sync__PullSafetyLagSeconds`, 5) keeps the cursors from skipping rows whose transaction commits late; changes reach the terminal a few seconds later.
+  - Customers: aliases follow the customer that stays (a MERGE repoints the aliases that ended at the duplicate and the lookup follows chains, at most 8 hops); a customer created
+    offline with the document of a merged customer resolves to the survivor; a merge is refused (`MERGE_NOT_ALLOWED`) when the duplicate has any store-credit entry, not only a
+    balance; a merge and an offline sale in flight for the duplicate lock the customer row, so no sale is left on the archived customer; an `ARCHIVED` customer cannot be given to
+    a sale (`400 VALIDATION_FAILED`, `customer_id`) nor take store-credit charges, adjustments or loyalty earn and redeem (the void of a past sale still reverses).
+  - The offline bundle leaves out the users that are locked at that moment. A late sync of a closed cash session rewrites the cash row the session was closed with, even if another
+    cash method is the default now.
+  - Reporting: the facts of a day are written under a shared advisory lock of the day and the rebuild (nightly verification) holds it exclusively while it reads and replaces, so a late
+    offline sale cannot be deleted by a rebuild that missed it.
+
 ### Upgrade notes
 
+- Facts of sales with `offline_origin` that were completed online before this version: the facts now count a sale with `offline_origin = true` on the day of `issued_at`. For a sale
+  completed through `POST /sales/{id}/complete` that is the same day as before (the completion sets `issued_at`), but a **layaway** created with `offline_origin = true` keeps the
+  `issued_at` of its creation, so its facts would move to that day. To refresh them, find the oldest such sale with
+  `SELECT min(least(issued_at, completed_at)) FROM sales.sales WHERE offline_origin AND completed_at IS NOT NULL AND issued_at::date <> completed_at::date;`
+  and run the facts verification once over that range (there is no separate CLI command; the nightly job repairs the last `Reporting__VerificationDays` days): set
+  `Reporting__VerificationDays` to the number of days since that date, restart the worker, let the 07:30 UTC run repair the facts, and set it back. Installations that never sent
+  `offline_origin` through the API have nothing to do.
 - Offline selling needs `Sync__BundleSigningKey`: `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt` (see `.env.example` for the one-line form).
   Without it the API starts, logs a warning and answers `503 SYNC_SIGNING_KEY_NOT_CONFIGURED` to the bundle and the public key. Keep a copy outside the server: terminals pin the
   public key when they are paired, so changing the key means pairing them again.

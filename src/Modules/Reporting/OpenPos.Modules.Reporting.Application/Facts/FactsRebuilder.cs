@@ -27,6 +27,13 @@ public sealed class FactsRebuilder(ISalesFactsSource source, IFactsStore store, 
             return ReportingErrors.SetupRequired();
         }
 
+        // A repair reads and replaces under the lock of its days: a late sale projected in between would be written and then deleted by the replacement.
+        // The caller's transaction holds the locks until it commits.
+        if (repair)
+        {
+            await store.LockRangeAsync(from, to, cancellationToken);
+        }
+
         var calendar = BusinessCalendar.For(business.Timezone);
         var fromUtc = calendar.StartOf(from);
         var toUtc = calendar.StartOf(to.AddDays(1));

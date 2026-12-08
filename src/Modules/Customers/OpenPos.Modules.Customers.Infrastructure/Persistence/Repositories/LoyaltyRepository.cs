@@ -32,7 +32,7 @@ internal sealed class LoyaltyRepository(CustomersDbContext db, IDbSession sessio
             "SELECT c.id, c.is_system, c.status, coalesce((SELECT sum(e.points) FROM customers.customer_loyalty_entries e WHERE e.customer_id = c.id), 0) AS balance FROM customers.customers c WHERE c.id = @customerId",
             new { customerId },
             cancellationToken);
-        return row is null ? null : new LoyaltyAccount(row.Id, row.IsSystem, row.Status == "ANONYMIZED", (int)row.Balance);
+        return row is null ? null : new LoyaltyAccount(row.Id, row.IsSystem, row.Status == "ANONYMIZED", (int)row.Balance, row.Status == "ARCHIVED");
     }
 
     /// <inheritdoc />

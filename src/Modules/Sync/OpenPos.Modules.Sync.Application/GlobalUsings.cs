@@ -2,6 +2,7 @@
 global using System.Globalization;
 global using System.Text.Json;
 global using System.Text.Json.Serialization;
+global using Microsoft.Extensions.Logging;
 global using OpenPos.Application.Abstractions.Auditing;
 global using OpenPos.Application.Abstractions.Events;
 global using OpenPos.Application.Abstractions.Messaging;
@@ -24,4 +25,5 @@ global using OpenPos.Modules.Sync.Domain;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.Domain;
 global using OpenPos.SharedKernel.Results;
+global using OpenPos.SharedKernel.Security;
 global using OpenPos.SharedKernel.Time;

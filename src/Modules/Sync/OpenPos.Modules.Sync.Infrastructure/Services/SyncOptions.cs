@@ -14,6 +14,21 @@ public sealed class SyncOptions
     /// </summary>
     public string? BundleSigningKey { get; set; }
 
+    /// <summary>Gets or sets the seconds before the pull of a terminal serves a row that changed: a transaction that commits later with an earlier timestamp is then not skipped by the cursor. Default 5.</summary>
+    public int PullSafetyLagSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// Gets or sets how many <c>POST /sync/push</c> requests one instance processes at the same time. Each running push holds one connection for its lock and one more
+    /// for the operation in flight, so keep twice this value well below the Npgsql <c>Maximum Pool Size</c> (100 by default). Default 16.
+    /// </summary>
+    public int MaxConcurrentPushes { get; set; } = 16;
+
+    /// <summary>Gets or sets the seconds a push waits for a free slot before it answers <c>503 SYNC_BUSY</c> with <c>Retry-After</c>. Default 10.</summary>
+    public int PushQueueTimeoutSeconds { get; set; } = 10;
+
+    /// <summary>Gets or sets the seconds a push waits for the lock of its terminal (another push of the same terminal, maybe on another instance) before it answers <c>503 SYNC_BUSY</c>. Default 30.</summary>
+    public int BatchLockTimeoutSeconds { get; set; } = 30;
+
     /// <summary>Normalizes the configured PEM.</summary>
     /// <param name="value">The configured text.</param>
     /// <returns>The PEM with real line breaks, or null when nothing is configured.</returns>

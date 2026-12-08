@@ -153,6 +153,26 @@ internal sealed class CashSyncApplier(
     }
 
     /// <summary>
+    /// The CASH method of the totals the session was closed with: the method that is configured now may be another one (the first was deactivated, or another
+    /// came first), and the rewrite would then leave the closing row stale and add a second cash row counted at zero. Only a session without a stored cash row
+    /// falls back to the configured method.
+    /// </summary>
+    private async Task<Guid?> ClosedCashMethodAsync(Guid sessionId, CancellationToken cancellationToken)
+    {
+        var stored = await sessions.GetMethodTotalsAsync(sessionId, cancellationToken);
+        if (stored.Count > 0)
+        {
+            var closed = await methods.GetManyAsync(stored.Select(total => total.PaymentMethodId), cancellationToken);
+            if (closed.Where(method => method.Kind == PaymentKind.Cash).OrderBy(method => method.SortOrder).ThenBy(method => method.Code).FirstOrDefault() is { } cash)
+            {
+                return cash.Id;
+            }
+        }
+
+        return (await methods.GetCashMethodAsync(cancellationToken))?.Id;
+    }
+
+    /// <summary>
     /// Writes the pending ledger rows and recomputes the figures of the closed session from the ledger. The vault drop of the closing is left out: the
     /// expected cash stored at closing is the one before it.
     /// </summary>
@@ -169,8 +189,7 @@ internal sealed class CashSyncApplier(
             throw new InvalidOperationException($"The late sync of the session {session.Id} could not be applied: {applied.Error.Code}");
         }
 
-        var cashMethod = await methods.GetCashMethodAsync(cancellationToken);
-        await sessions.RewriteMethodTotalsAsync(session.Id, cashMethod?.Id, expected, ExpectedCashCalculator.ByMethod(rows), cancellationToken);
+        await sessions.RewriteMethodTotalsAsync(session.Id, await ClosedCashMethodAsync(session.Id, cancellationToken), expected, ExpectedCashCalculator.ByMethod(rows), cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         await audit.RecordAsync(

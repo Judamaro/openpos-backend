@@ -155,8 +155,10 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
     public async Task<(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, SnapshotPosition? Last, bool HasMore)> SnapshotAsync(
         SnapshotPosition? since,
         int limit,
+        DateTimeOffset? changedUpTo,
         CancellationToken cancellationToken)
     {
+        var upTo = changedUpTo?.UtcDateTime;
         var at = (since?.At ?? DateTimeOffset.UnixEpoch).UtcDateTime;
         var id = since?.Id ?? Guid.Empty;
         var rows = (await session.QueryAsync<PosVariantRow>(
@@ -164,10 +166,11 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
             SELECT {Columns}, (v.deleted_at IS NOT NULL OR p.deleted_at IS NOT NULL OR v.status <> 'ACTIVE' OR p.status <> 'ACTIVE') AS removed
               {From}
              WHERE (GREATEST(v.updated_at, p.updated_at), v.id) > (@at, @id)
+               AND (@upTo::timestamptz IS NULL OR GREATEST(v.updated_at, p.updated_at) <= @upTo::timestamptz)
              ORDER BY GREATEST(v.updated_at, p.updated_at), v.id
              LIMIT @limit
             """,
-            new { at, id, limit = limit + 1 },
+            new { at, id, upTo, limit = limit + 1 },
             cancellationToken)).ToList();
 
         var page = rows.Take(limit).ToList();

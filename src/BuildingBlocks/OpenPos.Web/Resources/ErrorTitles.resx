@@ -198,8 +198,10 @@
   <data name="CASH_SESSION_INVALID" xml:space="preserve"><value>La sesión de caja no existe o es de otra caja</value></data>
   <data name="CUSTOMER_INVALID" xml:space="preserve"><value>El cliente creado offline no cumple las reglas de clientes</value></data>
   <data name="OPERATION_FAILED" xml:space="preserve"><value>La operación falló y se deshizo</value></data>
+  <data name="OP_ID_CONFLICT" xml:space="preserve"><value>El op_id ya lo usó otra terminal</value></data>
+  <data name="SYNC_BUSY" xml:space="preserve"><value>El servidor está ocupado con otros envíos: reintente en unos segundos</value></data>
   <data name="RESOLUTION_NOT_ALLOWED" xml:space="preserve"><value>La resolución no está permitida para este tipo de conflicto</value></data>
   <data name="CONFLICT_ALREADY_RESOLVED" xml:space="preserve"><value>El conflicto ya fue resuelto</value></data>
-  <data name="MERGE_NOT_ALLOWED" xml:space="preserve"><value>La fusión no está permitida: el cliente duplicado tiene saldo de crédito o puntos</value></data>
+  <data name="MERGE_NOT_ALLOWED" xml:space="preserve"><value>La fusión no está permitida: el cliente duplicado tiene movimientos de crédito o puntos</value></data>
   <data name="PHONE_TAKEN" xml:space="preserve"><value>El teléfono ya pertenece a otro cliente</value></data>
 </root>

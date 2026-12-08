@@ -9,10 +9,12 @@ namespace OpenPos.Modules.Customers.Contracts;
 /// <param name="DocumentNumber">The normalized identity document number.</param>
 /// <param name="IsSystem">Whether this is the system customer "Consumidor final".</param>
 /// <param name="IsAnonymized">Whether the personal data was erased.</param>
+/// <param name="IsArchived">Whether the customer was merged into another one (OFF-03): it cannot be assigned to a new sale.</param>
 public sealed record CustomerSummary(
     Guid Id,
     string DisplayName,
     string? DocumentType,
     string? DocumentNumber,
     bool IsSystem,
-    bool IsAnonymized);
+    bool IsAnonymized,
+    bool IsArchived = false);

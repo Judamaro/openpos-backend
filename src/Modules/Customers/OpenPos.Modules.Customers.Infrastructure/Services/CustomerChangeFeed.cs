@@ -7,13 +7,18 @@ namespace OpenPos.Modules.Customers.Infrastructure.Services;
 internal sealed class CustomerChangeFeed(CustomersDbContext db) : ICustomerChangeFeed
 {
     /// <inheritdoc />
-    public async Task<SyncCustomerPage> ListChangedAsync(DateTimeOffset? since, Guid? afterId, int limit, CancellationToken cancellationToken = default)
+    public async Task<SyncCustomerPage> ListChangedAsync(DateTimeOffset? since, Guid? afterId, int limit, DateTimeOffset? changedUpTo, CancellationToken cancellationToken = default)
     {
         var query = db.Customers.AsNoTracking().AsQueryable();
         if (since is { } instant)
         {
             var id = afterId ?? Guid.Empty;
             query = query.Where(customer => customer.UpdatedAt > instant || (customer.UpdatedAt == instant && customer.Id.CompareTo(id) > 0));
+        }
+
+        if (changedUpTo is { } upTo)
+        {
+            query = query.Where(customer => customer.UpdatedAt <= upTo);
         }
 
         var rows = await query.OrderBy(customer => customer.UpdatedAt).ThenBy(customer => customer.Id).Take(limit + 1).ToListAsync(cancellationToken);

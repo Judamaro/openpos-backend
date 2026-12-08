@@ -233,7 +233,7 @@ public sealed class SyncPushTests(OpenPosFixture fixture) : SyncTestBase(fixture
 
         Assert.Equal("SALE_INVALID", ErrorCodeOf(response, 0));
         Assert.Equal("SALE_INVALID", ErrorCodeOf(response, 1));
-        Assert.Contains("cover", response["results"]![1]!["error"]!["detail"]!.GetValue<string>());
+        Assert.Contains("are not the total", response["results"]![1]!["error"]!["detail"]!.GetValue<string>());
     }
 
     [Fact]

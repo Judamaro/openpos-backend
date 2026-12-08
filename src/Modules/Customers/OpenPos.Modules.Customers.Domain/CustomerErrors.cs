@@ -141,7 +141,7 @@ public static class CustomerErrors
 
     /// <summary>The loyalty account cannot take the operation (anonymized customer).</summary>
     /// <returns>INVALID_STATE.</returns>
-    public static Error LoyaltyNotAllowed() => Error.From(ErrorCodes.InvalidState, detail: "An anonymized customer cannot hold loyalty points");
+    public static Error LoyaltyNotAllowed() => Error.From(ErrorCodes.InvalidState, detail: "An anonymized or merged (archived) customer cannot hold loyalty points");
 
     /// <summary>Loyalty points need an identified customer (not Consumidor final).</summary>
     /// <returns>CUSTOMER_REQUIRED.</returns>

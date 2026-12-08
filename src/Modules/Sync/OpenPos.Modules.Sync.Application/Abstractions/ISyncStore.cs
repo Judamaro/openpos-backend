@@ -11,12 +11,20 @@ internal interface ISyncStore
     /// <returns>The record, or null.</returns>
     Task<SyncOperation?> FindOperationAsync(Guid opId, CancellationToken cancellationToken);
 
-    /// <summary>Resolves the id a terminal generated to the one the server holds.</summary>
+    /// <summary>Resolves the id a terminal generated to the one the server holds, following the chain of aliases to the final one (at most 8 hops, so a cycle cannot loop).</summary>
     /// <param name="entityType">The type of entity.</param>
     /// <param name="clientId">The id the terminal generated.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The server id, or null when there is no alias.</returns>
     Task<Guid?> ResolveAliasAsync(string entityType, Guid clientId, CancellationToken cancellationToken);
+
+    /// <summary>Points every alias that resolves to <paramref name="fromServerId"/> at <paramref name="toServerId"/>, in the current transaction (a merged customer's aliases follow the survivor).</summary>
+    /// <param name="entityType">The type of entity.</param>
+    /// <param name="fromServerId">The server id that stops being the final one.</param>
+    /// <param name="toServerId">The server id that stays.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the aliases are updated.</returns>
+    Task RepointAliasesAsync(string entityType, Guid fromServerId, Guid toServerId, CancellationToken cancellationToken);
 
     /// <summary>Adds an operation record.</summary>
     /// <param name="operation">The record.</param>
@@ -50,11 +58,11 @@ internal interface ISyncStore
 /// <summary>The per-terminal advisory lock that serializes the batches of one terminal (OFF-02 RN-3).</summary>
 internal interface IBatchLock
 {
-    /// <summary>Waits for the lock of a terminal and holds it until the result is disposed.</summary>
+    /// <summary>Waits, for a bounded time, for the lock of a terminal and holds it until the result is disposed.</summary>
     /// <param name="terminalId">The terminal.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The held lock.</returns>
-    Task<IAsyncDisposable> AcquireAsync(Guid terminalId, CancellationToken cancellationToken);
+    /// <returns>The held lock, or null when another push kept it for the whole wait.</returns>
+    Task<IAsyncDisposable?> AcquireAsync(Guid terminalId, CancellationToken cancellationToken);
 }
 
 /// <summary>Runs one operation in a transaction of its own, so that a failure only rolls back that operation (OFF-02 RN-3).</summary>
@@ -74,3 +82,10 @@ internal interface ISyncOperationExecutor
 /// <param name="ClientCreatedAt">When the terminal created it.</param>
 /// <param name="Payload">The document.</param>
 internal sealed record ValidOperation(Guid OpId, string Type, DateTimeOffset ClientCreatedAt, JsonElement Payload);
+
+/// <summary>The safety lag of the pull: a row changed less than this long ago is not returned yet, so a transaction that commits late with an earlier timestamp is not skipped.</summary>
+internal interface IPullWatermark
+{
+    /// <summary>Gets the safety lag (<c>Sync:PullSafetyLagSeconds</c>, 5 seconds by default).</summary>
+    TimeSpan SafetyLag { get; }
+}

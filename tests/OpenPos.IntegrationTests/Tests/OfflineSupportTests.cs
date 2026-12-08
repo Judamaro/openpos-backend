@@ -348,6 +348,24 @@ public sealed class OfflineSupportTests(OpenPosFixture fixture) : ApiTestBase(fi
     }
 
     [Fact]
+    public async Task Bundle_LeavesOutTheUsersThatAreLockedNow_AndKeepsTheOnesWhoseLockExpired()
+    {
+        var setup = await CompleteSetupAsync();
+        var locked = await CreateUserAsync("cajero");
+        var expired = await CreateUserAsync("cajero");
+        var free = await CreateUserAsync("cajero");
+        await ExecuteSqlAsync("UPDATE identity.users SET locked_until = now() + interval '1 hour' WHERE id = @id", ("id", locked.Id));
+        await ExecuteSqlAsync("UPDATE identity.users SET locked_until = now() - interval '1 hour' WHERE id = @id", ("id", expired.Id));
+
+        var (_, body) = await FetchBundleAsync(setup.DeviceToken);
+
+        var names = JsonNode.Parse(body["bundle"]!.GetValue<string>())!["users"]!.AsArray().Select(user => user!["username"]!.GetValue<string>()).ToList();
+        Assert.DoesNotContain(locked.Username, names);
+        Assert.Contains(expired.Username, names);
+        Assert.Contains(free.Username, names);
+    }
+
+    [Fact]
     public async Task Bundle_PaymentMethods_StoreCreditAndGatewayMethodsAreNotAllowedOffline()
     {
         var setup = await CompleteSetupAsync();

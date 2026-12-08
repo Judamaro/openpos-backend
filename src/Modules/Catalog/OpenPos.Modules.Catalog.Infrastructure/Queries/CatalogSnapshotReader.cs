@@ -7,7 +7,7 @@ namespace OpenPos.Modules.Catalog.Infrastructure.Queries;
 internal sealed class CatalogSnapshotReader(IPosQueries queries) : ICatalogSnapshotReader
 {
     /// <inheritdoc />
-    public async Task<Result<CatalogSnapshotPage>> GetPageAsync(string? since, int limit, CancellationToken cancellationToken = default)
+    public async Task<Result<CatalogSnapshotPage>> GetPageAsync(string? since, int limit, DateTimeOffset? changedUpTo, CancellationToken cancellationToken = default)
     {
         SnapshotPosition? position = null;
         if (!string.IsNullOrWhiteSpace(since) && !CursorCodec.TryDecode(since, out position))
@@ -15,7 +15,7 @@ internal sealed class CatalogSnapshotReader(IPosQueries queries) : ICatalogSnaps
             return PosErrors.InvalidCursor();
         }
 
-        var (changed, deleted, last, hasMore) = await queries.SnapshotAsync(position, Math.Clamp(limit, 1, 2000), cancellationToken);
+        var (changed, deleted, last, hasMore) = await queries.SnapshotAsync(position, Math.Clamp(limit, 1, 2000), changedUpTo, cancellationToken);
         var next = last is null ? since : CursorCodec.Encode(last);
         return new CatalogSnapshotPage([.. changed.Cast<object>()], deleted, next, hasMore, next);
     }

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Sync.Infrastructure.Services;
+
+/// <summary>
+/// Bounds the pushes one instance processes at the same time. A push holds a connection for the advisory lock of its terminal and leases another one for each
+/// operation, so unbounded pushes could take the whole Npgsql pool and starve the operations that would release the locks. The slot is taken before any
+/// connection is leased; when none frees up within <c>Sync:PushQueueTimeoutSeconds</c> the push is answered <c>503 SYNC_BUSY</c>.
+/// </summary>
+/// <param name="options">The Sync options.</param>
+internal sealed class PushGate(IOptions<SyncOptions> options)
+{
+    private readonly SemaphoreSlim _slots = new(Math.Max(1, options.Value.MaxConcurrentPushes));
+    private readonly TimeSpan _wait = TimeSpan.FromSeconds(Math.Max(0, options.Value.PushQueueTimeoutSeconds));
+
+    /// <summary>Gets how long a rejected terminal should wait before it sends again.</summary>
+    public TimeSpan RetryAfter => TimeSpan.FromSeconds(Math.Max(1, options.Value.PushQueueTimeoutSeconds));
+
+    /// <summary>Waits for a free slot.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The slot, to dispose when the push ends; null when none freed up in time.</returns>
+    public async Task<IDisposable?> EnterAsync(CancellationToken cancellationToken) =>
+        await _slots.WaitAsync(_wait, cancellationToken) ? new Slot(_slots) : null;
+
+    private sealed class Slot(SemaphoreSlim slots) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                slots.Release();
+            }
+        }
+    }
+}
+
+/// <summary><see cref="IPullWatermark"/> from the Sync options.</summary>
+/// <param name="options">The Sync options.</param>
+internal sealed class PullWatermark(IOptions<SyncOptions> options) : IPullWatermark
+{
+    /// <inheritdoc />
+    public TimeSpan SafetyLag => TimeSpan.FromSeconds(Math.Max(0, options.Value.PullSafetyLagSeconds));
+}

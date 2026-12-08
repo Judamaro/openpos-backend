@@ -43,11 +43,12 @@ public sealed class CustomerMergeTests
     }
 
     [Fact]
-    public async Task A_duplicate_with_a_store_credit_balance_is_refused()
+    public async Task A_duplicate_with_any_store_credit_entry_is_refused_even_when_it_nets_to_zero()
     {
         var duplicate = Stored();
         var target = Stored();
-        credit.GetBalanceAsync(duplicate.Id, Arg.Any<CancellationToken>()).Returns(1500m);
+        credit.HasEntriesAsync(duplicate.Id, Arg.Any<CancellationToken>()).Returns(true);
+        credit.GetBalanceAsync(duplicate.Id, Arg.Any<CancellationToken>()).Returns(0m);
 
         var result = await service.MergeAsync(duplicate.Id, target.Id);
 

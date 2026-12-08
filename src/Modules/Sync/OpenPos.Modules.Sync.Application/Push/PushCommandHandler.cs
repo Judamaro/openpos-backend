@@ -13,6 +13,7 @@ namespace OpenPos.Modules.Sync.Application.Push;
 /// <param name="events">The event bus.</param>
 /// <param name="audit">The audit log.</param>
 /// <param name="clock">The clock.</param>
+/// <param name="logger">The logger.</param>
 internal sealed class PushCommandHandler(
     ITerminalDirectory terminals,
     IBatchLock batchLock,
@@ -20,9 +21,11 @@ internal sealed class PushCommandHandler(
     IUnitOfWork unitOfWork,
     IEventBus events,
     IAuditLog audit,
-    IClock clock) : ICommandHandler<PushCommand, PushResponse>
+    IClock clock,
+    ILogger<PushCommandHandler> logger) : ICommandHandler<PushCommand, PushResponse>
 {
     private static readonly TimeSpan StaleAfter = TimeSpan.FromHours(72);
+    private static readonly TimeSpan BusyRetryAfter = TimeSpan.FromSeconds(5);
 
     /// <inheritdoc />
     public async Task<Result<PushResponse>> Handle(PushCommand command, CancellationToken cancellationToken)
@@ -44,30 +47,66 @@ internal sealed class PushCommandHandler(
             return SyncErrors.TerminalMismatch();
         }
 
-        var batch = new BatchContext(terminal.Value, clock.UtcNow);
+        await using var held = await batchLock.AcquireAsync(terminal.Value.TerminalId, cancellationToken);
+        if (held is null)
+        {
+            return SyncErrors.Busy(BusyRetryAfter);
+        }
+
+        // A batch that queued behind another push may belong to a terminal that was revoked meanwhile.
+        var current = await TerminalAccess.AuthenticateAsync(terminals, command.DeviceToken, cancellationToken);
+        if (current.IsFailure)
+        {
+            return current.Error;
+        }
+
+        var batch = new BatchContext(current.Value, clock.UtcNow);
         var results = new OperationResult[valid.Value.Count];
         var outcomes = new List<ExecutionOutcome>(valid.Value.Count);
         var stale = new List<DateTimeOffset>();
+        var failedCustomers = new HashSet<Guid>();
 
-        await using (await batchLock.AcquireAsync(terminal.Value.TerminalId, cancellationToken))
+        // UUID v7 ids sort by creation time: the queue is applied in the order the cashier made it, whatever the order of the body.
+        foreach (var (operation, index) in valid.Value.Select((operation, index) => (operation, index)).OrderBy(pair => OperationIds.SortKey(pair.operation.OpId), StringComparer.Ordinal))
         {
-            // UUID v7 ids sort by creation time: the queue is applied in the order the cashier made it, whatever the order of the body.
-            foreach (var (operation, index) in valid.Value.Select((operation, index) => (operation, index)).OrderBy(pair => OperationIds.SortKey(pair.operation.OpId), StringComparer.Ordinal))
+            // A sale of a customer whose creation failed (retryably) earlier in this batch must wait for the customer: it would otherwise apply as CUSTOMER_MISSING.
+            var outcome = operation.Type == SyncOperationTypes.SaleCompleted && failedCustomers.Count > 0 && ReadId(operation.Payload, "sale", "customer_id") is { } customerId && failedCustomers.Contains(customerId)
+                ? OperationProcessor.Failed(operation.OpId, "The customer of the sale could not be created yet; send the batch again")
+                : await executor.ExecuteAsync(batch, operation, cancellationToken);
+            results[index] = outcome.Result;
+            outcomes.Add(outcome);
+            if (operation.Type == SyncOperationTypes.CustomerCreated
+                && outcome is { Kind: ExecutionKind.Rejected, Result.Error.Code: ErrorCodes.OperationFailed }
+                && ReadId(operation.Payload, "customer", "id") is { } failedId)
             {
-                var outcome = await executor.ExecuteAsync(batch, operation, cancellationToken);
-                results[index] = outcome.Result;
-                outcomes.Add(outcome);
-                if (outcome.Kind != ExecutionKind.Duplicate && batch.Now - operation.ClientCreatedAt > StaleAfter)
-                {
-                    stale.Add(operation.ClientCreatedAt);
-                }
+                failedCustomers.Add(failedId);
             }
 
+            if (outcome.Kind != ExecutionKind.Duplicate && batch.Now - operation.ClientCreatedAt > StaleAfter)
+            {
+                stale.Add(operation.ClientCreatedAt);
+            }
+        }
+
+        // The results are the answer and the operations are committed: a failure publishing the events of the batch must not hide them.
+        try
+        {
             await PublishBatchAsync(batch, outcomes, stale, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "The events of the batch of terminal {TerminalId} could not be published", batch.Terminal.TerminalId);
         }
 
         return new PushResponse(results);
     }
+
+    private static Guid? ReadId(JsonElement payload, string document, string property) =>
+        payload.ValueKind == JsonValueKind.Object
+        && payload.TryGetProperty(document, out var element) && element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id)
+            ? id
+            : null;
 
     private static Result<IReadOnlyList<ValidOperation>> Validate(PushRequest request)
     {

@@ -29,6 +29,10 @@ public static class SaleErrors
     /// <returns>VALIDATION_FAILED on <c>customer_id</c>.</returns>
     public static Error CustomerAnonymized() => Error.Validation("customer_id", "the customer was anonymized", "customer_anonymized");
 
+    /// <summary>The customer was merged into another one (archived) and cannot be assigned.</summary>
+    /// <returns>VALIDATION_FAILED on <c>customer_id</c>.</returns>
+    public static Error CustomerArchived() => Error.Validation("customer_id", "the customer was merged into another one", "customer_archived");
+
     /// <summary>The sale is not a DRAFT any more.</summary>
     /// <param name="status">The current status.</param>
     /// <returns>SALE_NOT_EDITABLE.</returns>

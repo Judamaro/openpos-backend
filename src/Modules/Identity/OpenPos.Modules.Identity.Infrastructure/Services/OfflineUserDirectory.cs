@@ -17,6 +17,7 @@ internal sealed class OfflineUserDirectory(IDbSession session) : IOfflineUserDir
                       FROM identity.user_roles ur JOIN identity.role_permissions rp ON rp.role_id = ur.role_id
                      WHERE ur.branch_id IS NULL OR ur.branch_id = @branchId) p ON p.user_id = u.id
              WHERE u.status <> 'DISABLED' AND NOT u.is_service_account AND u.pin_hash IS NOT NULL AND u.pin_hash <> ''
+               AND (u.locked_until IS NULL OR u.locked_until <= now())
                AND EXISTS (SELECT 1
                              FROM identity.user_roles ur2 JOIN identity.role_permissions rp2 ON rp2.role_id = ur2.role_id
                             WHERE ur2.user_id = u.id AND (ur2.branch_id IS NULL OR ur2.branch_id = @branchId) AND rp2.permission_code = ANY(@required))

@@ -6,8 +6,8 @@ namespace OpenPos.Modules.Customers.Contracts;
 public interface ICustomerMerge
 {
     /// <summary>
-    /// Merges the duplicate into the target: its sales go to the target and the duplicate is archived. The duplicate cannot have a store-credit balance or loyalty
-    /// points (MERGE_NOT_ALLOWED); the target must be an existing, active, non-system customer (MERGE_NOT_ALLOWED), and not the duplicate itself.
+    /// Merges the duplicate into the target: its sales go to the target and the duplicate is archived. The duplicate cannot have any store-credit entry or any loyalty
+    /// points (MERGE_NOT_ALLOWED); it is locked <c>FOR UPDATE</c> first, so an offline sale in flight for it settles before its sales are moved; the target must be an existing, active, non-system customer (MERGE_NOT_ALLOWED), and not the duplicate itself.
     /// </summary>
     /// <param name="duplicateId">The customer created offline.</param>
     /// <param name="targetId">The customer that stays.</param>

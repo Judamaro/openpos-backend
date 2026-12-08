@@ -81,6 +81,12 @@ public interface ICustomerCreditRepository
     /// <returns>The balance, or zero when there are no lines.</returns>
     Task<decimal> GetBalanceAsync(Guid customerId, CancellationToken cancellationToken);
 
+    /// <summary>Whether the customer has any store-credit ledger line (a charge, a payment, an adjustment or a reversal), even one that nets to zero.</summary>
+    /// <param name="customerId">The customer.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when the ledger has at least one line.</returns>
+    Task<bool> HasEntriesAsync(Guid customerId, CancellationToken cancellationToken);
+
     /// <summary>The active customers (not the system one) that match the filter, by name, with their credit data.</summary>
     /// <param name="criteria">The filter and the position.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

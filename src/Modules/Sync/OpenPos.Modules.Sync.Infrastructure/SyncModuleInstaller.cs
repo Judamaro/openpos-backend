@@ -28,6 +28,8 @@ public sealed class SyncModuleInstaller : IModuleInstaller
         services.AddScoped<ISyncConflictStats>(provider => provider.GetRequiredService<SyncConflictQueries>());
         services.AddScoped<OperationProcessor>();
         services.AddScoped<IBatchLock, BatchLock>();
+        services.AddSingleton<PushGate>();
+        services.AddSingleton<IPullWatermark, PullWatermark>();
         services.AddSingleton<ISyncOperationExecutor, SyncOperationExecutor>();
     }
 

@@ -65,10 +65,15 @@ internal sealed class SaleMarketingSettlement(ICouponRepository coupons, ICustom
             var hasCustomer = sale.CustomerId != CustomerIds.ConsumidorFinal;
             var uses = (await coupons.CountUsesAsync([couponId], cancellationToken)).GetValueOrDefault(couponId);
             var customerUses = hasCustomer && coupon.MaxUsesPerCustomer is not null ? await coupons.CountCustomerUsesAsync(couponId, sale.CustomerId, cancellationToken) : 0;
-            var reason = CouponRules.Check(coupon, now, sale.PurchaseAmount, hasCustomer, uses, customerUses);
-            if (reason is CouponInvalidReason.Exhausted or CouponInvalidReason.CustomerExhausted)
+
+            // The usage limits are judged on their own: the sale is already charged, so an expired or inactive coupon is no reason to hide that it was also used up.
+            if (coupon.MaxUses is { } maxUses && uses >= maxUses)
             {
-                overuse = reason;
+                overuse = CouponInvalidReason.Exhausted;
+            }
+            else if (hasCustomer && coupon.MaxUsesPerCustomer is { } perCustomer && customerUses >= perCustomer)
+            {
+                overuse = CouponInvalidReason.CustomerExhausted;
             }
 
             coupons.AddRedemption(CouponRedemption.Create(couponId, sale.Id, sale.CustomerId, sale.DocDiscountAmount, now));

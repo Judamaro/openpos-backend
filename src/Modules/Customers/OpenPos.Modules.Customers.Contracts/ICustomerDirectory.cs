@@ -2,6 +2,19 @@
 
 namespace OpenPos.Modules.Customers.Contracts;
 
+/// <summary>What <see cref="ICustomerDirectory.LockForSaleAsync"/> found.</summary>
+public enum CustomerLockStatus
+{
+    /// <summary>The customer does not exist.</summary>
+    Missing,
+
+    /// <summary>The customer exists and can take a sale.</summary>
+    Active,
+
+    /// <summary>The customer was merged into another one: the sale belongs to the survivor.</summary>
+    Archived,
+}
+
 /// <summary>Public API of Customers. Joins the caller's transaction.</summary>
 public interface ICustomerDirectory
 {
@@ -10,6 +23,15 @@ public interface ICustomerDirectory
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The customer, or <c>null</c> when it does not exist.</returns>
     Task<CustomerSummary?> GetAsync(Guid customerId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes a <c>FOR KEY SHARE</c> row lock on the customer until the end of the caller's transaction, so a merge of that customer (which locks it <c>FOR UPDATE</c>)
+    /// waits for the sale being written, or the sale learns that the customer was archived.
+    /// </summary>
+    /// <param name="customerId">The customer id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Whether the customer is missing, active or archived (merged into another one).</returns>
+    Task<CustomerLockStatus> LockForSaleAsync(Guid customerId, CancellationToken cancellationToken = default);
 
     /// <summary>The customers that exist among <paramref name="customerIds"/>.</summary>
     /// <param name="customerIds">The ids to look up.</param>

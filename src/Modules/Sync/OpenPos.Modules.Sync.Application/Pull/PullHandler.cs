@@ -60,14 +60,19 @@ internal sealed record PullCursor(string? Catalog, DateTimeOffset? CustomersAt, 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }
 
-/// <summary>Handler of <see cref="PullQuery"/>: the catalog first, then the customers; the bundle fingerprint rides in the cursor.</summary>
+/// <summary>
+/// Handler of <see cref="PullQuery"/>: the catalog first, then the customers; the bundle fingerprint rides in the cursor. Neither feed returns rows changed
+/// inside the safety lag before the instant of the pull (<see cref="IPullWatermark"/>).
+/// </summary>
 internal sealed class PullHandler(
     ITerminalDirectory terminals,
     ICatalogSnapshotReader catalog,
     ICustomerChangeFeed customerFeed,
     IBusinessSettingsReader businessSettings,
     IPaymentMethodCatalog paymentMethods,
-    IOfflineUserDirectory offlineUsers) : IQueryHandler<PullQuery, PullResponse>
+    IOfflineUserDirectory offlineUsers,
+    IPullWatermark watermark,
+    IClock clock) : IQueryHandler<PullQuery, PullResponse>
 {
     private const int PageSize = 200;
 
@@ -88,7 +93,9 @@ internal sealed class PullHandler(
         var fingerprint = await BundleFingerprintAsync(terminal.Value, cancellationToken);
         var bundleChanged = cursor.Bundle != fingerprint;
 
-        var page = await catalog.GetPageAsync(cursor.Catalog, PageSize, cancellationToken);
+        // Rows stamped inside the safety lag may belong to a transaction that has not committed yet: they come on a later pull, so a cursor never moves past one.
+        var upTo = clock.UtcNow - watermark.SafetyLag;
+        var page = await catalog.GetPageAsync(cursor.Catalog, PageSize, upTo, cancellationToken);
         if (page.IsFailure)
         {
             return page.Error;
@@ -104,7 +111,7 @@ internal sealed class PullHandler(
                 true);
         }
 
-        var customers = await customerFeed.ListChangedAsync(cursor.CustomersAt, cursor.CustomersAfter, PageSize, cancellationToken);
+        var customers = await customerFeed.ListChangedAsync(cursor.CustomersAt, cursor.CustomersAfter, PageSize, upTo, cancellationToken);
         var last = customers.Customers.Count > 0 ? customers.Customers[^1] : null;
         var next = new PullCursor(page.Value.NextCursor ?? cursor.Catalog, last?.UpdatedAt ?? cursor.CustomersAt, last?.Id ?? cursor.CustomersAfter, fingerprint);
         return new PullResponse(new PullCatalog(page.Value.Changed, page.Value.Deleted, page.Value.CatalogVersion), customers.Customers, bundleChanged, next.Encode(), customers.HasMore);

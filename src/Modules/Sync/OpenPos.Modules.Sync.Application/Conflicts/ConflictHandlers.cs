@@ -145,7 +145,9 @@ internal sealed class ConflictHandlers(
                     return merged.Error;
                 }
 
-                // Later pushes that still carry the id the terminal generated reach the customer that stays (OFF-02 RN-10).
+                // Later pushes that still carry the id the terminal generated reach the customer that stays (OFF-02 RN-10), and so do the ids that already
+                // pointed at the duplicate: they would otherwise end on an archived customer.
+                await store.RepointAliasesAsync(SyncIdAlias.CustomerType, conflict.EntityId, target, cancellationToken);
                 if (await store.ResolveAliasAsync(SyncIdAlias.CustomerType, conflict.EntityId, cancellationToken) is null)
                 {
                     store.Add(SyncIdAlias.Create(SyncIdAlias.CustomerType, conflict.EntityId, target));

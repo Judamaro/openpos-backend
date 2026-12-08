@@ -198,8 +198,10 @@
   <data name="CASH_SESSION_INVALID" xml:space="preserve"><value>The cash session does not exist or belongs to another register</value></data>
   <data name="CUSTOMER_INVALID" xml:space="preserve"><value>The customer created offline breaks the customer rules</value></data>
   <data name="OPERATION_FAILED" xml:space="preserve"><value>The operation failed and was rolled back</value></data>
+  <data name="OP_ID_CONFLICT" xml:space="preserve"><value>The op_id was already used by another terminal</value></data>
+  <data name="SYNC_BUSY" xml:space="preserve"><value>The server is busy with other pushes: retry in a few seconds</value></data>
   <data name="RESOLUTION_NOT_ALLOWED" xml:space="preserve"><value>The resolution is not allowed for this kind of conflict</value></data>
   <data name="CONFLICT_ALREADY_RESOLVED" xml:space="preserve"><value>The conflict was already resolved</value></data>
-  <data name="MERGE_NOT_ALLOWED" xml:space="preserve"><value>The merge is not allowed: the duplicate customer has store credit or loyalty points</value></data>
+  <data name="MERGE_NOT_ALLOWED" xml:space="preserve"><value>The merge is not allowed: the duplicate customer has store-credit entries or loyalty points</value></data>
   <data name="PHONE_TAKEN" xml:space="preserve"><value>The phone now belongs to another customer</value></data>
 </root>

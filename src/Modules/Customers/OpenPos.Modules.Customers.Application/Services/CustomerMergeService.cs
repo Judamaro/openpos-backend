@@ -53,10 +53,10 @@ internal sealed class CustomerMergeService(
             return CustomerErrors.MergeNotAllowed("The duplicate customer cannot be merged");
         }
 
-        var balance = await credit.GetBalanceAsync(duplicateId, cancellationToken);
-        if (balance != 0m)
+        // Any entry, not only a balance: a later void of a sale charged to the duplicate would otherwise refund an archived customer.
+        if (await credit.HasEntriesAsync(duplicateId, cancellationToken))
         {
-            return CustomerErrors.MergeNotAllowed("The duplicate customer has a store-credit balance: settle it first");
+            return CustomerErrors.MergeNotAllowed("The duplicate customer has store-credit entries");
         }
 
         var points = (await loyalty.GetAccountAsync(duplicateId, cancellationToken))?.Balance ?? 0;

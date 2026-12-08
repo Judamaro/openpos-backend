@@ -14,8 +14,11 @@ public static class OperationIds
         return id != Guid.Empty && text[12] == '7' && text[16] is '8' or '9' or 'a' or 'b';
     }
 
-    /// <summary>The order in which a batch is processed: the canonical text of the id, so that UUID v7 ids sort by creation time.</summary>
-    /// <param name="id">The id.</param>
-    /// <returns>The key to sort by, with ordinal comparison.</returns>
-    public static string SortKey(Guid id) => id.ToString("D");
+    /// <summary>
+    /// The 48-bit Unix millisecond timestamp a UUID v7 starts with: the key a batch is processed by. The bits after it are random (.NET does not keep UUID v7 ids
+    /// monotonic inside a millisecond), so ids of the same millisecond tie and the position in the request body decides between them.
+    /// </summary>
+    /// <param name="id">The id, a UUID v7.</param>
+    /// <returns>The milliseconds since the Unix epoch.</returns>
+    public static long TimestampMs(Guid id) => Convert.ToInt64(id.ToString("N")[..12], 16);
 }

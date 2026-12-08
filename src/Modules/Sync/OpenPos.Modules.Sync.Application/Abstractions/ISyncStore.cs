@@ -83,9 +83,18 @@ internal interface ISyncOperationExecutor
 /// <param name="Payload">The document.</param>
 internal sealed record ValidOperation(Guid OpId, string Type, DateTimeOffset ClientCreatedAt, JsonElement Payload);
 
-/// <summary>The safety lag of the pull: a row changed less than this long ago is not returned yet, so a transaction that commits late with an earlier timestamp is not skipped.</summary>
+/// <summary>
+/// The commit-safe watermark of the pull: rows stamped before it are final. A row is stamped inside the transaction that writes it, at or after the start of
+/// that transaction, so no transaction still in flight can commit a row stamped before the oldest of them.
+/// </summary>
 internal interface IPullWatermark
 {
-    /// <summary>Gets the safety lag (<c>Sync:PullSafetyLagSeconds</c>, 5 seconds by default).</summary>
-    TimeSpan SafetyLag { get; }
+    /// <summary>
+    /// The exclusive upper bound of the change instants a pull may serve: the earlier of the instant of the call and the start of the oldest transaction that holds a
+    /// transaction id (a writer in flight), minus the safety lag <c>Sync:PullSafetyLagSeconds</c> (the margin for the clock skew between the application, which
+    /// stamps the rows, and the database, which dates the transactions).
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The watermark.</returns>
+    Task<DateTimeOffset> GetAsync(CancellationToken cancellationToken);
 }

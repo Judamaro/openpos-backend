@@ -17,6 +17,12 @@ public interface ILoyaltyRepository
     /// <returns>The account, or <c>null</c> when the customer does not exist.</returns>
     Task<LoyaltyAccount?> GetAccountAsync(Guid customerId, CancellationToken cancellationToken);
 
+    /// <summary>Whether the customer has any line in the loyalty ledger, whatever its balance.</summary>
+    /// <param name="customerId">The customer.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when at least one line exists.</returns>
+    Task<bool> HasEntriesAsync(Guid customerId, CancellationToken cancellationToken);
+
     /// <summary>Starts tracking a ledger line; <see cref="ICustomersUnitOfWork.SaveChangesAsync"/> writes it.</summary>
     /// <param name="entry">The line.</param>
     void Add(CustomerLoyaltyEntry entry);

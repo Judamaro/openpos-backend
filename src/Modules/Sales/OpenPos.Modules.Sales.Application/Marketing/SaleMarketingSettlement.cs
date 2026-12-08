@@ -6,10 +6,16 @@ namespace OpenPos.Modules.Sales.Application.Marketing;
 /// What a sale takes from and gives to the marketing programs when it completes, shared by <c>complete</c> (PAG-01) and by the last payment of a
 /// layaway (PAG-03 RN-3), and what a void gives back (CLI-03 RN-2 to RN-6). It runs in the transaction of the sale, so a rejection leaves nothing behind.
 /// </summary>
+/// <remarks>
+/// Lock order of every path that completes a sale, online or offline (<c>SaleSyncApplier</c>): the row of the customer, then the coupon, then the stock. The
+/// customer lock is the <c>FOR UPDATE</c> that earning, redeeming and charging store credit take anyway, so it is taken first and the same way here, and two sales
+/// of one customer never wait on each other for the coupon while holding the customer, or the other way round.
+/// </remarks>
 /// <param name="coupons">The coupons.</param>
 /// <param name="loyalty">The loyalty ledger of the customers.</param>
+/// <param name="customers">The customer directory, for the row lock.</param>
 /// <param name="events">The event bus.</param>
-internal sealed class SaleMarketingSettlement(ICouponRepository coupons, ICustomerLoyaltyLedger loyalty, IEventBus events)
+internal sealed class SaleMarketingSettlement(ICouponRepository coupons, ICustomerLoyaltyLedger loyalty, ICustomerDirectory customers, IEventBus events)
 {
     /// <summary>
     /// Redeems the points and the coupon of the sale, both checked again under their locks (the balance changed, or the last use was taken, since they
@@ -23,6 +29,12 @@ internal sealed class SaleMarketingSettlement(ICouponRepository coupons, ICustom
     /// <returns>Success, or INSUFFICIENT_POINTS, LOYALTY_DISABLED, CUSTOMER_REQUIRED or COUPON_INVALID.</returns>
     public async Task<Result> SettleAsync(Sale sale, decimal storeCreditPaid, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        // Customer before coupon: the lock order of the offline path (see the remarks).
+        if (sale.CustomerId != CustomerIds.ConsumidorFinal)
+        {
+            await customers.LockForSaleAsync(sale.CustomerId, cancellationToken);
+        }
+
         if (sale.HasDocumentDiscount && sale.DocDiscountSource == DocDiscountSource.Loyalty && sale.EffectiveLoyaltyPoints() is var points and > 0)
         {
             var redeemed = await loyalty.RedeemAsync(sale.CustomerId, sale.Id, points, sale.DocDiscountAmount, cancellationToken);

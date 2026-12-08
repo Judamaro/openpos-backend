@@ -36,6 +36,10 @@ internal sealed class LoyaltyRepository(CustomersDbContext db, IDbSession sessio
     }
 
     /// <inheritdoc />
+    public Task<bool> HasEntriesAsync(Guid customerId, CancellationToken cancellationToken) =>
+        db.LoyaltyEntries.AsNoTracking().AnyAsync(entry => entry.CustomerId == customerId, cancellationToken);
+
+    /// <inheritdoc />
     public void Add(CustomerLoyaltyEntry entry) => db.LoyaltyEntries.Add(entry);
 
     /// <inheritdoc />

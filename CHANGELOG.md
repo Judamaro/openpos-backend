@@ -15,7 +15,7 @@ code). Notes for integrators: the reports and the dashboard now accept `branch_i
 carry a new `incomplete` array, the dashboard carries `sync_conflicts_overdue`, the customer `status` can now be `ARCHIVED`, and the parameters saved
 with a queued export job keep the branch filter as a list (`BranchFilter`), and the audit entry of a margin report records `branch_ids_requested` (an array) instead of `branch_id`. In C#, `ReportRequest`, `InventoryValuationRequest` and `DashboardQuery`
 take `BranchIds` (a list of raw values) instead of `BranchId`. Migrations (forward-only, applied by `pos migrate`): Sync `Initial` and `Operations` (new `sync` schema),
-Organization `TicketBlocksAndHeartbeat` and `TicketBlockUsedNumbers`, Sales `CatalogSnapshotVersion` and `OfflineSales`, Cash `LateSync`. The new `Sync` module is
+Organization `TicketBlocksAndHeartbeat` and `TicketBlockUsedNumbers`, Sales `CatalogSnapshotVersion` and `OfflineSales`, Cash `LateSync` and `ClosingCashMethod`, Reporting `FactProjections`. The new `Sync` module is
 registered in the API, the worker and the CLI.
 
 ### Added
@@ -63,29 +63,42 @@ registered in the API, the worker and the CLI.
 
 - Review of the offline block (stricter and safer, none of it breaks the endpoints):
   - Offline sales: the payments must add up to exactly `total + rounding_adjustment` (over- and underpayments are `SALE_INVALID`), `rounding_adjustment` must be zero without a cash
-    payment and follow the cash rounding rule of the business otherwise; card numbers anywhere in an offline sale, customer or cash movement are `REJECTED SENSITIVE_DATA_REJECTED`
+    payment and be smaller than the total otherwise (a cash sale charged under other settings, for example a cash rounding increment that changed after the bundle was issued, is applied
+    as charged and opens a `TOTALS_MISMATCH` whose `server_version` carries the expected `rounding_adjustment`, merged with the totals when they differ too); card numbers anywhere in an offline sale, customer or cash movement are `REJECTED SENSITIVE_DATA_REJECTED`
     (the push payload was not scanned before); the coupon is locked before the stock, as in the online sale; a coupon that is expired and also used up reports `COUPON_OVERUSE`.
   - Push: new error codes `OP_ID_CONFLICT` (an `op_id` already used by another terminal; not stored, nothing of the other terminal is returned) and `SYNC_BUSY` (`503` with `Retry-After`).
     A rejection that cannot be recorded, and a sale whose customer was created by a failed operation of the same batch, answer `OPERATION_FAILED` (retry) instead of a definitive result.
     The push is bounded per instance and the wait for the lock of a terminal is bounded: new settings `Sync__MaxConcurrentPushes` (16), `Sync__PushQueueTimeoutSeconds` (10) and
     `Sync__BatchLockTimeoutSeconds` (30). A terminal revoked while its batch waited is `401`; a failure publishing the events of the batch no longer hides the results.
-  - Pull: a watermark (`Sync__PullSafetyLagSeconds`, 5) keeps the cursors from skipping rows whose transaction commits late; changes reach the terminal a few seconds later.
+  - Pull: a commit-safe watermark keeps the cursors from skipping rows whose transaction commits late. It is the earlier of the instant of the pull and the start of the oldest
+    transaction in flight that holds a transaction id (`pg_stat_activity`, visible to the role of the application for its own sessions), minus `Sync__PullSafetyLagSeconds` (5),
+    which is only the margin for the clock skew between the application (it stamps `updated_at`) and the database; it applies to the catalog and the customers. A long transaction
+    holds changes back until it ends; a writer of another database role is invisible to it and only the margin covers it.
+  - Push: operations are applied by the millisecond timestamp of their `op_id` (UUID v7) and, inside the same millisecond, in the order of the body (the random bits of the id do
+    not order anything); results stay in body order.
   - Customers: aliases follow the customer that stays (a MERGE repoints the aliases that ended at the duplicate and the lookup follows chains, at most 8 hops); a customer created
-    offline with the document of a merged customer resolves to the survivor; a merge is refused (`MERGE_NOT_ALLOWED`) when the duplicate has any store-credit entry, not only a
-    balance; a merge and an offline sale in flight for the duplicate lock the customer row, so no sale is left on the archived customer; an `ARCHIVED` customer cannot be given to
+    offline with the document of a merged customer resolves to the survivor; a merge is refused (`MERGE_NOT_ALLOWED`) when the duplicate has any store-credit or loyalty-ledger entry, not only a
+    balance; a MERGE without `merge_target_id` is `400 VALIDATION_FAILED` on `merge_target_id` when the default match no longer holds the colliding phone or e-mail; a merge and an offline sale in flight for the duplicate lock the customer row, so no sale is left on the archived customer; an `ARCHIVED` customer cannot be given to
     a sale (`400 VALIDATION_FAILED`, `customer_id`) nor take store-credit charges, adjustments or loyalty earn and redeem (the void of a past sale still reverses).
-  - The offline bundle leaves out the users that are locked at that moment. A late sync of a closed cash session rewrites the cash row the session was closed with, even if another
-    cash method is the default now.
+  - The offline bundle leaves out the users that are locked at that moment. A cash session now records the cash method its closing totals were written with
+    (`cash_sessions.closing_cash_method_id`), and a late sync rewrites that row even if another cash method is the default now (sessions closed before the column existed
+    keep the previous way of choosing it).
+  - Locks: every sale takes the customer row (`FOR UPDATE`), then the coupon, then the stock, online (`complete`, last layaway payment) and offline alike; the offline path used to
+    take a weaker customer lock that two concurrent sales of one customer upgraded into a deadlock.
+  - Audit: the entries written while an offline operation is applied (`customers.customer.created`, `cash.movement.recorded`, `cash.session.late_sync`) carry the `terminal_id` of the
+    pushing device and `source: "offline_sync"`, and `operator_claimed_by_terminal: true` when they name a user, because the push only authenticates the device (ADR 0017, decision 6).
   - Reporting: the facts of a day are written under a shared advisory lock of the day and the rebuild (nightly verification) holds it exclusively while it reads and replaces, so a late
-    offline sale cannot be deleted by a rebuild that missed it.
+    offline sale cannot be deleted by a rebuild that missed it. A new table `reporting.fact_projections` records the sales and voids already projected: a repair writes the records
+    of what it rebuilt and the consumers skip a sale that has its record, so a repair followed by the event of a sale it already counted does not count it twice.
 
 ### Upgrade notes
 
 - Facts of sales with `offline_origin` that were completed online before this version: the facts now count a sale with `offline_origin = true` on the day of `issued_at`. For a sale
   completed through `POST /sales/{id}/complete` that is the same day as before (the completion sets `issued_at`), but a **layaway** created with `offline_origin = true` keeps the
   `issued_at` of its creation, so its facts would move to that day. To refresh them, find the oldest such sale with
-  `SELECT min(least(issued_at, completed_at)) FROM sales.sales WHERE offline_origin AND completed_at IS NOT NULL AND issued_at::date <> completed_at::date;`
-  and run the facts verification once over that range (there is no separate CLI command; the nightly job repairs the last `Reporting__VerificationDays` days): set
+  `SELECT min(least(issued_at, completed_at)) FROM sales.sales, organization.business_settings AS business WHERE offline_origin AND completed_at IS NOT NULL AND (issued_at AT TIME ZONE business.timezone)::date <> (completed_at AT TIME ZONE business.timezone)::date;`
+  (the two instants are compared as dates in the business time zone, `organization.business_settings.timezone`, the zone the facts use; the start of the range is the business date, in that same
+  time zone, of the instant returned) and run the facts verification once over that range (there is no separate CLI command; the nightly job repairs the last `Reporting__VerificationDays` days): set
   `Reporting__VerificationDays` to the number of days since that date, restart the worker, let the 07:30 UTC run repair the facts, and set it back. Installations that never sent
   `offline_origin` through the API have nothing to do.
 - Offline selling needs `Sync__BundleSigningKey`: `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt` (see `.env.example` for the one-line form).

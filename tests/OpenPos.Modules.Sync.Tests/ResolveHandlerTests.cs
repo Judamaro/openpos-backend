@@ -21,6 +21,7 @@ public sealed class ResolveHandlerTests
         actor.UserId.Returns(Guid.NewGuid());
         merge.MergeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
         merge.SetPhoneAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        merge.HoldsContactAsync(Arg.Any<Guid>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         handler = new ConflictHandlers(store, Substitute.For<ISyncConflictQueries>(), merge, actor, audit, events, clock);
     }
 
@@ -58,6 +59,20 @@ public sealed class ResolveHandlerTests
         Assert.Equal(SyncConflict.Resolved, result.Value.Status);
         await events.Received(1).PublishAsync(Arg.Any<OpenPos.Modules.Sync.Contracts.Events.SyncConflictResolved>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
         await audit.Received(1).RecordAsync(Arg.Is<AuditEntry>(entry => entry.Action == "sync.conflict.resolved"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_merge_by_default_is_refused_when_the_default_customer_no_longer_holds_the_phone()
+    {
+        var existing = Guid.NewGuid();
+        var conflict = Duplicate(existing, Guid.NewGuid());
+        merge.HoldsContactAsync(existing, "+573001112233", null, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await Resolve(conflict, SyncResolutions.Merge);
+
+        Assert.Equal(ErrorCodes.ValidationFailed, result.Error.Code);
+        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default);
+        Assert.Equal(SyncConflict.Open, conflict.Status);
     }
 
     [Fact]

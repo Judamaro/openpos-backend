@@ -59,10 +59,10 @@ internal sealed class CustomerMergeService(
             return CustomerErrors.MergeNotAllowed("The duplicate customer has store-credit entries");
         }
 
-        var points = (await loyalty.GetAccountAsync(duplicateId, cancellationToken))?.Balance ?? 0;
-        if (points != 0)
+        // Same rule for the points: the ledger reconciles row by row, so the history cannot be moved and an archived customer cannot keep it.
+        if (await loyalty.HasEntriesAsync(duplicateId, cancellationToken))
         {
-            return CustomerErrors.MergeNotAllowed("The duplicate customer has loyalty points");
+            return CustomerErrors.MergeNotAllowed("The duplicate customer has loyalty-ledger entries");
         }
 
         var moved = await sales.ReassignAsync(duplicateId, targetId, cancellationToken);
@@ -78,6 +78,15 @@ internal sealed class CustomerMergeService(
             cancellationToken);
         await events.PublishAsync(new CustomerUpdated(targetId, ["merged"]), cancellationToken: cancellationToken);
         return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> HoldsContactAsync(Guid customerId, string? phoneE164, string? email, CancellationToken cancellationToken = default)
+    {
+        var customer = await customers.GetAsync(customerId, cancellationToken);
+        return customer is { IsArchived: false, IsAnonymized: false }
+            && ((phoneE164 is not null && customer.PhoneE164 == phoneE164)
+                || (email is not null && string.Equals(customer.Email, email, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <inheritdoc />

@@ -14,7 +14,12 @@ public sealed class SyncOptions
     /// </summary>
     public string? BundleSigningKey { get; set; }
 
-    /// <summary>Gets or sets the seconds before the pull of a terminal serves a row that changed: a transaction that commits later with an earlier timestamp is then not skipped by the cursor. Default 5.</summary>
+    /// <summary>
+    /// Gets or sets the safety margin, in seconds, subtracted from the pull watermark. The watermark is the earlier of the instant of the pull and the start of the oldest
+    /// transaction in flight that holds a transaction id (read from <c>pg_stat_activity</c>), so a row stamped inside a transaction that has not committed yet is never
+    /// passed by a cursor. The margin only covers the clock skew between the application, which stamps <c>updated_at</c>, and the database, which dates the transactions,
+    /// and the writers the role of the application cannot see (sessions of another role). It is not what makes the pull safe. Default 5.
+    /// </summary>
     public int PullSafetyLagSeconds { get; set; } = 5;
 
     /// <summary>

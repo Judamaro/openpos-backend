@@ -21,7 +21,7 @@ internal sealed class CustomerSyncApplier(
     IEventBus events) : ICustomerSyncApplier
 {
     /// <inheritdoc />
-    public async Task<Result<CustomerSyncOutcome>> ApplyAsync(OfflineCustomer customer, CancellationToken cancellationToken = default)
+    public async Task<Result<CustomerSyncOutcome>> ApplyAsync(OfflineCustomer customer, Guid terminalId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(customer.Name))
         {
@@ -84,7 +84,7 @@ internal sealed class CustomerSyncApplier(
         var entity = created.Value;
         customers.Add(entity);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await audit.RecordAsync(new AuditEntry("customers.customer.created", "customer", entity.Id.ToString(), After: new { entity.Type, has_document = entity.DocumentNumber is not null, offline = true }), cancellationToken);
+        await audit.RecordAsync(new AuditEntry("customers.customer.created", "customer", entity.Id.ToString(), After: new { entity.Type, has_document = entity.DocumentNumber is not null, offline = true, source = "offline_sync", operator_claimed_by_terminal = true }, TerminalId: terminalId), cancellationToken);
         await events.PublishAsync(new CustomerCreated(entity.Id, entity.Type.ToString().ToUpperInvariant(), entity.FullName), cancellationToken: cancellationToken);
 
         CustomerSyncConflict? conflict = null;

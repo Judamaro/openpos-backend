@@ -126,13 +126,13 @@ internal sealed class OperationProcessor(
     private async Task<Result<Applied>> DispatchAsync(BatchContext batch, ValidOperation operation, CancellationToken cancellationToken) =>
         operation.Type switch
         {
-            SyncOperationTypes.CustomerCreated => await ApplyCustomerAsync(operation, cancellationToken),
+            SyncOperationTypes.CustomerCreated => await ApplyCustomerAsync(batch, operation, cancellationToken),
             SyncOperationTypes.CashMovement => await ApplyCashMovementAsync(batch, operation, cancellationToken),
             SyncOperationTypes.SaleCompleted => await ApplySaleAsync(batch, operation, cancellationToken),
             _ => Error.From(ErrorCodes.UnknownOperation, detail: $"Unknown operation type '{operation.Type}'"),
         };
 
-    private async Task<Result<Applied>> ApplyCustomerAsync(ValidOperation operation, CancellationToken cancellationToken)
+    private async Task<Result<Applied>> ApplyCustomerAsync(BatchContext batch, ValidOperation operation, CancellationToken cancellationToken)
     {
         var customer = Read<OfflineCustomer>(operation.Payload, "customer", out var problem);
         if (customer is null)
@@ -140,7 +140,7 @@ internal sealed class OperationProcessor(
             return Error.From(ErrorCodes.CustomerInvalid, detail: problem);
         }
 
-        var outcome = await customers.ApplyAsync(customer, cancellationToken);
+        var outcome = await customers.ApplyAsync(customer, batch.Terminal.TerminalId, cancellationToken);
         if (outcome.IsFailure)
         {
             return outcome.Error;
@@ -167,7 +167,7 @@ internal sealed class OperationProcessor(
             return Error.From(ErrorCodes.ValidationFailed, detail: problem);
         }
 
-        var outcome = await cash.ApplyMovementAsync(movement, batch.Terminal.RegisterId, cancellationToken);
+        var outcome = await cash.ApplyMovementAsync(movement, batch.Terminal.RegisterId, batch.Terminal.TerminalId, cancellationToken);
         return outcome.IsFailure
             ? outcome.Error
             : new Applied(outcome.Value.DocumentId, "cash_movement", null, movement.UserId, []);

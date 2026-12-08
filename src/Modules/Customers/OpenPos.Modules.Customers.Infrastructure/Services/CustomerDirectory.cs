@@ -14,7 +14,7 @@ internal sealed class CustomerDirectory(CustomersDbContext db) : ICustomerDirect
     public async Task<CustomerLockStatus> LockForSaleAsync(Guid customerId, CancellationToken cancellationToken = default)
     {
         var row = (await db.Customers
-            .FromSqlInterpolated($"SELECT * FROM customers.customers WHERE id = {customerId} FOR KEY SHARE")
+            .FromSqlInterpolated($"SELECT * FROM customers.customers WHERE id = {customerId} FOR UPDATE")
             .AsNoTracking()
             .ToListAsync(cancellationToken)).SingleOrDefault();
         return row is null ? CustomerLockStatus.Missing : row.IsArchived ? CustomerLockStatus.Archived : CustomerLockStatus.Active;

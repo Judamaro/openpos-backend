@@ -51,7 +51,7 @@ internal sealed class CashSyncApplier(
     }
 
     /// <inheritdoc />
-    public async Task<Result<CashSyncOutcome>> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, CancellationToken cancellationToken = default)
+    public async Task<Result<CashSyncOutcome>> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, Guid terminalId, CancellationToken cancellationToken = default)
     {
         var session = await sessions.LockForSyncAsync(sessionId, cancellationToken);
         if (session is null)
@@ -74,7 +74,7 @@ internal sealed class CashSyncApplier(
         var late = session.Status == SessionStatus.Closed;
         if (late)
         {
-            await RecomputeAsync(session, SaleDocument, saleId, null, cancellationToken);
+            await RecomputeAsync(session, SaleDocument, saleId, null, terminalId, cancellationToken);
         }
         else
         {
@@ -85,7 +85,7 @@ internal sealed class CashSyncApplier(
     }
 
     /// <inheritdoc />
-    public async Task<Result<CashSyncOutcome>> ApplyMovementAsync(OfflineCashMovement movement, Guid registerId, CancellationToken cancellationToken = default)
+    public async Task<Result<CashSyncOutcome>> ApplyMovementAsync(OfflineCashMovement movement, Guid registerId, Guid terminalId, CancellationToken cancellationToken = default)
     {
         var session = await sessions.LockForSyncAsync(movement.CashSessionId, cancellationToken);
         if (session is null)
@@ -128,7 +128,7 @@ internal sealed class CashSyncApplier(
         ledger.Add(CashSessionEntry.ForMovement(session.Id, created.Value.Id, type, movement.Amount, cashMethod?.Id));
         if (late)
         {
-            await RecomputeAsync(session, MovementDocument, created.Value.Id, movement.UserId, cancellationToken);
+            await RecomputeAsync(session, MovementDocument, created.Value.Id, movement.UserId, terminalId, cancellationToken);
         }
         else
         {
@@ -141,8 +141,9 @@ internal sealed class CashSyncApplier(
                 "cash.movement.recorded",
                 "cash_movement",
                 created.Value.Id.ToString(),
-                After: new { session_id = session.Id, created.Value.Number, type = typeName, amount = movement.Amount, created.Value.ReasonCode, created.Value.Note, offline = true, late_sync = late },
+                After: new { session_id = session.Id, created.Value.Number, type = typeName, amount = movement.Amount, created.Value.ReasonCode, created.Value.Note, offline = true, late_sync = late, source = "offline_sync", operator_claimed_by_terminal = true },
                 ActorId: movement.UserId,
+                TerminalId: terminalId,
                 BranchId: session.BranchId),
             cancellationToken);
         await events.PublishAsync(
@@ -154,11 +155,17 @@ internal sealed class CashSyncApplier(
 
     /// <summary>
     /// The CASH method of the totals the session was closed with: the method that is configured now may be another one (the first was deactivated, or another
-    /// came first), and the rewrite would then leave the closing row stale and add a second cash row counted at zero. Only a session without a stored cash row
-    /// falls back to the configured method.
+    /// came first), and the rewrite would then leave the closing row stale and add a second cash row counted at zero. The session records the method it was
+    /// closed with; only sessions closed before that column existed fall back to picking the cash method among the stored totals, and then to the configured one.
     /// </summary>
-    private async Task<Guid?> ClosedCashMethodAsync(Guid sessionId, CancellationToken cancellationToken)
+    private async Task<Guid?> ClosedCashMethodAsync(CashSession session, CancellationToken cancellationToken)
     {
+        if (session.ClosingCashMethodId is { } recorded)
+        {
+            return recorded;
+        }
+
+        var sessionId = session.Id;
         var stored = await sessions.GetMethodTotalsAsync(sessionId, cancellationToken);
         if (stored.Count > 0)
         {
@@ -176,7 +183,7 @@ internal sealed class CashSyncApplier(
     /// Writes the pending ledger rows and recomputes the figures of the closed session from the ledger. The vault drop of the closing is left out: the
     /// expected cash stored at closing is the one before it.
     /// </summary>
-    private async Task RecomputeAsync(CashSession session, string documentType, Guid documentId, Guid? userId, CancellationToken cancellationToken)
+    private async Task RecomputeAsync(CashSession session, string documentType, Guid documentId, Guid? userId, Guid terminalId, CancellationToken cancellationToken)
     {
         await unitOfWork.SaveChangesAsync(cancellationToken);
         var rows = (await ledger.GetRowsAsync(session.Id, cancellationToken)).Where(row => row.Type != EntryType.VaultDrop).ToList();
@@ -189,7 +196,7 @@ internal sealed class CashSyncApplier(
             throw new InvalidOperationException($"The late sync of the session {session.Id} could not be applied: {applied.Error.Code}");
         }
 
-        await sessions.RewriteMethodTotalsAsync(session.Id, await ClosedCashMethodAsync(session.Id, cancellationToken), expected, ExpectedCashCalculator.ByMethod(rows), cancellationToken);
+        await sessions.RewriteMethodTotalsAsync(session.Id, await ClosedCashMethodAsync(session, cancellationToken), expected, ExpectedCashCalculator.ByMethod(rows), cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         await audit.RecordAsync(
@@ -198,8 +205,9 @@ internal sealed class CashSyncApplier(
                 "cash_session",
                 session.Id.ToString(),
                 Before: new { expected_cash = expectedBefore, cash_difference = differenceBefore },
-                After: new { expected_cash = expected, cash_difference = session.CashDifference, difference_before_late_sync = session.DifferenceBeforeLateSync, document_type = documentType, document_id = documentId },
+                After: new { expected_cash = expected, cash_difference = session.CashDifference, difference_before_late_sync = session.DifferenceBeforeLateSync, document_type = documentType, document_id = documentId, source = "offline_sync", operator_claimed_by_terminal = userId is not null },
                 ActorId: userId,
+                TerminalId: terminalId,
                 BranchId: session.BranchId),
             cancellationToken);
         await events.PublishAsync(

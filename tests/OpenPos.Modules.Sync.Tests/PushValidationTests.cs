@@ -233,13 +233,16 @@ public sealed class PushValidationTests
     }
 
     [Fact]
-    public void SortKey_OrdersUuidV7ByCreationTime()
+    public void TimestampMs_OrdersUuidV7ByCreationTime_AndTiesInsideTheSameMillisecond()
     {
-        var ids = Enumerable.Range(0, 20).Select(index => Guid.CreateVersion7(DateTimeOffset.UtcNow.AddMinutes(-index))).ToList();
+        var at = DateTimeOffset.UtcNow;
+        var ids = Enumerable.Range(0, 20).Select(index => Guid.CreateVersion7(at.AddMinutes(-index))).ToList();
 
-        var sorted = ids.OrderBy(OperationIds.SortKey, StringComparer.Ordinal).ToList();
+        var sorted = ids.OrderBy(OperationIds.TimestampMs).ToList();
 
         Assert.Equal(ids.AsEnumerable().Reverse(), sorted);
+        Assert.Equal(at.ToUnixTimeMilliseconds(), OperationIds.TimestampMs(Guid.CreateVersion7(at)));
+        Assert.Equal(OperationIds.TimestampMs(Guid.CreateVersion7(at)), OperationIds.TimestampMs(Guid.CreateVersion7(at)));
     }
 
     [Fact]

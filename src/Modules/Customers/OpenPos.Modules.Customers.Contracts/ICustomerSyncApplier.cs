@@ -31,9 +31,10 @@ public interface ICustomerSyncApplier
     /// existing id; the same phone or e-mail only creates the customer without it and reports a CUSTOMER_DUPLICATE conflict.
     /// </summary>
     /// <param name="customer">The customer the client created.</param>
+    /// <param name="terminalId">The terminal that pushed the customer: the audit entry carries it.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The outcome, or CUSTOMER_INVALID.</returns>
-    Task<Result<CustomerSyncOutcome>> ApplyAsync(OfflineCustomer customer, CancellationToken cancellationToken = default);
+    Task<Result<CustomerSyncOutcome>> ApplyAsync(OfflineCustomer customer, Guid terminalId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A customer as the pull of a terminal receives it.</summary>
@@ -60,7 +61,7 @@ public interface ICustomerChangeFeed
     /// <param name="since">The change instant of the last customer the terminal received, or null for every customer.</param>
     /// <param name="afterId">The id of that customer (ties on the instant).</param>
     /// <param name="limit">Maximum number of customers.</param>
-    /// <param name="changedUpTo">The watermark: customers changed after this instant are left for a later page, because a transaction that stamped them may not have committed yet. Null reads everything.</param>
+    /// <param name="changedUpTo">The watermark (exclusive): customers changed at or after this instant are left for a later page, because a transaction that stamped them may not have committed yet. Null reads everything.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The page.</returns>
     Task<SyncCustomerPage> ListChangedAsync(DateTimeOffset? since, Guid? afterId, int limit, DateTimeOffset? changedUpTo, CancellationToken cancellationToken = default);

@@ -36,10 +36,30 @@ internal sealed class PushGate(IOptions<SyncOptions> options)
     }
 }
 
-/// <summary><see cref="IPullWatermark"/> from the Sync options.</summary>
+/// <summary>
+/// <see cref="IPullWatermark"/>: asks <c>pg_stat_activity</c> for the oldest transaction that holds a transaction id (other than this connection). The role of the
+/// application sees the transaction start and id of the sessions of its own role, which are the ones that write the rows; a writer of another role would be
+/// invisible, and only the safety lag covers it.
+/// </summary>
+/// <param name="session">The database session of the scope.</param>
+/// <param name="clock">The clock.</param>
 /// <param name="options">The Sync options.</param>
-internal sealed class PullWatermark(IOptions<SyncOptions> options) : IPullWatermark
+internal sealed class PullWatermark(IDbSession session, IClock clock, IOptions<SyncOptions> options) : IPullWatermark
 {
     /// <inheritdoc />
-    public TimeSpan SafetyLag => TimeSpan.FromSeconds(Math.Max(0, options.Value.PullSafetyLagSeconds));
+    public async Task<DateTimeOffset> GetAsync(CancellationToken cancellationToken)
+    {
+        var oldestWriter = await session.ExecuteScalarAsync<DateTime?>(
+            "SELECT min(xact_start) FROM pg_stat_activity WHERE backend_xid IS NOT NULL AND pid <> pg_backend_pid()",
+            null,
+            cancellationToken);
+        var instant = clock.UtcNow;
+        if (oldestWriter is { } started)
+        {
+            var start = new DateTimeOffset(DateTime.SpecifyKind(started, DateTimeKind.Utc));
+            instant = start < instant ? start : instant;
+        }
+
+        return instant - TimeSpan.FromSeconds(Math.Max(0, options.Value.PullSafetyLagSeconds));
+    }
 }

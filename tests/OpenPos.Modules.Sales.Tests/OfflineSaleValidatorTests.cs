@@ -23,6 +23,8 @@ public sealed class OfflineSaleValidatorTests
 
     private static string? Detail(Result result) => result.IsFailure ? result.Error.Detail : null;
 
+    private static string? Detail<T>(Result<T> result) => result.IsFailure ? result.Error.Detail : null;
+
     private static Result Check(OfflineSale sale, int minor = 0) => OfflineSaleValidator.Validate(sale, minor, RoundingMode.HalfUp);
 
     [Fact]
@@ -122,22 +124,35 @@ public sealed class OfflineSaleValidatorTests
 
         Assert.Equal(ErrorCodes.SaleInvalid, result.Error.Code);
         Assert.Contains("rounding_adjustment", Detail(result));
-        Assert.True(OfflineSaleValidator.CheckCashRounding(Sale(), card, 50m, RoundingMode.HalfUp).IsSuccess);
+        Assert.Equal(0m, OfflineSaleValidator.CheckCashRounding(Sale(), card, 50m, RoundingMode.HalfUp).Value);
     }
 
     [Fact]
-    public void CheckCashRounding_ForACashSale_FollowsTheRuleOfTheOnlineSale()
+    public void CheckCashRounding_ForACashSale_AcceptsWhatWasChargedAndReturnsWhatTheCurrentRuleGives()
     {
         var lines = new[] { Line(unit: 11930m, quantity: 1m) };
         var cash = new[] { Input(PaymentKind.Cash, 11950m) };
         var right = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 20m));
-        var wrong = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 0m));
+        var otherIncrement = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 0m));
         var overAdjusted = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 70m));
 
-        Assert.True(OfflineSaleValidator.CheckCashRounding(right, cash, 50m, RoundingMode.HalfUp).IsSuccess);
-        Assert.True(OfflineSaleValidator.CheckCashRounding(wrong, cash, 50m, RoundingMode.HalfUp).IsFailure);
-        Assert.True(OfflineSaleValidator.CheckCashRounding(overAdjusted, cash, 50m, RoundingMode.HalfUp).IsFailure);
-        Assert.True(OfflineSaleValidator.CheckCashRounding(wrong, cash, null, RoundingMode.HalfUp).IsSuccess);
+        Assert.Equal(20m, OfflineSaleValidator.CheckCashRounding(right, cash, 50m, RoundingMode.HalfUp).Value);
+        Assert.Equal(20m, OfflineSaleValidator.CheckCashRounding(otherIncrement, cash, 50m, RoundingMode.HalfUp).Value);
+        Assert.Equal(20m, OfflineSaleValidator.CheckCashRounding(overAdjusted, cash, 50m, RoundingMode.HalfUp).Value);
+        Assert.Equal(0m, OfflineSaleValidator.CheckCashRounding(otherIncrement, cash, null, RoundingMode.HalfUp).Value);
+    }
+
+    [Fact]
+    public void CheckCashRounding_AnAdjustmentNotSmallerThanTheTotal_IsRejected()
+    {
+        var lines = new[] { Line(unit: 30m, quantity: 1m) };
+        var cash = new[] { Input(PaymentKind.Cash, 0m) };
+        var sale = Sale(lines, new OfflineSaleTotals(30m, 0m, 0m, 30m, -30m));
+
+        var result = OfflineSaleValidator.CheckCashRounding(sale, cash, 50m, RoundingMode.HalfUp);
+
+        Assert.Equal(ErrorCodes.SaleInvalid, result.Error.Code);
+        Assert.Contains("smaller than the total", Detail(result));
     }
 
     [Fact]
@@ -147,7 +162,7 @@ public sealed class OfflineSaleValidatorTests
         var mixed = new[] { Input(PaymentKind.Card, 10000m), Input(PaymentKind.Cash, 1950m) };
         var sale = Sale(lines, new OfflineSaleTotals(11930m, 0m, 0m, 11930m, 20m));
 
-        Assert.True(OfflineSaleValidator.CheckCashRounding(sale, mixed, 50m, RoundingMode.HalfUp).IsSuccess);
+        Assert.Equal(20m, OfflineSaleValidator.CheckCashRounding(sale, mixed, 50m, RoundingMode.HalfUp).Value);
     }
 
     [Fact]

@@ -16,7 +16,7 @@ public interface ICatalogSnapshotReader
     /// <summary>Reads the changes after a cursor.</summary>
     /// <param name="since">The cursor of the catalog, or null to start from the beginning.</param>
     /// <param name="limit">The page size.</param>
-    /// <param name="changedUpTo">The watermark: items changed after this instant are left for a later page, because a transaction that stamped them may not have committed yet. Null reads everything.</param>
+    /// <param name="changedUpTo">The watermark (exclusive): items changed at or after this instant are left for a later page, because a transaction that stamped them may not have committed yet. Null reads everything.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The page, or an error when the cursor is not valid.</returns>
     Task<Result<CatalogSnapshotPage>> GetPageAsync(string? since, int limit, DateTimeOffset? changedUpTo, CancellationToken cancellationToken = default);

@@ -262,13 +262,14 @@ internal sealed class ClosingHandlers(
             approvedBy = decision.Value.AuthorizedBy ?? actor.UserId;
         }
 
-        var closed = session.Close(ActorId, clock.UtcNow, expected, command.Note, approvedBy);
+        var cashMethod = await methods.GetCashMethodAsync(cancellationToken);
+        var closed = session.Close(ActorId, clock.UtcNow, expected, command.Note, approvedBy, cashMethod?.Id);
         if (closed.IsFailure)
         {
             return closed.Error;
         }
 
-        await WriteMethodTotalsAsync(session, viewOfLedger, cancellationToken);
+        WriteMethodTotals(session, viewOfLedger, cashMethod?.Id);
         await RecordVaultDropAsync(session, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -322,11 +323,11 @@ internal sealed class ClosingHandlers(
     }
 
     /// <summary>The method totals of a closed session: the cash row and every non-cash method that had activity or was declared.</summary>
-    private async Task WriteMethodTotalsAsync(CashSession session, SessionLedgerView ledgerView, CancellationToken cancellationToken)
+    private void WriteMethodTotals(CashSession session, SessionLedgerView ledgerView, Guid? cashMethodId)
     {
-        if (await methods.GetCashMethodAsync(cancellationToken) is { } cashMethod)
+        if (cashMethodId is { } cashId)
         {
-            sessions.Add(CashSessionMethodTotal.Create(session.Id, cashMethod.Id, session.ExpectedCash!.Value, session.CountedCash!.Value));
+            sessions.Add(CashSessionMethodTotal.Create(session.Id, cashId, session.ExpectedCash!.Value, session.CountedCash!.Value));
         }
 
         var declared = session.DeclaredMethodCounts.ToDictionary(count => count.MethodId, count => count.Amount);

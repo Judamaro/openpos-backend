@@ -18,7 +18,7 @@ internal sealed class CustomerChangeFeed(CustomersDbContext db) : ICustomerChang
 
         if (changedUpTo is { } upTo)
         {
-            query = query.Where(customer => customer.UpdatedAt <= upTo);
+            query = query.Where(customer => customer.UpdatedAt < upTo);
         }
 
         var rows = await query.OrderBy(customer => customer.UpdatedAt).ThenBy(customer => customer.Id).Take(limit + 1).ToListAsync(cancellationToken);

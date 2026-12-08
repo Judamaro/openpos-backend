@@ -145,7 +145,7 @@ public sealed class SyncReviewTests(OpenPosFixture fixture) : SyncTestBase(fixtu
     // ----- F: the cash rounding of an offline sale ----------------------------------------------------------------------------
 
     [Fact]
-    public async Task An_offline_cash_sale_must_carry_the_rounding_adjustment_of_the_business_rule()
+    public async Task An_offline_cash_sale_charged_under_other_rounding_settings_is_applied_with_a_totals_mismatch()
     {
         var rig = await NewRigAsync();
         await ExecuteSqlAsync("UPDATE organization.business_settings SET cash_rounding_increment = 100");
@@ -164,10 +164,14 @@ public sealed class SyncReviewTests(OpenPosFixture fixture) : SyncTestBase(fixtu
             Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-2)), "sale.completed_offline", Sale(M(50), 3600m, "OFF-F-2")),
             Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-1)), "sale.completed_offline", Sale(M(50), 3550m, "OFF-F-3")));
 
-        Assert.Equal("SALE_INVALID", ErrorCodeOf(response, 0));
+        // Charged under other settings (no rounding where the rule now gives 50): applied as charged, with one conflict that carries the expected adjustment.
+        Assert.Equal("CONFLICT", StatusOf(response, 0));
+        var conflictId = response["results"]![0]!["conflict_id"]!.GetValue<Guid>();
+        Assert.Equal("TOTALS_MISMATCH", await ScalarAsync<string>("SELECT kind FROM sync.sync_conflicts WHERE id = @id", ("id", conflictId)));
+        Assert.Equal("50.0000", await ScalarAsync<string>("SELECT server_version->>'rounding_adjustment' FROM sync.sync_conflicts WHERE id = @id", ("id", conflictId)));
         Assert.Equal("APPLIED", StatusOf(response, 1));
         Assert.Equal("SALE_INVALID", ErrorCodeOf(response, 2));
-        Assert.Equal(1, await SalesCountAsync());
+        Assert.Equal(2, await SalesCountAsync());
     }
 
     // ----- G / H: coupons ----------------------------------------------------------------------------------------------------
@@ -520,27 +524,308 @@ public sealed class SyncReviewTests(OpenPosFixture fixture) : SyncTestBase(fixtu
         var locked = new TaskCompletionSource();
         var holding = Task.Run(() => WithScopeAsync(async sp =>
         {
-            await using var transaction = await sp.GetRequiredService<IUnitOfWork>().BeginAsync();
-            await sp.GetRequiredService<FactsRebuilder>().VerifyAsync(day, day, repair: true);
-            locked.SetResult();
-            await release.Task;
-            await transaction.CommitAsync();
+            try
+            {
+                await using var transaction = await sp.GetRequiredService<IUnitOfWork>().BeginAsync();
+                await sp.GetRequiredService<FactsRebuilder>().VerifyAsync(day, day, repair: true);
+                locked.SetResult();
+                await release.Task;
+                await transaction.CommitAsync();
+            }
+            catch (Exception exception)
+            {
+                // A failure before the lock is held must reach the test instead of leaving it waiting.
+                locked.TrySetException(exception);
+                throw;
+            }
         }));
-        await locked.Task;
-        var projection = Task.Run(() => WithScopeAsync(async sp =>
+        var projectionWaited = false;
+        try
+        {
+            await locked.Task;
+            var projection = Task.Run(() => WithScopeAsync(async sp =>
+            {
+                await using var transaction = await sp.GetRequiredService<IUnitOfWork>().BeginAsync();
+                var facts = new FactSet(
+                    [new SalesDailyFact { Date = day, BranchId = Guid.NewGuid(), RegisterId = Guid.NewGuid(), CashierId = Guid.NewGuid(), VariantId = Guid.NewGuid(), CategoryId = Guid.NewGuid() }],
+                    []);
+                await sp.GetRequiredService<IFactsStore>().AddSaleAsync(Guid.NewGuid(), facts, CancellationToken.None);
+                await transaction.CommitAsync();
+            }));
+            await Task.Delay(1500);
+            projectionWaited = !projection.IsCompleted;
+            release.TrySetResult();
+            await holding;
+            await projection;
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(projectionWaited, "the projector did not wait for the rebuild that holds the day");
+    }
+
+    // ----- second review ------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_late_sale_rewrites_the_cash_method_recorded_at_closing_even_when_another_cash_method_with_a_stored_total_sorts_first()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        await CloseSessionAsync(rig.Cashier.Client, rig.SessionId, Fondo);
+        Assert.Equal(PaymentMethodIds.Cash, await ScalarAsync<Guid>("SELECT closing_cash_method_id FROM cash.cash_sessions WHERE id = @id", ("id", rig.SessionId)));
+        await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "cash-gbp", name = "Efectivo GBP", kind = "CASH" });
+        await ExecuteSqlAsync("UPDATE cash.payment_methods SET sort_order = -1 WHERE code = 'cash-gbp'");
+        await ExecuteSqlAsync(
+            "INSERT INTO cash.cash_session_method_totals (session_id, payment_method_id, expected_amount, counted_amount, difference) SELECT @s, id, 0, 0, 0 FROM cash.payment_methods WHERE code = 'cash-gbp'",
+            ("s", rig.SessionId));
+
+        var response = await PushAsync(rig, SimpleSaleOp(rig, OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-4)), "OFF-2D-1"));
+
+        Assert.Equal("APPLIED", StatusOf(response, 0));
+        Assert.Equal(103500m, await ScalarAsync<decimal>("SELECT expected_amount FROM cash.cash_session_method_totals WHERE session_id = @s AND payment_method_id = @m", ("s", rig.SessionId), ("m", PaymentMethodIds.Cash)));
+        Assert.Equal(0m, await ScalarAsync<decimal>("SELECT expected_amount FROM cash.cash_session_method_totals WHERE session_id = @s AND payment_method_id <> @m", ("s", rig.SessionId), ("m", PaymentMethodIds.Cash)));
+    }
+
+    private async Task<(JsonNode Page, string Next)> PullFromAsync(Rig rig, string? cursor)
+    {
+        var url = cursor is null ? "/api/v1/sync/pull" : $"/api/v1/sync/pull?since={Uri.EscapeDataString(cursor)}";
+        var response = await DeviceAsync(HttpMethod.Get, url, rig.Token);
+        var page = await OkAsync(response);
+        return (page, page["next_cursor"]!.GetValue<string>());
+    }
+
+    private async Task<string> DrainPullAsync(Rig rig)
+    {
+        string? cursor = null;
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            var (page, next) = await PullFromAsync(rig, cursor);
+            cursor = next;
+            if (!page["has_more"]!.GetValue<bool>())
+            {
+                return cursor;
+            }
+        }
+
+        throw new InvalidOperationException("The pull did not finish");
+    }
+
+    [Fact]
+    public async Task A_row_stamped_by_a_transaction_that_stays_open_keeps_the_cursor_behind_it_and_is_delivered_after_it_commits()
+    {
+        var rig = await NewRigAsync();
+        var cursor = await DrainPullAsync(rig);
+        var id = Guid.NewGuid();
+
+        // The writer connects as the application role: the watermark must see its transaction id and start from the connection of the API (same role).
+        await using var writer = new NpgsqlConnection(Fixture.AppConnectionString);
+        await writer.OpenAsync();
+        await using var writing = await writer.BeginTransactionAsync();
+        await using (var insert = new NpgsqlCommand(
+            "INSERT INTO customers.customers (id, type, full_name, marketing_opt_in, is_system, status, search_text, created_at, updated_at, version) VALUES (@id, 'PERSON', 'Escritor lento', false, false, 'ACTIVE', '', @now, @now, 1)",
+            writer,
+            writing))
+        {
+            insert.Parameters.AddWithValue("id", id);
+            insert.Parameters.AddWithValue("now", DateTimeOffset.UtcNow);
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        // Rows committed after the writer started are held back too: the cursor does not pass the oldest transaction in flight.
+        var later = await NewCustomerAsync(rig, "Posterior al escritor");
+        var during = await PullFromAsync(rig, cursor);
+        Assert.DoesNotContain(during.Page["customers"]!.AsArray(), item => item!["id"]!.GetValue<Guid>() == id);
+        Assert.DoesNotContain(during.Page["customers"]!.AsArray(), item => item!["id"]!.GetValue<Guid>() == later);
+
+        await writing.CommitAsync();
+        var after = await PullFromAsync(rig, during.Next);
+
+        Assert.Contains(after.Page["customers"]!.AsArray(), item => item!["id"]!.GetValue<Guid>() == id);
+        Assert.Contains(after.Page["customers"]!.AsArray(), item => item!["id"]!.GetValue<Guid>() == later);
+    }
+
+    [Fact]
+    public async Task Two_terminals_pushing_sales_of_the_same_customer_at_once_do_not_deadlock_and_apply_every_sale()
+    {
+        var first = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (secondTerminal, secondToken) = await PairTerminalAsync(admin, first.Cashier.RegisterId, "Segunda caja");
+        var second = first with { Cashier = first.Cashier with { TerminalId = secondTerminal, DeviceToken = secondToken } };
+        await EnableLoyaltyAsync(admin, "1000.0000");
+        var customer = await NewCustomerAsync(first, "Cliente compartido");
+
+        Task<JsonNode> Batch(Rig rig, string prefix) =>
+            Task.Run(() => PushAsync(rig, [.. Enumerable.Range(0, 5).Select(index => Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-10 + index)), "sale.completed_offline", SaleDoc(rig, Guid.NewGuid(), $"{prefix}-{index}", [SaleLine(rig.Product, 3500m, 1m)], 3500m, customerId: customer)))]));
+
+        var results = await Task.WhenAll(Batch(first, "OFF-2L-A"), Batch(second, "OFF-2L-B"));
+
+        foreach (var response in results)
+        {
+            for (var index = 0; index < 5; index++)
+            {
+                Assert.Equal("APPLIED", StatusOf(response, index));
+            }
+        }
+
+        Assert.Equal(10, await CountAsync("sales.sales", $"customer_id = '{customer}'"));
+        Assert.Equal(30, await ScalarAsync<int>("SELECT coalesce(sum(points), 0)::int FROM customers.customer_loyalty_entries WHERE customer_id = @c", ("c", customer)));
+    }
+
+    [Fact]
+    public async Task An_online_sale_with_a_customer_and_a_coupon_takes_the_customer_lock_before_the_coupon_lock()
+    {
+        var till = await OpenTillAsync();
+        var admin = await CreateAdminClientAsync();
+        var customer = await NewCustomerAsync(admin, "Con cupón");
+        var coupon = await CreateCouponAsync(admin, "ORDEN-CLI");
+        var sale = await CouponAsync(till.Client, await SaleForAsync(till.Client, await PlainProductAsync("Mercado", "10000.0000"), customer), "ORDEN-CLI");
+        await using var holder = new NpgsqlConnection(Fixture.ConnectionString);
+        await holder.OpenAsync();
+        await using var holding = await holder.BeginTransactionAsync();
+        await using (var hold = new NpgsqlCommand("SELECT 1 FROM customers.customers WHERE id = @id FOR UPDATE", holder, holding))
+        {
+            hold.Parameters.AddWithValue("id", customer);
+            await hold.ExecuteScalarAsync();
+        }
+
+        var completing = Task.Run(() => CompleteAsync(till.Client, sale, CashPayment("9000.0000")));
+        await Task.Delay(1500);
+        var waiting = !completing.IsCompleted;
+        bool couponFree;
+        await using (var probe = new NpgsqlConnection(Fixture.ConnectionString))
+        {
+            await probe.OpenAsync();
+            await using var probing = await probe.BeginTransactionAsync();
+            await using var command = new NpgsqlCommand("SELECT 1 FROM sales.coupons WHERE id = @id FOR UPDATE NOWAIT", probe, probing);
+            command.Parameters.AddWithValue("id", IdOf(coupon));
+            try
+            {
+                await command.ExecuteScalarAsync();
+                couponFree = true;
+            }
+            catch (PostgresException exception) when (exception.SqlState == "55P03")
+            {
+                couponFree = false;
+            }
+        }
+
+        await holding.RollbackAsync();
+        await completing;
+
+        Assert.True(waiting, "the sale did not wait for the customer row");
+        Assert.True(couponFree, "the sale locked the coupon before it had the customer");
+    }
+
+    [Fact]
+    public async Task A_repair_that_rebuilt_a_sale_whose_event_was_not_consumed_yet_does_not_count_it_again_when_the_event_arrives()
+    {
+        var rig = await NewRigAsync();
+        var response = await PushAsync(rig, SimpleSaleOp(rig, OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-2)), "OFF-6-1", saleId: Guid.NewGuid()));
+        Assert.Equal("APPLIED", StatusOf(response, 0));
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        await WithScopeAsync(async sp =>
         {
             await using var transaction = await sp.GetRequiredService<IUnitOfWork>().BeginAsync();
-            var facts = new FactSet(
-                [new SalesDailyFact { Date = day, BranchId = Guid.NewGuid(), RegisterId = Guid.NewGuid(), CashierId = Guid.NewGuid(), VariantId = Guid.NewGuid(), CategoryId = Guid.NewGuid() }],
-                []);
-            await sp.GetRequiredService<IFactsStore>().AddSaleAsync(facts, CancellationToken.None);
+            var result = await sp.GetRequiredService<FactsRebuilder>().VerifyAsync(today.AddDays(-1), today.AddDays(1), repair: true);
             await transaction.CommitAsync();
-        }));
-        await Task.Delay(1500);
-        var projectionWaited = !projection.IsCompleted;
-        release.SetResult();
-        await holding;
-        await projection;
-        Assert.True(projectionWaited, "the projector did not wait for the rebuild that holds the day");
+            Assert.True(result.IsSuccess);
+        });
+        await DispatchOutboxAsync();
+
+        Assert.Equal(1, await ScalarAsync<long>("SELECT coalesce(sum(sales_count), 0) FROM reporting.sales_daily_facts WHERE variant_id = @v", ("v", rig.Product.VariantId)));
+        Assert.Equal(3500m, await ScalarAsync<decimal>("SELECT coalesce(sum(total), 0) FROM reporting.sales_daily_facts WHERE variant_id = @v", ("v", rig.Product.VariantId)));
+        Assert.Equal(1, await CountAsync("reporting.fact_projections", "kind = 'COMPLETED'"));
+    }
+
+    [Fact]
+    public async Task Operations_of_the_same_millisecond_keep_the_order_of_the_body_and_a_customer_before_its_sale_is_applied_first_whatever_its_random_bits()
+    {
+        var rig = await NewRigAsync();
+        var at = DateTimeOffset.UtcNow.AddMinutes(-3);
+        (Guid Low, Guid High) Pair()
+        {
+            while (true)
+            {
+                var (first, second) = (OpIdAt(at), OpIdAt(at));
+                if (string.CompareOrdinal(first.ToString(), second.ToString()) != 0)
+                {
+                    return string.CompareOrdinal(first.ToString(), second.ToString()) < 0 ? (first, second) : (second, first);
+                }
+            }
+        }
+
+        var (low, high) = Pair();
+        var customer = Guid.NewGuid();
+        var saleId = Guid.NewGuid();
+        var customerOp = Op(high, "customer.created_offline", new { customer = new { id = customer, name = "Creado primero" } });
+        var saleOp = Op(low, "sale.completed_offline", SaleDoc(rig, saleId, "OFF-8-1", [SaleLine(rig.Product, 3500m, 1m)], 3500m, customerId: customer));
+
+        // The sale id sorts before the customer id, but the customer comes first in the body: the sale must find it.
+        var response = await PushAsync(rig, customerOp, saleOp);
+
+        Assert.Equal("APPLIED", StatusOf(response, 0));
+        Assert.Equal("APPLIED", StatusOf(response, 1));
+        Assert.Equal(customer, await ScalarAsync<Guid>("SELECT customer_id FROM sales.sales WHERE id = @id", ("id", saleId)));
+
+        // Reversed in the body, the sale goes first and the customer does not exist yet; the results stay in body order.
+        var (lowTwo, highTwo) = Pair();
+        var customerTwo = Guid.NewGuid();
+        var saleTwo = Guid.NewGuid();
+        var reversed = await PushAsync(
+            rig,
+            Op(lowTwo, "sale.completed_offline", SaleDoc(rig, saleTwo, "OFF-8-2", [SaleLine(rig.Product, 3500m, 1m)], 3500m, customerId: customerTwo)),
+            Op(highTwo, "customer.created_offline", new { customer = new { id = customerTwo, name = "Creado después" } }));
+
+        Assert.Equal("CONFLICT", StatusOf(reversed, 0));
+        Assert.Equal("APPLIED", StatusOf(reversed, 1));
+        Assert.Equal(lowTwo, Guid.Parse(reversed["results"]![0]!["op_id"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Offline_customers_and_cash_movements_are_audited_with_the_terminal_and_marked_as_claimed()
+    {
+        var rig = await NewRigAsync();
+        var customer = Guid.NewGuid();
+        var movement = Guid.NewGuid();
+        await CloseSessionAsync(rig.Cashier.Client, rig.SessionId, Fondo);
+
+        var response = await PushAsync(
+            rig,
+            Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-5)), "customer.created_offline", new { customer = new { id = customer, name = "Auditada" } }),
+            Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-4)), "cash.movement_offline", new { movement = new { id = movement, cash_session_id = rig.SessionId, type = "CASH_OUT", amount = M(1000), reason = "VAULT_DROP", note = "tarde", user_id = rig.Cashier.User.Id } }));
+
+        Assert.Equal("APPLIED", StatusOf(response, 0));
+        Assert.Equal("APPLIED", StatusOf(response, 1));
+        foreach (var (action, entity) in new[] { ("customers.customer.created", customer.ToString()), ("cash.movement.recorded", movement.ToString()), ("cash.session.late_sync", rig.SessionId.ToString()) })
+        {
+            Assert.Equal(rig.TerminalId, await ScalarAsync<Guid>("SELECT terminal_id FROM platform.audit_log WHERE action = @a AND entity_id = @e", ("a", action), ("e", entity)));
+            Assert.Equal("offline_sync", await ScalarAsync<string>("SELECT after->>'source' FROM platform.audit_log WHERE action = @a AND entity_id = @e", ("a", action), ("e", entity)));
+        }
+
+        Assert.Equal("true", await ScalarAsync<string>("SELECT after->>'operator_claimed_by_terminal' FROM platform.audit_log WHERE action = 'cash.movement.recorded' AND entity_id = @e", ("e", movement.ToString())));
+    }
+
+    [Fact]
+    public async Task A_merge_without_a_target_is_refused_when_the_default_match_no_longer_holds_the_phone_but_an_explicit_target_works()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (existing, offline, _, conflict) = await DuplicateAsync(rig, "+573004445566");
+        var other = await NewCustomerAsync(rig, "Otra persona");
+        await ExecuteSqlAsync("UPDATE customers.customers SET phone_e164 = NULL WHERE id = @id", ("id", existing));
+
+        var stale = await ResolveAsync(admin, conflict, new { resolution = "MERGE", note = "misma persona" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", await CodeOf(stale));
+        Assert.Equal("OPEN", await ScalarAsync<string>("SELECT status FROM sync.sync_conflicts WHERE id = @id", ("id", conflict)));
+
+        var explicitTarget = await ResolveAsync(admin, conflict, new { resolution = "MERGE", merge_target_id = other, note = "elegido" });
+
+        Assert.Equal(HttpStatusCode.OK, explicitTarget.StatusCode);
+        Assert.Equal("ARCHIVED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
     }
 }

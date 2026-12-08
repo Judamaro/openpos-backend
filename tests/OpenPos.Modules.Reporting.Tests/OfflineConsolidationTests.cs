@@ -144,7 +144,7 @@ public sealed class OfflineConsolidationTests
         var store = Substitute.For<IFactsStore>();
         store.LoadAsync(Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new FactSnapshot([], [], [], []));
         FactSnapshot? repaired = null;
-        await store.ReplaceAsync(Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Do<FactSnapshot>(snapshot => repaired = snapshot), Arg.Any<CancellationToken>());
+        await store.ReplaceAsync(Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Do<FactSnapshot>(snapshot => repaired = snapshot), Arg.Any<IReadOnlyList<FactProjection>>(), Arg.Any<CancellationToken>());
         var settings = Substitute.For<IBusinessSettingsReader>();
         settings.GetAsync(Arg.Any<CancellationToken>()).Returns(new BusinessSettingsSnapshot("L", null, "1", null, null, "CO", "COP", 0, "$", "America/Bogota", "es-CO", false, RoundingMode.HalfUp, null, false, null, null, null, 1));
         var catalog = Substitute.For<ICatalogReader>();

@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Sync.Tests;
 
-/// <summary>OFF-02 RN-12: the pull never returns (nor moves its cursor past) what changed inside the safety lag, which may belong to a transaction that has not committed.</summary>
+/// <summary>OFF-02 RN-12: the pull never returns (nor moves its cursor past) what changed at or after the commit-safe watermark, which may belong to a transaction that has not committed.</summary>
 public sealed class PullWatermarkTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
@@ -10,7 +10,7 @@ public sealed class PullWatermarkTests
     private static readonly TerminalInfo Terminal = new(Guid.NewGuid(), "T1", Guid.NewGuid(), "Caja 1", Guid.NewGuid(), TerminalState.Active);
 
     [Fact]
-    public async Task Handle_AsksBothFeedsForRowsUpToNowMinusTheLag()
+    public async Task Handle_AsksBothFeedsForRowsBeforeTheWatermark()
     {
         var terminals = Substitute.For<ITerminalDirectory>();
         terminals.ResolveByDeviceTokenAsync("token", Arg.Any<CancellationToken>()).Returns(Terminal);
@@ -21,11 +21,9 @@ public sealed class PullWatermarkTests
         feed.ListChangedAsync(Arg.Any<DateTimeOffset?>(), Arg.Any<Guid?>(), Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(new SyncCustomerPage([], false));
         var watermark = Substitute.For<IPullWatermark>();
-        watermark.SafetyLag.Returns(TimeSpan.FromSeconds(5));
-        var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(Now);
+        watermark.GetAsync(Arg.Any<CancellationToken>()).Returns(Now.AddSeconds(-5));
         var handler = new OpenPos.Modules.Sync.Application.Pull.PullHandler(
-            terminals, catalog, feed, Substitute.For<IBusinessSettingsReader>(), Substitute.For<IPaymentMethodCatalog>(), Substitute.For<IOfflineUserDirectory>(), watermark, clock);
+            terminals, catalog, feed, Substitute.For<IBusinessSettingsReader>(), Substitute.For<IPaymentMethodCatalog>(), Substitute.For<IOfflineUserDirectory>(), watermark);
 
         var result = await handler.Handle(new OpenPos.Modules.Sync.Application.Pull.PullQuery("token", null), CancellationToken.None);
 

@@ -62,6 +62,7 @@ public sealed class SchemaConventionTests(OpenPosFixture fixture) : ApiTestBase(
         ("platform.system_state", [], Infrastructure),
         ("purchasing.document_counters", [], CounterRow),
         ("reporting.export_jobs", [], Infrastructure),
+        ("reporting.fact_projections", [], Projection),
         ("reporting.payments_daily_facts", [], Projection),
         ("reporting.payments_void_facts", [], Projection),
         ("reporting.sales_daily_facts", [], Projection),

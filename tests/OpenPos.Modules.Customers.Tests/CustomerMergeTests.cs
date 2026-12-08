@@ -58,11 +58,12 @@ public sealed class CustomerMergeTests
     }
 
     [Fact]
-    public async Task A_duplicate_with_loyalty_points_is_refused()
+    public async Task A_duplicate_with_any_loyalty_ledger_entry_is_refused_even_when_it_nets_to_zero()
     {
         var duplicate = Stored();
         var target = Stored();
-        loyalty.GetAccountAsync(duplicate.Id, Arg.Any<CancellationToken>()).Returns(new LoyaltyAccount(duplicate.Id, false, false, 40));
+        loyalty.GetAccountAsync(duplicate.Id, Arg.Any<CancellationToken>()).Returns(new LoyaltyAccount(duplicate.Id, false, false, 0));
+        loyalty.HasEntriesAsync(duplicate.Id, Arg.Any<CancellationToken>()).Returns(true);
 
         var result = await service.MergeAsync(duplicate.Id, target.Id);
 

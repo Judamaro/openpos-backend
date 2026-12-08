@@ -210,6 +210,10 @@ namespace OpenPos.Modules.Cash.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("closing_breakdown");
 
+                    b.Property<Guid?>("ClosingCashMethodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closing_cash_method_id");
+
                     b.Property<string>("ClosingNote")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")

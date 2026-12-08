@@ -92,6 +92,10 @@ public sealed class FactsRebuilder(ISalesFactsSource source, IFactsStore store, 
                 from,
                 to,
                 new FactSnapshot([.. expectedSales.Values], [.. expectedSaleVoids.Values], [.. expectedPayments.Values], [.. expectedPaymentVoids.Values]),
+                [
+                    .. records.Select(sale => new FactProjection(sale.SaleId, FactProjectionKind.Completed)),
+                    .. voidedSeen.Select(saleId => new FactProjection(saleId, FactProjectionKind.Voided)),
+                ],
                 cancellationToken);
             repaired = true;
         }

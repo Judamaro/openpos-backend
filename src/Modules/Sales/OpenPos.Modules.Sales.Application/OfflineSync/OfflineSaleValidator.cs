@@ -260,23 +260,34 @@ internal static class OfflineSaleValidator
     }
 
     /// <summary>
-    /// Checks the cash rounding adjustment against the rule of the online sale (<see cref="CashRounding"/> over what the non-cash payments leave to pay): it is
-    /// zero when no payment is in cash. The amounts of the terminal are never replaced; a document that does not follow the rule is rejected.
+    /// Checks the cash rounding adjustment of a sale that was charged under the settings of the bundle. It is rejected when it cannot be what any rule would give
+    /// (an adjustment without a cash payment, or one that is not smaller than the total); otherwise it is accepted as charged, and the adjustment the current rule
+    /// (<see cref="CashRounding"/> over what the non-cash payments leave to pay) would give is returned so the caller can open a conflict when it differs: the
+    /// increment may have changed after the bundle was issued. The amounts of the terminal are never replaced.
     /// </summary>
     /// <param name="sale">The document.</param>
     /// <param name="payments">The payments with the kind of their method resolved.</param>
     /// <param name="cashRoundingIncrement">The business cash rounding increment, if any.</param>
     /// <param name="mode">The rounding mode of the business.</param>
-    /// <returns>Success, or SALE_INVALID.</returns>
-    public static Result CheckCashRounding(OfflineSale sale, IReadOnlyList<PaymentInput> payments, decimal? cashRoundingIncrement, RoundingMode mode)
+    /// <returns>The adjustment the current rule gives, or SALE_INVALID.</returns>
+    public static Result<decimal> CheckCashRounding(OfflineSale sale, IReadOnlyList<PaymentInput> payments, decimal? cashRoundingIncrement, RoundingMode mode)
     {
+        var adjustment = sale.Totals.RoundingAdjustment;
+        var hasCash = payments.Any(payment => payment.Kind == PaymentKind.Cash);
+        if (!hasCash)
+        {
+            return adjustment == 0m
+                ? 0m
+                : SaleErrors.OfflineInvalid($"totals.rounding_adjustment is {adjustment.ToString(CultureInfo.InvariantCulture)} but the sale has no cash payment");
+        }
+
+        if (adjustment != 0m && Math.Abs(adjustment) >= sale.Totals.Total)
+        {
+            return SaleErrors.OfflineInvalid($"totals.rounding_adjustment ({adjustment.ToString(CultureInfo.InvariantCulture)}) must be smaller than the total ({sale.Totals.Total.ToString(CultureInfo.InvariantCulture)})");
+        }
+
         var nonCash = payments.Where(payment => payment.Kind != PaymentKind.Cash).Sum(payment => payment.Amount);
-        var expected = payments.Any(payment => payment.Kind == PaymentKind.Cash)
-            ? CashRounding.Adjustment(Math.Max(sale.Totals.Total - nonCash, 0m), cashRoundingIncrement, mode)
-            : 0m;
-        return sale.Totals.RoundingAdjustment == expected
-            ? Result.Success()
-            : SaleErrors.OfflineInvalid($"totals.rounding_adjustment is {sale.Totals.RoundingAdjustment.ToString(CultureInfo.InvariantCulture)} but the cash rounding of the sale gives {expected.ToString(CultureInfo.InvariantCulture)}");
+        return CashRounding.Adjustment(Math.Max(sale.Totals.Total - nonCash, 0m), cashRoundingIncrement, mode);
     }
 
     /// <summary>Parses a discount kind name (<c>PERCENT</c> or <c>AMOUNT</c>, any casing).</summary>

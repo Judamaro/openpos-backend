@@ -66,8 +66,9 @@ internal sealed class PushCommandHandler(
         var stale = new List<DateTimeOffset>();
         var failedCustomers = new HashSet<Guid>();
 
-        // UUID v7 ids sort by creation time: the queue is applied in the order the cashier made it, whatever the order of the body.
-        foreach (var (operation, index) in valid.Value.Select((operation, index) => (operation, index)).OrderBy(pair => OperationIds.SortKey(pair.operation.OpId), StringComparer.Ordinal))
+        // UUID v7 ids carry their creation millisecond: the queue is applied in the order the cashier made it, whatever the order of the body; operations of the same
+        // millisecond (their random bits say nothing) keep the order of the body. The results stay in body order.
+        foreach (var (operation, index) in valid.Value.Select((operation, index) => (operation, index)).OrderBy(pair => OperationIds.TimestampMs(pair.operation.OpId)).ThenBy(pair => pair.index))
         {
             // A sale of a customer whose creation failed (retryably) earlier in this batch must wait for the customer: it would otherwise apply as CUSTOMER_MISSING.
             var outcome = operation.Type == SyncOperationTypes.SaleCompleted && failedCustomers.Count > 0 && ReadId(operation.Payload, "sale", "customer_id") is { } customerId && failedCustomers.Contains(customerId)

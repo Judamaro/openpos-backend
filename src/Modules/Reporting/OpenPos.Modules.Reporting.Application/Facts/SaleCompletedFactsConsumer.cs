@@ -15,6 +15,6 @@ internal sealed class SaleCompletedFactsConsumer(IFactsStore store, IBusinessSet
         var record = SaleFactProjector.From(envelope.Payload);
         var variants = await catalog.GetVariantsAsync([.. record.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
         var facts = SaleFactProjector.Project(record, BusinessCalendar.For(business.Timezone), variants.ToDictionary(pair => pair.Key, pair => pair.Value.CategoryId));
-        await store.AddSaleAsync(facts, cancellationToken);
+        await store.AddSaleAsync(envelope.Payload.SaleId, facts, cancellationToken);
     }
 }

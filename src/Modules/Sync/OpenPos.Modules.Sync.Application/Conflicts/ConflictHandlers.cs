@@ -78,7 +78,15 @@ internal sealed class ConflictHandlers(
         var resolution = command.Resolution?.Trim().ToUpperInvariant();
         if (resolution == SyncResolutions.Merge && conflict.Kind == SyncConflictKinds.CustomerDuplicate)
         {
-            target ??= ExistingCustomerOf(conflict.ServerVersion);
+            if (target is null)
+            {
+                // The default is the customer that held the phone or the e-mail when the conflict was raised: it may have changed or been merged since.
+                target = ExistingCustomerOf(conflict.ServerVersion);
+                if (target is { } candidate && !await HoldsContactAsync(candidate, conflict.ClientVersion, cancellationToken))
+                {
+                    return SyncErrors.MergeDefaultTargetStale();
+                }
+            }
         }
 
         var resolved = conflict.Resolve(command.Resolution, target, command.Note, actor.UserId, now);
@@ -128,6 +136,15 @@ internal sealed class ConflictHandlers(
 
         return null;
     }
+
+    private async Task<bool> HoldsContactAsync(Guid customerId, string clientVersion, CancellationToken cancellationToken)
+    {
+        using var document = JsonDocument.Parse(clientVersion);
+        return await merge.HoldsContactAsync(customerId, ReadText(document.RootElement, "phone"), ReadText(document.RootElement, "email"), cancellationToken);
+    }
+
+    private static string? ReadText(JsonElement element, string property) =>
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
 
     private async Task<Result> ApplyToCustomerAsync(SyncConflict conflict, CancellationToken cancellationToken)
     {

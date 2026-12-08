@@ -166,7 +166,7 @@ internal sealed class PosQueries(IDbSession session) : IPosQueries
             SELECT {Columns}, (v.deleted_at IS NOT NULL OR p.deleted_at IS NOT NULL OR v.status <> 'ACTIVE' OR p.status <> 'ACTIVE') AS removed
               {From}
              WHERE (GREATEST(v.updated_at, p.updated_at), v.id) > (@at, @id)
-               AND (@upTo::timestamptz IS NULL OR GREATEST(v.updated_at, p.updated_at) <= @upTo::timestamptz)
+               AND (@upTo::timestamptz IS NULL OR GREATEST(v.updated_at, p.updated_at) < @upTo::timestamptz)
              ORDER BY GREATEST(v.updated_at, p.updated_at), v.id
              LIMIT @limit
             """,

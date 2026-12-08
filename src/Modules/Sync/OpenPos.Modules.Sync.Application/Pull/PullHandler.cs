@@ -62,7 +62,7 @@ internal sealed record PullCursor(string? Catalog, DateTimeOffset? CustomersAt, 
 
 /// <summary>
 /// Handler of <see cref="PullQuery"/>: the catalog first, then the customers; the bundle fingerprint rides in the cursor. Neither feed returns rows changed
-/// inside the safety lag before the instant of the pull (<see cref="IPullWatermark"/>).
+/// stamped at or after the commit-safe watermark (<see cref="IPullWatermark"/>), so a cursor never moves past a row that a transaction in flight may still commit.
 /// </summary>
 internal sealed class PullHandler(
     ITerminalDirectory terminals,
@@ -71,8 +71,7 @@ internal sealed class PullHandler(
     IBusinessSettingsReader businessSettings,
     IPaymentMethodCatalog paymentMethods,
     IOfflineUserDirectory offlineUsers,
-    IPullWatermark watermark,
-    IClock clock) : IQueryHandler<PullQuery, PullResponse>
+    IPullWatermark watermark) : IQueryHandler<PullQuery, PullResponse>
 {
     private const int PageSize = 200;
 
@@ -93,8 +92,8 @@ internal sealed class PullHandler(
         var fingerprint = await BundleFingerprintAsync(terminal.Value, cancellationToken);
         var bundleChanged = cursor.Bundle != fingerprint;
 
-        // Rows stamped inside the safety lag may belong to a transaction that has not committed yet: they come on a later pull, so a cursor never moves past one.
-        var upTo = clock.UtcNow - watermark.SafetyLag;
+        // Rows stamped at or after the watermark may belong to a transaction that has not committed yet: they come on a later pull, so a cursor never moves past one.
+        var upTo = await watermark.GetAsync(cancellationToken);
         var page = await catalog.GetPageAsync(cursor.Catalog, PageSize, upTo, cancellationToken);
         if (page.IsFailure)
         {

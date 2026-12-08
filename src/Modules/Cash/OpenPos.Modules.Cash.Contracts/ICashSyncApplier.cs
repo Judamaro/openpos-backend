@@ -49,9 +49,10 @@ public interface ICashSyncApplier
     /// <param name="sessionId">The session.</param>
     /// <param name="saleId">The sale.</param>
     /// <param name="payments">The payments of the sale.</param>
+    /// <param name="terminalId">The terminal that pushed the sale: the audit entry of a late sync carries it, because the user of the document is only claimed by the terminal.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Whether the sale is a late sync, or the error that prevents recording.</returns>
-    Task<Result<CashSyncOutcome>> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, CancellationToken cancellationToken = default);
+    Task<Result<CashSyncOutcome>> RecordSalePaymentsAsync(Guid sessionId, Guid saleId, IReadOnlyList<SalePaymentEntry> payments, Guid terminalId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Records an offline cash movement in its session (<c>cash.movement_recorded</c>, audited). A movement on a CLOSED session is flagged <c>late_sync</c>
@@ -59,7 +60,8 @@ public interface ICashSyncApplier
     /// </summary>
     /// <param name="movement">The movement.</param>
     /// <param name="registerId">The register of the terminal.</param>
+    /// <param name="terminalId">The terminal that pushed the movement: the audit entries carry it, because the user of the document is only claimed by the terminal.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The movement id and whether it is a late sync, CASH_SESSION_INVALID, or a validation error.</returns>
-    Task<Result<CashSyncOutcome>> ApplyMovementAsync(OfflineCashMovement movement, Guid registerId, CancellationToken cancellationToken = default);
+    Task<Result<CashSyncOutcome>> ApplyMovementAsync(OfflineCashMovement movement, Guid registerId, Guid terminalId, CancellationToken cancellationToken = default);
 }

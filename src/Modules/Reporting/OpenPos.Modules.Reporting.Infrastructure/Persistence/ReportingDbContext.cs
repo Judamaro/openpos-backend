@@ -23,6 +23,9 @@ public sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> opti
     /// <summary>Gets the void rows of the payments facts.</summary>
     public DbSet<PaymentVoidFact> PaymentVoidFacts => Set<PaymentVoidFact>();
 
+    /// <summary>Gets the records of the sales (and voids) already projected into the facts.</summary>
+    public DbSet<FactProjection> FactProjections => Set<FactProjection>();
+
     /// <summary>Gets the export jobs.</summary>
     public DbSet<ExportJob> ExportJobs => Set<ExportJob>();
 

@@ -32,6 +32,7 @@ global using OpenPos.Modules.Sync.Infrastructure.Queries;
 global using OpenPos.Modules.Sync.Infrastructure.Services;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.Results;
+global using OpenPos.SharedKernel.Time;
 global using OpenPos.Web.Http;
 global using OpenPos.Web.Modules;
 global using OpenPos.Web.Security;

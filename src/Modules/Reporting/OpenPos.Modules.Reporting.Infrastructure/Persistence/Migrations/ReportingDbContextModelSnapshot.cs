@@ -123,6 +123,23 @@ namespace OpenPos.Modules.Reporting.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Reporting.Domain.FactProjection", b =>
+                {
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.HasKey("SaleId", "Kind")
+                        .HasName("pk_fact_projections");
+
+                    b.ToTable("fact_projections", "reporting");
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Reporting.Domain.PaymentDailyFact", b =>
                 {
                     b.Property<DateOnly>("Date")

@@ -7,7 +7,8 @@ namespace OpenPos.Modules.Sales.Application.OfflineSync;
 /// terminal is authoritative (ADR 0017, decision 2): it is validated for coherence, stored as charged and recalculated only to detect a conflict.
 /// </summary>
 /// <remarks>
-/// Lock order: cash session first, then the ticket number (register), then the coupon and the loyalty account, then the stock ledger (coupon before stock, as in <c>CompleteSaleHandler</c>).
+/// Global lock order of a sale, the same as <c>CompleteSaleHandler</c>: the row of the customer (<c>FOR UPDATE</c>, taken by the push before the operation runs through
+/// <c>ICustomerDirectory.LockForSaleAsync</c>), then the cash session, the ticket number (register), the coupon, and the stock ledger last.
 /// </remarks>
 internal sealed class SaleSyncApplier(
     PricingSettingsProvider pricing,
@@ -62,6 +63,7 @@ internal sealed class SaleSyncApplier(
             return inputs.Error;
         }
 
+        // The sale was charged under the settings of the bundle: only an impossible adjustment is rejected, a different one than the current rule gives is a conflict.
         var rounding = OfflineSaleValidator.CheckCashRounding(sale, inputs.Value, business.CashRoundingIncrement, business.RoundingMode);
         if (rounding.IsFailure)
         {
@@ -96,7 +98,7 @@ internal sealed class SaleSyncApplier(
 
         var document = built.Value;
         var conflicts = new List<SaleSyncConflict>();
-        if (Recompute(sale, document, business, profiles) is { } mismatch)
+        if (Recompute(sale, document, business, profiles, rounding.Value) is { } mismatch)
         {
             conflicts.Add(mismatch);
         }
@@ -122,6 +124,7 @@ internal sealed class SaleSyncApplier(
             document.CashSessionId,
             document.Id,
             [.. document.Payments.OrderBy(payment => payment.Position).Select(payment => new SalePaymentEntry(payment.MethodId, CompleteSaleHandler.ToContractKind(payment.Kind), payment.Amount, payment.TenderedAmount, payment.ChangeAmount))],
+            context.TerminalId,
             cancellationToken);
         if (recorded.IsFailure)
         {
@@ -288,7 +291,7 @@ internal sealed class SaleSyncApplier(
             [.. figures.Taxes.Select(tax => new LineTaxResult(new TaxRuleInput(tax.TaxRateId, tax.Name, string.Equals(tax.Type, "PERCENT", StringComparison.OrdinalIgnoreCase) ? TaxRateType.Percent : TaxRateType.FixedPerUnit, tax.Rate, tax.IsCompound, tax.FiscalCode), tax.Base, tax.Amount))]);
 
     /// <summary>Prices the document again with the server engine, the unit prices and discounts of the terminal and the taxes valid at <c>issued_at</c> (RN-6).</summary>
-    private static SaleSyncConflict? Recompute(OfflineSale sale, Sale document, BusinessSettingsSnapshot business, IReadOnlyDictionary<Guid, TaxProfileSnapshot> profiles)
+    private static SaleSyncConflict? Recompute(OfflineSale sale, Sale document, BusinessSettingsSnapshot business, IReadOnlyDictionary<Guid, TaxProfileSnapshot> profiles, decimal expectedRoundingAdjustment)
     {
         var inputs = new List<PricingLineInput>();
         foreach (var line in sale.Lines)
@@ -306,15 +309,17 @@ internal sealed class SaleSyncApplier(
 
         DiscountInput? documentDiscount = sale.DocumentDiscount is { } wanted && OfflineSaleValidator.TryKind(wanted.Type, out var documentKind) ? new DiscountInput(documentKind, wanted.Value) : null;
         var result = PricingEngine.Calculate(new PricingRequest(inputs, documentDiscount, business.PricesIncludeTax, business.CurrencyMinorUnits, business.RoundingMode));
-        if (result.Total == sale.Totals.Total && result.Subtotal == sale.Totals.Subtotal && result.TaxTotal == sale.Totals.TaxTotal)
+        var roundingDiffers = sale.Totals.RoundingAdjustment != expectedRoundingAdjustment;
+        if (!roundingDiffers && result.Total == sale.Totals.Total && result.Subtotal == sale.Totals.Subtotal && result.TaxTotal == sale.Totals.TaxTotal)
         {
             return null;
         }
 
+        // One conflict per sale: the cash rounding adjustment (the increment changed after the bundle was issued) travels in the same versions as the totals.
         return new SaleSyncConflict(
             "TOTALS_MISMATCH",
-            new { sale_id = sale.Id, subtotal = Money(sale.Totals.Subtotal), tax_total = Money(sale.Totals.TaxTotal), total = Money(sale.Totals.Total) },
-            new { subtotal = Money(result.Subtotal), tax_total = Money(result.TaxTotal), total = Money(result.Total), engine_version = result.EngineVersion });
+            new { sale_id = sale.Id, subtotal = Money(sale.Totals.Subtotal), tax_total = Money(sale.Totals.TaxTotal), total = Money(sale.Totals.Total), rounding_adjustment = Money(sale.Totals.RoundingAdjustment) },
+            new { subtotal = Money(result.Subtotal), tax_total = Money(result.TaxTotal), total = Money(result.Total), rounding_adjustment = Money(expectedRoundingAdjustment), engine_version = result.EngineVersion });
     }
 
     private static string Money(decimal value) => value.ToString("F4", CultureInfo.InvariantCulture);

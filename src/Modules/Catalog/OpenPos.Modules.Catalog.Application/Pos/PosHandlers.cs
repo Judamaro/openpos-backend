@@ -83,7 +83,7 @@ public interface IPosQueries
     /// <summary>Reads a page of the incremental snapshot.</summary>
     /// <param name="since">The position after which to read, or null for the beginning.</param>
     /// <param name="limit">The maximum number of items.</param>
-    /// <param name="changedUpTo">When not null, only the items last changed at or before this instant (the watermark of the offline pull); the online endpoint sends null.</param>
+    /// <param name="changedUpTo">When not null, only the items last changed before this instant (the watermark of the offline pull); the online endpoint sends null.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The changed items, the deleted ids, the position of the last item and whether more follow.</returns>
     Task<(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, SnapshotPosition? Last, bool HasMore)> SnapshotAsync(SnapshotPosition? since, int limit, DateTimeOffset? changedUpTo, CancellationToken cancellationToken);

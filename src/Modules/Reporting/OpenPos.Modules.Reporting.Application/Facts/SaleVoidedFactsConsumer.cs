@@ -20,6 +20,6 @@ internal sealed class SaleVoidedFactsConsumer(IFactsStore store, IBusinessSettin
         var variants = await catalog.GetVariantsAsync([.. record.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
         var facts = SaleFactProjector.Project(record, calendar, variants.ToDictionary(pair => pair.Key, pair => pair.Value.CategoryId));
         var (sales, payments) = SaleFactProjector.ToVoid(facts, calendar.DayOf(envelope.Payload.VoidedAt));
-        await store.AddVoidAsync(sales, payments, cancellationToken);
+        await store.AddVoidAsync(envelope.Payload.SaleId, sales, payments, cancellationToken);
     }
 }

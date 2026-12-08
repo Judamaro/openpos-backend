@@ -25,8 +25,9 @@ public interface ICustomerDirectory
     Task<CustomerSummary?> GetAsync(Guid customerId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Takes a <c>FOR KEY SHARE</c> row lock on the customer until the end of the caller's transaction, so a merge of that customer (which locks it <c>FOR UPDATE</c>)
-    /// waits for the sale being written, or the sale learns that the customer was archived.
+    /// Takes a <c>FOR UPDATE</c> row lock on the customer until the end of the caller's transaction, so a merge of that customer waits for the sale being written,
+    /// or the sale learns that the customer was archived. It is the lock that earning points and charging store credit take anyway, so it is not upgraded later
+    /// (two sales of one customer holding a weaker lock would deadlock on the upgrade). A sale takes the locks in the order customer, coupon, stock.
     /// </summary>
     /// <param name="customerId">The customer id.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

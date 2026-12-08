@@ -29,7 +29,7 @@ public sealed class SyncModuleInstaller : IModuleInstaller
         services.AddScoped<OperationProcessor>();
         services.AddScoped<IBatchLock, BatchLock>();
         services.AddSingleton<PushGate>();
-        services.AddSingleton<IPullWatermark, PullWatermark>();
+        services.AddScoped<IPullWatermark, PullWatermark>();
         services.AddSingleton<ISyncOperationExecutor, SyncOperationExecutor>();
     }
 

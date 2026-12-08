@@ -29,4 +29,18 @@ public static class SyncErrors
     /// <summary>The pull cursor is not one this server issued.</summary>
     /// <returns>VALIDATION_FAILED.</returns>
     public static Error InvalidCursor() => Error.Validation("since", "is not a valid cursor", "invalid");
+
+    /// <summary>The conflict does not exist.</summary>
+    /// <returns>NOT_FOUND.</returns>
+    public static Error ConflictNotFound() => Error.NotFound("Sync conflict not found");
+
+    /// <summary>The status or the kind of the list filter is not valid.</summary>
+    /// <param name="field">The filter.</param>
+    /// <param name="allowed">The accepted values.</param>
+    /// <returns>VALIDATION_FAILED.</returns>
+    public static Error InvalidFilter(string field, string allowed) => Error.Validation(field, $"must be one of: {allowed}", "invalid");
+
+    /// <summary>A MERGE needs a customer to merge into and the conflict does not point at one.</summary>
+    /// <returns>VALIDATION_FAILED.</returns>
+    public static Error MergeTargetRequired() => Error.Validation("merge_target_id", "is required: the conflict has no existing customer to merge into", "required");
 }

@@ -10,4 +10,7 @@ public enum CustomerStatus
 
     /// <summary>The personal data was erased (CLI-01 RN-6); only the id remains.</summary>
     Anonymized,
+
+    /// <summary>The customer was merged into another one (OFF-03): the record stays for the history but it is no longer offered or changed.</summary>
+    Archived,
 }

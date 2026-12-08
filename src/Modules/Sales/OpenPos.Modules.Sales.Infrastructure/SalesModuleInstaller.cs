@@ -25,6 +25,7 @@ public sealed class SalesModuleInstaller : IModuleInstaller
         services.AddScoped<SaleFactReader>();
         services.AddScoped<ISalesFactsSource, SalesFactsSource>();
         services.AddScoped<ICustomerSalesQuery, CustomerSalesQuery>();
+        services.AddScoped<ISaleCustomerReassignment, SaleCustomerReassignment>();
         services.AddSingleton<IReceiptRenderingService, ReceiptRenderingService>();
         services.TryAddScoped<IFiscalVoidHook, NoOpFiscalVoidHook>();
 

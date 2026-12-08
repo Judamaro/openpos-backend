@@ -30,3 +30,14 @@ public sealed record SyncStaleOperationsReceived(Guid TerminalId, Guid BranchId,
 /// <param name="TerminalId">The terminal that sent the operation.</param>
 [IntegrationEventType("sync.conflict_detected")]
 public sealed record SyncConflictDetected(Guid ConflictId, Guid OpId, string Kind, string EntityType, Guid EntityId, Guid TerminalId) : IIntegrationEvent;
+
+/// <summary>A conflict of the inbox was resolved (OFF-03 RN-5).</summary>
+/// <param name="ConflictId">The conflict.</param>
+/// <param name="Kind">The kind of conflict.</param>
+/// <param name="Resolution">The resolution chosen.</param>
+/// <param name="EntityType">The type of entity it is about.</param>
+/// <param name="EntityId">The entity it is about.</param>
+/// <param name="MergeTargetId">The customer a merge went to, if any.</param>
+/// <param name="ResolvedBy">Who resolved it.</param>
+[IntegrationEventType("sync.conflict_resolved")]
+public sealed record SyncConflictResolved(Guid ConflictId, string Kind, string Resolution, string EntityType, Guid EntityId, Guid? MergeTargetId, Guid? ResolvedBy) : IIntegrationEvent;

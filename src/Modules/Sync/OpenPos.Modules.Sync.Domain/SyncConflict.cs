@@ -61,6 +61,59 @@ public sealed class SyncConflict : AuditedRow
     /// <summary>Gets when it was resolved.</summary>
     public DateTimeOffset? ResolvedAt { get; private set; }
 
+    /// <summary>Gets whether the conflict is still open after the 48 hours of OFF-03 RN-6.</summary>
+    /// <param name="now">The current instant.</param>
+    /// <returns>True for an open conflict older than <see cref="SyncLimits.ConflictOverdue"/>.</returns>
+    public bool IsOverdue(DateTimeOffset now) => Status == Open && now - CreatedAt > SyncLimits.ConflictOverdue;
+
+    /// <summary>Compares the version sent by the client (<c>If-Match</c>) with the stored one.</summary>
+    /// <param name="expectedVersion">The version the client believes the conflict has.</param>
+    /// <returns>Success when they match, VERSION_MISMATCH otherwise.</returns>
+    public Result EnsureVersion(int expectedVersion) =>
+        Version == expectedVersion
+            ? Result.Success()
+            : Result.Failure(Error.From(ErrorCodes.VersionMismatch, detail: $"expected {expectedVersion}, current {Version}"));
+
+    /// <summary>Closes the conflict with a resolution (OFF-03 RN-4). The effect on the customer is applied by the caller; this only checks the rules and records the decision.</summary>
+    /// <param name="resolution">The resolution asked for.</param>
+    /// <param name="mergeTargetId">The customer a MERGE goes to.</param>
+    /// <param name="note">Why (required, 500 characters at most).</param>
+    /// <param name="by">Who resolves it.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>Success, CONFLICT_ALREADY_RESOLVED, RESOLUTION_NOT_ALLOWED or a validation error for the note.</returns>
+    public Result Resolve(string? resolution, Guid? mergeTargetId, string? note, Guid? by, DateTimeOffset now)
+    {
+        if (Status == Resolved)
+        {
+            return Error.From(ErrorCodes.ConflictAlreadyResolved, detail: "The conflict was already resolved");
+        }
+
+        var chosen = resolution?.Trim().ToUpperInvariant();
+        if (chosen is null || !SyncResolutions.AllowedFor(Kind).Contains(chosen))
+        {
+            return Error.From(ErrorCodes.ResolutionNotAllowed, detail: $"{Kind} accepts: {string.Join(", ", SyncResolutions.AllowedFor(Kind))}");
+        }
+
+        var trimmed = note?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return Error.Validation("note", "is required", "required");
+        }
+
+        if (trimmed.Length > SyncLimits.MaxConflictNoteLength)
+        {
+            return Error.Validation("note", $"must not exceed {SyncLimits.MaxConflictNoteLength} characters", "too_long");
+        }
+
+        Status = Resolved;
+        Resolution = chosen;
+        MergeTargetId = chosen == SyncResolutions.Merge ? mergeTargetId : null;
+        Note = trimmed;
+        ResolvedBy = by;
+        ResolvedAt = now;
+        return Result.Success();
+    }
+
     /// <summary>Opens a conflict.</summary>
     /// <param name="opId">The operation.</param>
     /// <param name="kind">The kind.</param>
@@ -84,6 +137,36 @@ public sealed class SyncConflict : AuditedRow
             ClientVersion = clientVersion,
             ServerVersion = serverVersion,
             Status = Open,
+        };
+}
+
+/// <summary>The resolutions of a conflict (OFF-03 RN-4).</summary>
+public static class SyncResolutions
+{
+    /// <summary>Keep what the client sent.</summary>
+    public const string KeepClient = "KEEP_CLIENT";
+
+    /// <summary>Keep what the server holds.</summary>
+    public const string KeepServer = "KEEP_SERVER";
+
+    /// <summary>Merge the customer created offline into an existing one.</summary>
+    public const string Merge = "MERGE";
+
+    /// <summary>Close the conflict without changing anything.</summary>
+    public const string Discard = "DISCARD";
+
+    /// <summary>Gets every resolution.</summary>
+    public static readonly IReadOnlyList<string> All = [KeepClient, KeepServer, Merge, Discard];
+
+    /// <summary>Gets the resolutions a kind of conflict accepts.</summary>
+    /// <param name="kind">The kind of conflict.</param>
+    /// <returns>The allowed resolutions (none for an unknown kind).</returns>
+    public static IReadOnlyList<string> AllowedFor(string kind) =>
+        kind switch
+        {
+            SyncConflictKinds.TotalsMismatch or SyncConflictKinds.CouponOveruse or SyncConflictKinds.CustomerMissing => [KeepClient, Discard],
+            SyncConflictKinds.CustomerDuplicate => [Merge, KeepClient, KeepServer],
+            _ => [],
         };
 }
 

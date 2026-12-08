@@ -55,6 +55,36 @@ internal static class SyncEndpoints
             .WithErrorCodes(ErrorCodes.ValidationFailed, ErrorCodes.Unauthenticated)
             .AllowAnonymousPublic();
 
+        var conflicts = endpoints.MapGroup("/sync/conflicts").WithTags("Sync");
+
+        conflicts.MapGet("/", async (
+                    [FromQuery(Name = "status")] string? status,
+                    [FromQuery(Name = "kind")] string? kind,
+                    [FromQuery(Name = "terminal_id")] Guid? terminalId,
+                    [FromQuery(Name = "limit")] int? limit,
+                    [FromQuery(Name = "cursor")] string? cursor,
+                    [FromQuery(Name = "sort")] string? sort,
+                    IDispatcher dispatcher,
+                    CancellationToken ct) =>
+                (await dispatcher.Query(new ListSyncConflictsQuery(status, kind, terminalId, limit, cursor, sort), ct)).ToHttpResult())
+            .WithSummary("The sync conflict inbox: status=OPEN|RESOLVED, kind=TOTALS_MISMATCH|CUSTOMER_MISSING|COUPON_OVERUSE|CUSTOMER_DUPLICATE, terminal_id; newest first; overdue is true for an OPEN conflict older than 48 hours")
+            .WithSort(SyncConflictQueries.ConflictSort.Description)
+            .WithErrorCodes(ErrorCodes.ValidationFailed)
+            .RequirePermission(PermissionCodes.SyncConflictsResolve);
+
+        conflicts.MapGet("/{id:guid}", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Query(new GetSyncConflictQuery(id), ct)).ToHttpResult())
+            .WithSummary("A sync conflict with what the client sent and what the server holds; the ETag carries the version")
+            .WithErrorCodes(ErrorCodes.NotFound)
+            .RequirePermission(PermissionCodes.SyncConflictsResolve);
+
+        conflicts.MapPost("/{id:guid}/resolve", async (Guid id, ResolveSyncConflictRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ResolveSyncConflictCommand(id, version.Value, body.Resolution, body.MergeTargetId, body.Note), ct)).ToHttpResult())
+            .WithSummary("Resolves a conflict (audited): TOTALS_MISMATCH, COUPON_OVERUSE and CUSTOMER_MISSING accept KEEP_CLIENT or DISCARD (they only close it); CUSTOMER_DUPLICATE accepts MERGE (merge_target_id, by default the existing customer), KEEP_CLIENT (gives it the phone) or KEEP_SERVER; note is required (500 characters at most); requires If-Match")
+            .WithErrorCodes(ErrorCodes.ValidationFailed, ErrorCodes.NotFound, ErrorCodes.ResolutionNotAllowed, ErrorCodes.ConflictAlreadyResolved, ErrorCodes.MergeNotAllowed, ErrorCodes.PhoneTaken)
+            .RequirePermission(PermissionCodes.SyncConflictsResolve)
+            .WithIfMatch();
+
         endpoints.MapGet("/sync/bundle-key", async (IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Query(new GetBundleKeyQuery(), ct)).ToHttpResult())
             .WithTags("Sync")

@@ -93,6 +93,7 @@ public sealed class WorkerCompositionTests
             new OpenPos.Modules.Customers.Infrastructure.CustomersModuleInstaller(),
             new OpenPos.Modules.Sales.Infrastructure.SalesModuleInstaller(),
             new OpenPos.Modules.Reporting.Infrastructure.ReportingModuleInstaller(),
+            new OpenPos.Modules.Sync.Infrastructure.SyncModuleInstaller(),
         ];
         builder.Services.AddOpenPosInfrastructure(builder.Configuration);
         builder.Services.AddModules(builder.Configuration, modules);

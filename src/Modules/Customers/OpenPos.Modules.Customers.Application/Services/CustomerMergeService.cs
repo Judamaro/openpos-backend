@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OpenPos.Modules.Customers.Application.Services;
+
+/// <summary>
+/// <see cref="ICustomerMerge"/>: the operations the resolution of a sync conflict needs (OFF-03 RN-4). It runs in the transaction that Sync opened, so a merge
+/// that fails halfway leaves nothing behind.
+/// </summary>
+/// <param name="customers">The customer repository.</param>
+/// <param name="credit">The credit repository (balance and row lock).</param>
+/// <param name="loyalty">The loyalty repository (balance and row lock).</param>
+/// <param name="unitOfWork">The unit of work of the module.</param>
+/// <param name="sales">Moves the sales of the duplicate to the target.</param>
+/// <param name="audit">The audit log.</param>
+/// <param name="events">The integration event bus.</param>
+internal sealed class CustomerMergeService(
+    ICustomerRepository customers,
+    ICustomerCreditRepository credit,
+    ILoyaltyRepository loyalty,
+    ICustomersUnitOfWork unitOfWork,
+    ISaleCustomerReassignment sales,
+    IAuditLog audit,
+    IEventBus events) : ICustomerMerge
+{
+    /// <inheritdoc />
+    public async Task<Result> MergeAsync(Guid duplicateId, Guid targetId, CancellationToken cancellationToken = default)
+    {
+        if (duplicateId == targetId)
+        {
+            return CustomerErrors.MergeNotAllowed("A customer cannot be merged into itself");
+        }
+
+        // Row locks first (in a stable order), so a charge or an earn in flight settles before the balances are read.
+        foreach (var id in new[] { duplicateId, targetId }.Order())
+        {
+            await credit.LockAccountAsync(id, cancellationToken);
+        }
+
+        var duplicate = await customers.GetAsync(duplicateId, cancellationToken);
+        if (duplicate is null)
+        {
+            return CustomerErrors.NotFound();
+        }
+
+        var target = await customers.GetAsync(targetId, cancellationToken);
+        if (target is null || target.IsSystem || target.IsAnonymized || target.IsArchived)
+        {
+            return CustomerErrors.MergeNotAllowed("The customer to merge into does not exist or cannot receive a merge");
+        }
+
+        if (duplicate.IsSystem || duplicate.IsAnonymized || duplicate.IsArchived)
+        {
+            return CustomerErrors.MergeNotAllowed("The duplicate customer cannot be merged");
+        }
+
+        var balance = await credit.GetBalanceAsync(duplicateId, cancellationToken);
+        if (balance != 0m)
+        {
+            return CustomerErrors.MergeNotAllowed("The duplicate customer has a store-credit balance: settle it first");
+        }
+
+        var points = (await loyalty.GetAccountAsync(duplicateId, cancellationToken))?.Balance ?? 0;
+        if (points != 0)
+        {
+            return CustomerErrors.MergeNotAllowed("The duplicate customer has loyalty points");
+        }
+
+        var moved = await sales.ReassignAsync(duplicateId, targetId, cancellationToken);
+        var archived = duplicate.Archive();
+        if (archived.IsFailure)
+        {
+            return CustomerErrors.MergeNotAllowed(archived.Error.Detail ?? "The duplicate customer cannot be archived");
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(
+            new AuditEntry("customers.customer.merged", "customer", duplicateId.ToString(), After: new { merged_into = targetId, sales_reassigned = moved }),
+            cancellationToken);
+        await events.PublishAsync(new CustomerUpdated(targetId, ["merged"]), cancellationToken: cancellationToken);
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> SetPhoneAsync(Guid customerId, string phoneE164, CancellationToken cancellationToken = default)
+    {
+        await customers.LockKeysAsync(CustomerInputNormalizer.LockKeys(null, null, phoneE164, null), cancellationToken);
+        var customer = await customers.GetAsync(customerId, cancellationToken);
+        if (customer is null)
+        {
+            return CustomerErrors.NotFound();
+        }
+
+        if (await customers.FindDuplicateAsync(null, null, phoneE164, null, customerId, cancellationToken) is { } owner)
+        {
+            return CustomerErrors.PhoneTaken(owner.ExistingId);
+        }
+
+        Result<IReadOnlyList<string>> changed = customer.Update(new CustomerPatch(PhoneE164: Patchable<string?>.Of(phoneE164)), DateTimeOffset.UtcNow);
+        if (changed.IsFailure)
+        {
+            unitOfWork.DiscardChanges();
+            return changed.Error;
+        }
+
+        if (changed.Value.Count > 0)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await audit.RecordAsync(new AuditEntry("customers.customer.updated", "customer", customerId.ToString(), After: new { changed_fields = changed.Value, source = "sync_conflict" }), cancellationToken);
+            await events.PublishAsync(new CustomerUpdated(customerId, changed.Value), cancellationToken: cancellationToken);
+        }
+
+        return Result.Success();
+    }
+}

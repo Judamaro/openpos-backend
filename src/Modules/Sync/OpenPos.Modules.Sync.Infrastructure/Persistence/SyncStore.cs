@@ -24,5 +24,12 @@ internal sealed class SyncStore(SyncDbContext db) : ISyncStore
     public void Add(SyncConflict conflict) => db.Conflicts.Add(conflict);
 
     /// <inheritdoc />
+    public Task<SyncConflict?> FindConflictAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Conflicts.AsTracking().SingleOrDefaultAsync(conflict => conflict.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public void SetExpectedVersion(SyncConflict conflict, int expectedVersion) => db.SetExpectedVersion(conflict, expectedVersion);
+
+    /// <inheritdoc />
     public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 }

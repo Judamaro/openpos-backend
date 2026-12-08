@@ -518,6 +518,18 @@ public static class ErrorCodes
     /// <summary>Error code <c>OPERATION_FAILED</c> (an unexpected failure while applying a sync operation; it was rolled back); reported in the result of the operation, maps to <see cref="ErrorType.Failure"/>.</summary>
     public const string OperationFailed = "OPERATION_FAILED";
 
+    /// <summary>Error code <c>RESOLUTION_NOT_ALLOWED</c> (the resolution is not allowed for the kind of the sync conflict); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string ResolutionNotAllowed = "RESOLUTION_NOT_ALLOWED";
+
+    /// <summary>Error code <c>CONFLICT_ALREADY_RESOLVED</c> (the sync conflict was already resolved); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string ConflictAlreadyResolved = "CONFLICT_ALREADY_RESOLVED";
+
+    /// <summary>Error code <c>MERGE_NOT_ALLOWED</c> (the duplicate customer holds store credit or loyalty points, or the target cannot receive the merge); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string MergeNotAllowed = "MERGE_NOT_ALLOWED";
+
+    /// <summary>Error code <c>PHONE_TAKEN</c> (the phone of the customer created offline now belongs to another customer); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string PhoneTaken = "PHONE_TAKEN";
+
     /// <summary>Error code <c>PLUGIN_SIGNATURE_INVALID</c> (the signature of the manifest does not verify with any trusted key of the source); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string PluginSignatureInvalid = "PLUGIN_SIGNATURE_INVALID";
 
@@ -712,6 +724,10 @@ public static class ErrorCodes
         [CashSessionInvalid] = ErrorType.Validation,
         [CustomerInvalid] = ErrorType.Validation,
         [OperationFailed] = ErrorType.Failure,
+        [ResolutionNotAllowed] = ErrorType.Validation,
+        [ConflictAlreadyResolved] = ErrorType.Conflict,
+        [MergeNotAllowed] = ErrorType.Conflict,
+        [PhoneTaken] = ErrorType.Conflict,
         [PluginSignatureInvalid] = ErrorType.Validation,
         [PluginSettingsInvalid] = ErrorType.Validation,
         [PluginIncompatible] = ErrorType.Conflict,

@@ -21,6 +21,7 @@ namespace OpenPos.Modules.Reporting.Application.Dashboard;
 /// <param name="clock">The clock.</param>
 /// <param name="backups">The backup status of the installation.</param>
 /// <param name="audit">The audit trail.</param>
+/// <param name="syncConflicts">The figures of the sync conflict inbox.</param>
 internal sealed class DashboardHandler(
     IReportQueries queries,
     ISalesFactsSource source,
@@ -36,7 +37,8 @@ internal sealed class DashboardHandler(
     DashboardCache cache,
     IClock clock,
     IBackupHealthReader backups,
-    IAuditLog audit) : IQueryHandler<DashboardQuery, DashboardDto>
+    IAuditLog audit,
+    ISyncConflictStats syncConflicts) : IQueryHandler<DashboardQuery, DashboardDto>
 {
     private static readonly string[] Metrics = ["sales_count", "units", "net", "total", "cost"];
 
@@ -188,6 +190,7 @@ internal sealed class DashboardHandler(
         var differences = await cash.GetDifferencesAsync(calendar.StartOf(weekStart), now.AddMinutes(1), branchIds, cancellationToken);
         var alerts = await stock.CountActiveAsync(branchIds, cancellationToken);
         var backupHealth = await backups.GetAsync(cancellationToken);
+        var overdueConflicts = await syncConflicts.CountOverdueAsync(now, cancellationToken);
 
         return new DashboardDto(
             business.BaseCurrency,
@@ -206,6 +209,7 @@ internal sealed class DashboardHandler(
             withMargin ? new DashboardMarginDto(all.Cost, all.Net - all.Cost, Percent(all.Net - all.Cost, all.Net)) : null,
             backupHealth.Overdue,
             backupHealth.LastSuccessfulAt,
+            overdueConflicts,
             now);
     }
 

@@ -19,6 +19,7 @@ namespace OpenPos.Modules.Reporting.Application.Dashboard;
 /// <param name="Margin">Gross margin, null without <c>reports.margin.read</c>.</param>
 /// <param name="BackupOverdue">True when no backup succeeded in the last 48 hours (SEG-02 RN-6).</param>
 /// <param name="LastBackupAt">When the last successful backup finished, or null when there is none.</param>
+/// <param name="SyncConflictsOverdue">How many offline sync conflicts have been OPEN for more than 48 hours (OFF-03 RN-6).</param>
 /// <param name="GeneratedAt">When the figures were computed (they may be up to 60 seconds old).</param>
 public sealed record DashboardDto(
     string Currency,
@@ -37,4 +38,5 @@ public sealed record DashboardDto(
     DashboardMarginDto? Margin,
     bool BackupOverdue,
     DateTimeOffset? LastBackupAt,
+    int SyncConflictsOverdue,
     DateTimeOffset GeneratedAt);

@@ -30,6 +30,17 @@ internal interface ISyncStore
     /// <param name="conflict">The conflict.</param>
     void Add(SyncConflict conflict);
 
+    /// <summary>Loads a conflict for update.</summary>
+    /// <param name="id">The conflict.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The tracked conflict, or null.</returns>
+    Task<SyncConflict?> FindConflictAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Makes the next write check the version the client saw.</summary>
+    /// <param name="conflict">The tracked conflict.</param>
+    /// <param name="expectedVersion">The version the client saw.</param>
+    void SetExpectedVersion(SyncConflict conflict, int expectedVersion);
+
     /// <summary>Writes the pending records.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when they are written.</returns>

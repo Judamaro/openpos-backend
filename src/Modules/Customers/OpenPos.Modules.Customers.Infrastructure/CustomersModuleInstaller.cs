@@ -45,6 +45,9 @@ public sealed class CustomersModuleInstaller : IModuleInstaller
         services.AddScoped<ICustomerSyncApplier, CustomerSyncApplier>();
         services.AddScoped<ICustomerChangeFeed, CustomerChangeFeed>();
 
+        // OFF-03: the resolution of a duplicate customer conflict merges or completes the customer created offline.
+        services.AddScoped<ICustomerMerge, CustomerMergeService>();
+
         services.AddSingleton<IExceptionMapper, CustomersUniqueViolationMapper>();
     }
 

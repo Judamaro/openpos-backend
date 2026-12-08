@@ -29,6 +29,18 @@ public static class CustomerErrors
     /// <returns>INVALID_STATE.</returns>
     public static Error AnonymizedCustomerImmutable() => Error.From(ErrorCodes.InvalidState, detail: "An anonymized customer cannot be changed");
 
+    /// <summary>The customer was merged into another one and cannot be changed.</summary>
+    /// <returns>INVALID_STATE.</returns>
+    public static Error ArchivedCustomerImmutable() => Error.From(ErrorCodes.InvalidState, detail: "An archived or anonymized customer cannot be changed or merged");
+
+    /// <summary>The duplicate holds store credit or loyalty points, so it cannot be merged (OFF-03 RN-4).</summary>
+    /// <returns>MERGE_NOT_ALLOWED.</returns>
+    public static Error MergeNotAllowed(string detail) => Error.From(ErrorCodes.MergeNotAllowed, detail: detail);
+
+    /// <summary>The phone belongs to another customer.</summary>
+    /// <returns>PHONE_TAKEN.</returns>
+    public static Error PhoneTaken(Guid ownerId) => Error.From(ErrorCodes.PhoneTaken, detail: "Another customer already has this phone").WithExtension("existing_id", ownerId);
+
     /// <summary>The document type and the document number must be sent together (aggregate rule).</summary>
     /// <returns>VALIDATION_FAILED on <c>document_number</c>.</returns>
     public static Error DocumentPairIncomplete() => Error.Validation("document_number", "document_type and document_number go together", "invalid");

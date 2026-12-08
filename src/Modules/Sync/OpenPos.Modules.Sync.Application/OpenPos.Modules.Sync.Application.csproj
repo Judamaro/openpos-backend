@@ -14,5 +14,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="OpenPos.Modules.Sync.Tests" />
     <InternalsVisibleTo Include="OpenPos.Modules.Sync.Infrastructure" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 </Project>

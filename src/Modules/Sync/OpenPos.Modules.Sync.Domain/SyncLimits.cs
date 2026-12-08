@@ -17,6 +17,12 @@ public static class SyncLimits
     /// <summary>Most operations a push batch may carry (OFF-02 RN-1).</summary>
     public const int MaxPushOperations = 100;
 
+    /// <summary>Longest note of the resolution of a conflict (OFF-03 RN-4).</summary>
+    public const int MaxConflictNoteLength = 500;
+
+    /// <summary>How long an open conflict may wait before it is flagged as overdue (OFF-03 RN-6).</summary>
+    public static readonly TimeSpan ConflictOverdue = TimeSpan.FromHours(48);
+
     /// <summary>How long an offline bundle is valid after it is issued.</summary>
     public static readonly TimeSpan BundleValidity = TimeSpan.FromHours(24);
 

@@ -50,9 +50,9 @@ public static class CreditRules
             return CustomerErrors.CreditCustomerRequired();
         }
 
-        if (account.IsAnonymized || !account.Enabled)
+        if (account.IsAnonymized || account.IsArchived || !account.Enabled)
         {
-            return CustomerErrors.CreditNotAllowed(account.IsAnonymized ? "An anonymized customer cannot buy on credit" : "The customer does not have credit enabled");
+            return CustomerErrors.CreditNotAllowed(account.IsAnonymized ? "An anonymized customer cannot buy on credit" : account.IsArchived ? "A merged (archived) customer cannot buy on credit" : "The customer does not have credit enabled");
         }
 
         return account.Balance + amount > account.Limit ? CustomerErrors.CreditLimitExceeded(account.Available, account.Limit, account.Balance) : Result.Success();
@@ -64,9 +64,9 @@ public static class CreditRules
     /// <returns>Success, CREDIT_NOT_ALLOWED (system or anonymized customer) or CREDIT_OVERPAYMENT.</returns>
     public static Result CheckPayment(CreditAccount account, decimal amount)
     {
-        if (account.IsSystem || account.IsAnonymized)
+        if (account.IsSystem || account.IsAnonymized || account.IsArchived)
         {
-            return CustomerErrors.CreditNotAllowed(account.IsSystem ? "The system customer has no credit account" : "An anonymized customer has no credit account");
+            return CustomerErrors.CreditNotAllowed(account.IsSystem ? "The system customer has no credit account" : account.IsArchived ? "A merged (archived) customer has no credit account" : "An anonymized customer has no credit account");
         }
 
         return amount > account.Balance ? CustomerErrors.CreditOverpayment(account.Balance) : Result.Success();
@@ -79,9 +79,9 @@ public static class CreditRules
     /// <returns>Success, a validation error, or CREDIT_NOT_ALLOWED for the system or an anonymized customer.</returns>
     public static Result CheckAdjustment(CreditAccount account, decimal amount, string? reason)
     {
-        if (account.IsSystem || account.IsAnonymized)
+        if (account.IsSystem || account.IsAnonymized || account.IsArchived)
         {
-            return CustomerErrors.CreditNotAllowed(account.IsSystem ? "The system customer has no credit account" : "An anonymized customer has no credit account");
+            return CustomerErrors.CreditNotAllowed(account.IsSystem ? "The system customer has no credit account" : account.IsArchived ? "A merged (archived) customer has no credit account" : "An anonymized customer has no credit account");
         }
 
         if (amount == 0m || !IsValidScale(amount))

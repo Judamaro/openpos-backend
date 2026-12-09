@@ -77,7 +77,7 @@ internal sealed class LoyaltyLedgerService(ILoyaltyRepository loyalty, ICustomer
         }
 
         var account = await loyalty.LockAccountAsync(customerId, cancellationToken);
-        if (account is null || account.IsSystem || account.IsAnonymized)
+        if (account is null || account.IsSystem || account.IsAnonymized || account.IsArchived)
         {
             return null;
         }
@@ -169,6 +169,6 @@ internal sealed class LoyaltyLedgerService(ILoyaltyRepository loyalty, ICustomer
             return CustomerErrors.LoyaltyCustomerRequired();
         }
 
-        return account.IsAnonymized ? CustomerErrors.LoyaltyNotAllowed() : Result.Success();
+        return account.IsAnonymized || account.IsArchived ? CustomerErrors.LoyaltyNotAllowed() : Result.Success();
     }
 }

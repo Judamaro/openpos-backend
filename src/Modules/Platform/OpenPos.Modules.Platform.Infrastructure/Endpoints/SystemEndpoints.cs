@@ -14,6 +14,11 @@ internal static class SystemEndpoints
             .WithSummary("The version of the running product (git tag, SemVer without build metadata), the commit it was built from and the API version. Public: works before setup and during maintenance")
             .AllowAnonymousPublic();
 
+        endpoints.MapGet("/health", (IClock clock) => new ApiHealthResponse("ok", clock.UtcNow))
+            .WithTags("System")
+            .WithSummary("Light liveness probe for terminals (OFF-01 RN-1): answers { status, server_time } without touching the database. Public, not rate limited, available before setup and during maintenance")
+            .AllowAnonymousPublic(rateLimited: false);
+
         endpoints.MapPost("/system/export-all", async ([FromBody] ExportAllCommand? command, IDispatcher dispatcher, CancellationToken cancellationToken) =>
                 (await dispatcher.Send(command ?? new ExportAllCommand(null), cancellationToken))
                     .ToHttpResult(accepted => Results.Accepted(accepted.StatusUrl, accepted)))

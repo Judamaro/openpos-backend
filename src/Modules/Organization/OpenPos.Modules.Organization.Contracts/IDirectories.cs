@@ -18,13 +18,15 @@ public enum TerminalState
 /// <param name="RegisterName">Name of that register.</param>
 /// <param name="BranchId">Branch of the register.</param>
 /// <param name="Status">Whether the terminal is active or revoked.</param>
+/// <param name="ClockSkewMs">Device clock minus server clock in milliseconds, as measured by the last heartbeat that carried the device time; null when it never did.</param>
 public sealed record TerminalInfo(
     Guid TerminalId,
     string Name,
     Guid RegisterId,
     string RegisterName,
     Guid BranchId,
-    TerminalState Status)
+    TerminalState Status,
+    long? ClockSkewMs = null)
 {
     /// <summary>Gets a value indicating whether the terminal is active.</summary>
     public bool IsActive => Status == TerminalState.Active;

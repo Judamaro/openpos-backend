@@ -21,6 +21,7 @@ public sealed class OrganizationModuleInstaller : IModuleInstaller
         services.AddScoped<IBranchRepository, BranchRepository>();
         services.AddScoped<IRegisterRepository, RegisterRepository>();
         services.AddScoped<ITerminalRepository, TerminalRepository>();
+        services.AddScoped<ITicketBlockRepository, TicketBlockRepository>();
         services.AddScoped<IPairingCodeRepository, PairingCodeRepository>();
         services.AddScoped<ICurrencyRepository, CurrencyRepository>();
         services.AddSingleton<ILogoProcessor, SkiaLogoProcessor>();
@@ -34,6 +35,8 @@ public sealed class OrganizationModuleInstaller : IModuleInstaller
         services.AddScoped<ICurrencyLock, CurrencyLock>();
         services.AddScoped<ITicketNumberAllocator, TicketNumberAllocator>();
         services.AddScoped<ITerminalDirectory, TerminalDirectory>();
+        services.AddScoped<ITerminalSyncStatusReader, TerminalSyncStatusReader>();
+        services.AddScoped<ITicketBlockService, TicketBlockService>();
         services.AddScoped<IBranchDirectory, BranchDirectory>();
         services.AddScoped<ICurrencyCatalog, CurrencyCatalog>();
     }

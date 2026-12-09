@@ -8,7 +8,10 @@ namespace OpenPos.Modules.Sales.Contracts;
 /// </summary>
 public interface ISalesFactsSource
 {
-    /// <summary>Streams the sales completed in <c>[fromUtc, toUtc)</c>, voided or not.</summary>
+    /// <summary>
+    /// Streams the sales that count on a day in <c>[fromUtc, toUtc)</c>, voided or not: by <c>completed_at</c>, except the sales made offline, which go by
+    /// <c>issued_at</c> (OFF-04 RN-2).
+    /// </summary>
     /// <param name="fromUtc">Inclusive start.</param>
     /// <param name="toUtc">Exclusive end.</param>
     /// <param name="branchIds">Only these branches, or null for all.</param>

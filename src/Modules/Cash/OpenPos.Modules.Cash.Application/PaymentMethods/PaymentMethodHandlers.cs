@@ -129,7 +129,8 @@ internal sealed class PaymentMethodHandlers(IPaymentMethodRepository methods, IC
 
     public async Task<Result<PaymentMethodDto>> Handle(UpdatePaymentMethodCommand command, CancellationToken cancellationToken)
     {
-        var method = await methods.GetAsync(command.Id, cancellationToken);
+        // FOR UPDATE: the writes that make history of the method hold it FOR SHARE until they commit (CashDbContext), so the history check below sees them.
+        var method = await methods.LockMethodAsync(command.Id, cancellationToken);
         if (method is null)
         {
             return Error.NotFound("Payment method not found");
@@ -151,6 +152,14 @@ internal sealed class PaymentMethodHandlers(IPaymentMethodRepository methods, IC
         if (changed.Value.Count == 0)
         {
             return before;
+        }
+
+        // The totals of a closing keep one row per method, and a late sync rewrites the cash row and the non-cash rows by method: a method that changed
+        // kind would be both and overwrite itself. Its kind is fixed once it has history; another method takes the new kind.
+        if (before.Kind != method.Kind && await methods.HasHistoryAsync(method.Id, cancellationToken))
+        {
+            unitOfWork.DiscardChanges();
+            return Error.From(ErrorCodes.InvalidState, detail: "The method has recorded payments or closings: its kind cannot change; create another method instead");
         }
 
         // The drawer needs a cash method to exist: the last active CASH method cannot be changed away from CASH or deactivated.

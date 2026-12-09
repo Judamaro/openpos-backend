@@ -79,6 +79,9 @@ public sealed class Customer : AggregateRoot<Guid>
     /// <summary>Gets whether the personal data was erased.</summary>
     public bool IsAnonymized => Status == CustomerStatus.Anonymized;
 
+    /// <summary>Gets whether the customer was merged into another one.</summary>
+    public bool IsArchived => Status == CustomerStatus.Archived;
+
     /// <summary>The system customer as the Customers migration seeds it. Only tests need it in memory.</summary>
     /// <param name="id">The id of the customer.</param>
     /// <param name="name">The display name.</param>
@@ -161,7 +164,30 @@ public sealed class Customer : AggregateRoot<Guid>
             return CustomerErrors.AnonymizedCustomerImmutable();
         }
 
+        if (IsArchived)
+        {
+            return CustomerErrors.ArchivedCustomerImmutable();
+        }
+
         return Apply(patch, now);
+    }
+
+    /// <summary>Archives the customer after it was merged into another one (OFF-03 RN-4): the data stays, but the customer is no longer found or changed.</summary>
+    /// <returns>Success, or SYSTEM_CUSTOMER_IMMUTABLE / INVALID_STATE when the customer cannot be archived.</returns>
+    public Result Archive()
+    {
+        if (IsSystem)
+        {
+            return CustomerErrors.SystemCustomerImmutable();
+        }
+
+        if (IsAnonymized || IsArchived)
+        {
+            return CustomerErrors.ArchivedCustomerImmutable();
+        }
+
+        Status = CustomerStatus.Archived;
+        return Result.Success();
     }
 
     /// <summary>Erases the personal data (CLI-01 RN-6). The id stays so that the sales keep their link.</summary>

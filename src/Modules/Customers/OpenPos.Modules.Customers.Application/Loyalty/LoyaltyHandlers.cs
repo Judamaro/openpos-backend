@@ -78,7 +78,7 @@ internal sealed class LoyaltyHandlers(
             return CustomerErrors.LoyaltyCustomerRequired();
         }
 
-        if (account.IsAnonymized)
+        if (account.IsAnonymized || account.IsArchived)
         {
             return CustomerErrors.LoyaltyNotAllowed();
         }

@@ -167,6 +167,38 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     }
 
     [Theory]
+    [InlineData("GET", "/api/v1/settings/sync", "settings.branches.manage", new string[0])]
+    [InlineData("PATCH", "/api/v1/settings/sync", "settings.branches.manage", new[] { "VALIDATION_FAILED" })]
+    public async Task Document_DescribesTheSyncSettingsEndpoints_WithTheirPermissionAndErrorCodes(string method, string route, string permission, string[] errorCodes)
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, method, route);
+
+        Assert.Equal(permission, operation["x-permission"]!.GetValue<string>());
+        var codes = operation["x-error-codes"]?.AsArray().Select(code => code!.GetValue<string>()).ToList() ?? [];
+        Assert.All(errorCodes, code => Assert.Contains(code, codes));
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/terminals/current/ticket-blocks", new[] { "TICKET_BLOCK_LIMIT", "UNAUTHENTICATED" })]
+    [InlineData("GET", "/api/v1/terminals/current/offline-bundle", new[] { "SYNC_SIGNING_KEY_NOT_CONFIGURED", "UNAUTHENTICATED" })]
+    [InlineData("GET", "/api/v1/sync/bundle-key", new[] { "SYNC_SIGNING_KEY_NOT_CONFIGURED" })]
+    [InlineData("POST", "/api/v1/sync/push", new[] { "VALIDATION_FAILED", "TERMINAL_MISMATCH", "UNAUTHENTICATED" })]
+    [InlineData("GET", "/api/v1/sync/pull", new[] { "VALIDATION_FAILED", "UNAUTHENTICATED" })]
+    [InlineData("GET", "/api/v1/health", new string[0])]
+    public async Task Document_DescribesThePublicOfflineEndpoints_WithTheirErrorCodes(string method, string route, string[] errorCodes)
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, method, route);
+
+        Assert.Null(operation["x-permission"]);
+        var codes = operation["x-error-codes"]?.AsArray().Select(code => code!.GetValue<string>()).ToList() ?? [];
+        Assert.All(errorCodes, code => Assert.Contains(code, codes));
+    }
+
+    [Theory]
     [InlineData("POST", "/api/v1/webhooks", "integrations.webhooks.manage", new[] { "WEBHOOK_URL_INVALID", "UNKNOWN_EVENT_TYPE", "SECRETS_KEY_NOT_CONFIGURED" })]
     [InlineData("PATCH", "/api/v1/webhooks/{id}", "integrations.webhooks.manage", new[] { "WEBHOOK_URL_INVALID", "UNKNOWN_EVENT_TYPE", "PLUGIN_OWNED" })]
     [InlineData("DELETE", "/api/v1/webhooks/{id}", "integrations.webhooks.manage", new[] { "PLUGIN_OWNED" })]
@@ -189,5 +221,58 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
         Assert.Equal(permission, operation["x-permission"]!.GetValue<string>());
         var codes = operation["x-error-codes"]!.AsArray().Select(code => code!.GetValue<string>()).ToList();
         Assert.All(errorCodes, code => Assert.Contains(code, codes));
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/sync/conflicts", "sync.conflicts.resolve", new[] { "VALIDATION_FAILED" })]
+    [InlineData("GET", "/api/v1/sync/conflicts/{id:guid}", "sync.conflicts.resolve", new[] { "NOT_FOUND" })]
+    [InlineData("POST", "/api/v1/sync/conflicts/{id:guid}/resolve", "sync.conflicts.resolve", new[] { "VALIDATION_FAILED", "NOT_FOUND", "RESOLUTION_NOT_ALLOWED", "CONFLICT_ALREADY_RESOLVED", "MERGE_NOT_ALLOWED", "PHONE_TAKEN" })]
+    [InlineData("GET", "/api/v1/branches/sync-status", "reports.sales.read", new string[0])]
+    [InlineData("GET", "/api/v1/reports/sales", "reports.sales.read", new[] { "VALIDATION_FAILED", "FORBIDDEN" })]
+    [InlineData("GET", "/api/v1/reports/payments", "reports.sales.read", new[] { "VALIDATION_FAILED", "FORBIDDEN" })]
+    [InlineData("GET", "/api/v1/reports/margin", "reports.margin.read", new[] { "VALIDATION_FAILED", "FORBIDDEN" })]
+    [InlineData("GET", "/api/v1/reports/inventory-valuation", "reports.inventory.read", new[] { "VALIDATION_FAILED", "FORBIDDEN" })]
+    [InlineData("GET", "/api/v1/dashboard", "reports.dashboard.read", new[] { "VALIDATION_FAILED", "FORBIDDEN" })]
+    public async Task Document_DescribesTheConflictInboxAndTheConsolidatedReports_WithTheirPermissionAndErrorCodes(string method, string route, string permission, string[] errorCodes)
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, method, route);
+
+        Assert.Equal(permission, operation["x-permission"]!.GetValue<string>());
+        Assert.False(string.IsNullOrWhiteSpace(operation["summary"]?.GetValue<string>()));
+        var codes = operation["x-error-codes"]?.AsArray().Select(code => code!.GetValue<string>()).ToList() ?? [];
+        Assert.All(errorCodes, code => Assert.Contains(code, codes));
+    }
+
+    [Theory]
+    [InlineData("/api/v1/reports/sales")]
+    [InlineData("/api/v1/reports/payments")]
+    [InlineData("/api/v1/reports/margin")]
+    [InlineData("/api/v1/reports/inventory-valuation")]
+    [InlineData("/api/v1/dashboard")]
+    public async Task Document_SaysThatTheReportsTakeARepeatedBranchIdAndAnswerIncomplete(string route)
+    {
+        var document = await DocumentAsync();
+
+        var summary = OperationOf(document, "GET", route)["summary"]!.GetValue<string>();
+
+        Assert.Contains("branch_id may be repeated or all", summary);
+        Assert.Contains("incomplete", summary);
+    }
+
+    [Fact]
+    public async Task Document_DescribesTheHeartbeatErrors_AndEveryOfflineOperationHasASummary()
+    {
+        var document = await DocumentAsync();
+
+        var heartbeat = OperationOf(document, "POST", "/api/v1/terminals/current/heartbeat");
+
+        Assert.Contains("UNAUTHENTICATED", heartbeat["x-error-codes"]!.AsArray().Select(code => code!.GetValue<string>()));
+        Assert.Contains("clock_skew_ms", heartbeat["summary"]!.GetValue<string>());
+        foreach (var (method, route) in new[] { ("GET", "/api/v1/health"), ("POST", "/api/v1/terminals/current/ticket-blocks"), ("GET", "/api/v1/terminals/current/offline-bundle"), ("GET", "/api/v1/sync/bundle-key"), ("POST", "/api/v1/sync/push"), ("GET", "/api/v1/sync/pull") })
+        {
+            Assert.False(string.IsNullOrWhiteSpace(OperationOf(document, method, route)["summary"]?.GetValue<string>()), $"{method} {route} has no summary");
+        }
     }
 }

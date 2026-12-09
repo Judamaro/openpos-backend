@@ -68,7 +68,7 @@ public static class PricingEngine
     }
 
     /// <summary>Amount of a discount over <paramref name="basis"/>: a percentage is rounded to the minor unit, an amount is rounded as well.</summary>
-    internal static decimal DiscountAmount(DiscountInput discount, decimal basis, int minor, RoundingMode mode)
+    public static decimal DiscountAmount(DiscountInput discount, decimal basis, int minor, RoundingMode mode)
     {
         switch (discount.Kind)
         {

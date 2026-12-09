@@ -8,7 +8,7 @@ internal sealed class SalesFactsSource(SaleFactReader reader) : ISalesFactsSourc
 {
     /// <inheritdoc />
     public IAsyncEnumerable<SaleFactRecord> StreamCompletedAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, IReadOnlyCollection<Guid>? branchIds = null, CancellationToken cancellationToken = default) =>
-        reader.StreamAsync("completed_at", fromUtc, toUtc, branchIds, cancellationToken);
+        reader.StreamAsync("sale_at", fromUtc, toUtc, branchIds, cancellationToken);
 
     /// <inheritdoc />
     public IAsyncEnumerable<SaleFactRecord> StreamVoidedAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, IReadOnlyCollection<Guid>? branchIds = null, CancellationToken cancellationToken = default) =>

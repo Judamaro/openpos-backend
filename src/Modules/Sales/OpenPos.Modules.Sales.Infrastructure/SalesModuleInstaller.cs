@@ -25,6 +25,7 @@ public sealed class SalesModuleInstaller : IModuleInstaller
         services.AddScoped<SaleFactReader>();
         services.AddScoped<ISalesFactsSource, SalesFactsSource>();
         services.AddScoped<ICustomerSalesQuery, CustomerSalesQuery>();
+        services.AddScoped<ISaleCustomerReassignment, SaleCustomerReassignment>();
         services.AddSingleton<IReceiptRenderingService, ReceiptRenderingService>();
         services.TryAddScoped<IFiscalVoidHook, NoOpFiscalVoidHook>();
 
@@ -41,6 +42,7 @@ public sealed class SalesModuleInstaller : IModuleInstaller
         services.AddScoped<ISalesSettingsStore, SalesSettingsStore>();
         services.AddScoped<ICouponRepository, CouponStore>();
         services.AddScoped<SaleMarketingSettlement>();
+        services.AddScoped<ISaleSyncApplier, SaleSyncApplier>();
         services.AddScoped<ReceiptBuilder>();
         services.AddScoped<ReceiptRenderer>();
 

@@ -21,6 +21,7 @@ global using OpenPos.Modules.Reporting.Contracts.Events;
 global using OpenPos.Modules.Reporting.Domain;
 global using OpenPos.Modules.Sales.Contracts;
 global using OpenPos.Modules.Sales.Contracts.Events;
+global using OpenPos.Modules.Sync.Contracts;
 global using OpenPos.SharedKernel;
 global using OpenPos.SharedKernel.Json;
 global using OpenPos.SharedKernel.Results;

@@ -14,3 +14,6 @@ global using OpenPos.Modules.Sales.Application.Receipts;
 global using OpenPos.Modules.Sales.Application.Printing;
 global using OpenPos.Modules.Sales.Domain.Printing;
 global using OpenPos.Modules.Sales.Infrastructure.Printing;
+global using OpenPos.Modules.Sales.Application.OfflineSync;
+global using OpenPos.Modules.Sales.Contracts;
+global using OpenPos.SharedKernel.Results;

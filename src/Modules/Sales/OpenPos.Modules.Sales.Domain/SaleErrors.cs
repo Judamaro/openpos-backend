@@ -29,6 +29,10 @@ public static class SaleErrors
     /// <returns>VALIDATION_FAILED on <c>customer_id</c>.</returns>
     public static Error CustomerAnonymized() => Error.Validation("customer_id", "the customer was anonymized", "customer_anonymized");
 
+    /// <summary>The customer was merged into another one (archived) and cannot be assigned.</summary>
+    /// <returns>VALIDATION_FAILED on <c>customer_id</c>.</returns>
+    public static Error CustomerArchived() => Error.Validation("customer_id", "the customer was merged into another one", "customer_archived");
+
     /// <summary>The sale is not a DRAFT any more.</summary>
     /// <param name="status">The current status.</param>
     /// <returns>SALE_NOT_EDITABLE.</returns>
@@ -446,4 +450,9 @@ public static class SaleErrors
     /// <summary>VALIDATION_FAILED: a layaway cancelled needs a reason.</summary>
     /// <returns>VALIDATION_FAILED on <c>reason</c>.</returns>
     public static Error CancelReasonRequired() => Error.Validation("reason", "is required", "required");
+
+    /// <summary>The document of a sale completed offline is not coherent (OFF-02 RN-6).</summary>
+    /// <param name="detail">What does not add up.</param>
+    /// <returns>SALE_INVALID.</returns>
+    public static Error OfflineInvalid(string detail) => Error.From(ErrorCodes.SaleInvalid, detail: detail);
 }

@@ -62,7 +62,9 @@ internal static class SaleEventFactory
             sale.VoidedAt!.Value,
             Lines(sale),
             Taxes(sale),
-            Payments(sale));
+            Payments(sale),
+            sale.OfflineOrigin,
+            sale.IssuedAt);
 
     private static IReadOnlyList<SaleCompletedLine> Lines(Sale sale)
     {

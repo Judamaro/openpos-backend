@@ -491,6 +491,51 @@ public static class ErrorCodes
     /// <summary>Error code <c>SECRETS_KEY_NOT_CONFIGURED</c> (<c>Integrations:SecretsKey</c> is missing or invalid); maps to <see cref="ErrorType.Unavailable"/>.</summary>
     public const string SecretsKeyNotConfigured = "SECRETS_KEY_NOT_CONFIGURED";
 
+    /// <summary>Error code <c>TICKET_BLOCK_LIMIT</c> (the terminal already holds two ticket blocks it has not used up); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string TicketBlockLimit = "TICKET_BLOCK_LIMIT";
+
+    /// <summary>Error code <c>SYNC_SIGNING_KEY_NOT_CONFIGURED</c> (<c>Sync:BundleSigningKey</c> is missing or invalid); maps to <see cref="ErrorType.Unavailable"/>.</summary>
+    public const string SyncSigningKeyNotConfigured = "SYNC_SIGNING_KEY_NOT_CONFIGURED";
+
+    /// <summary>Error code <c>TERMINAL_MISMATCH</c> (the terminal of the request body is not the terminal of the device token); maps to <see cref="ErrorType.Forbidden"/>.</summary>
+    public const string TerminalMismatch = "TERMINAL_MISMATCH";
+
+    /// <summary>Error code <c>UNKNOWN_OPERATION</c> (a sync operation of a type the server does not know); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string UnknownOperation = "UNKNOWN_OPERATION";
+
+    /// <summary>Error code <c>SALE_INVALID</c> (the document of an offline sale is not coherent); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string SaleInvalid = "SALE_INVALID";
+
+    /// <summary>Error code <c>TICKET_NUMBER_INVALID</c> (the ticket number of an offline sale is not in a block of the terminal or is already used); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string TicketNumberInvalid = "TICKET_NUMBER_INVALID";
+
+    /// <summary>Error code <c>CASH_SESSION_INVALID</c> (the cash session of an offline operation does not exist or belongs to another register); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CashSessionInvalid = "CASH_SESSION_INVALID";
+
+    /// <summary>Error code <c>CUSTOMER_INVALID</c> (the customer created offline breaks the rules of CLI-01); reported in the result of the operation, maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string CustomerInvalid = "CUSTOMER_INVALID";
+
+    /// <summary>Error code <c>OPERATION_FAILED</c> (an unexpected failure while applying a sync operation; it was rolled back); reported in the result of the operation, maps to <see cref="ErrorType.Failure"/>.</summary>
+    public const string OperationFailed = "OPERATION_FAILED";
+
+    /// <summary>Error code <c>OP_ID_CONFLICT</c> (the op_id of a sync operation was already used by another terminal); reported in the result of the operation, maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string OpIdConflict = "OP_ID_CONFLICT";
+
+    /// <summary>Error code <c>SYNC_BUSY</c> (the server has no free slot to process the push now, or the lock of the terminal is held by another push; retry after the <c>Retry-After</c> seconds); maps to <see cref="ErrorType.Unavailable"/>.</summary>
+    public const string SyncBusy = "SYNC_BUSY";
+
+    /// <summary>Error code <c>RESOLUTION_NOT_ALLOWED</c> (the resolution is not allowed for the kind of the sync conflict); maps to <see cref="ErrorType.Validation"/>.</summary>
+    public const string ResolutionNotAllowed = "RESOLUTION_NOT_ALLOWED";
+
+    /// <summary>Error code <c>CONFLICT_ALREADY_RESOLVED</c> (the sync conflict was already resolved); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string ConflictAlreadyResolved = "CONFLICT_ALREADY_RESOLVED";
+
+    /// <summary>Error code <c>MERGE_NOT_ALLOWED</c> (the duplicate customer has store-credit entries or loyalty points, or the target cannot receive the merge); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string MergeNotAllowed = "MERGE_NOT_ALLOWED";
+
+    /// <summary>Error code <c>PHONE_TAKEN</c> (the phone of the customer created offline now belongs to another customer); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string PhoneTaken = "PHONE_TAKEN";
+
     /// <summary>Error code <c>PLUGIN_SIGNATURE_INVALID</c> (the signature of the manifest does not verify with any trusted key of the source); maps to <see cref="ErrorType.Validation"/>.</summary>
     public const string PluginSignatureInvalid = "PLUGIN_SIGNATURE_INVALID";
 
@@ -676,6 +721,21 @@ public static class ErrorCodes
         [WebhookNotActive] = ErrorType.Conflict,
         [DeliveryInProgress] = ErrorType.Conflict,
         [SecretsKeyNotConfigured] = ErrorType.Unavailable,
+        [TicketBlockLimit] = ErrorType.Conflict,
+        [SyncSigningKeyNotConfigured] = ErrorType.Unavailable,
+        [TerminalMismatch] = ErrorType.Forbidden,
+        [UnknownOperation] = ErrorType.Validation,
+        [SaleInvalid] = ErrorType.Validation,
+        [TicketNumberInvalid] = ErrorType.Validation,
+        [CashSessionInvalid] = ErrorType.Validation,
+        [CustomerInvalid] = ErrorType.Validation,
+        [OperationFailed] = ErrorType.Failure,
+        [OpIdConflict] = ErrorType.Conflict,
+        [SyncBusy] = ErrorType.Unavailable,
+        [ResolutionNotAllowed] = ErrorType.Validation,
+        [ConflictAlreadyResolved] = ErrorType.Conflict,
+        [MergeNotAllowed] = ErrorType.Conflict,
+        [PhoneTaken] = ErrorType.Conflict,
         [PluginSignatureInvalid] = ErrorType.Validation,
         [PluginSettingsInvalid] = ErrorType.Validation,
         [PluginIncompatible] = ErrorType.Conflict,

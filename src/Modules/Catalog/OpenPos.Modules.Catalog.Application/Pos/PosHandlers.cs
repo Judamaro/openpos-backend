@@ -60,7 +60,8 @@ public sealed record SnapshotPosition(DateTimeOffset At, Guid Id);
 /// <param name="Deleted">The items removed since the cursor.</param>
 /// <param name="NextCursor">The cursor of the next page.</param>
 /// <param name="HasMore">Whether more pages follow.</param>
-public sealed record CatalogSnapshotDto(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, string? NextCursor, bool HasMore);
+/// <param name="CatalogVersion">The cursor of the last change included in this response (the one the request sent when nothing changed): the version of the catalog the terminal holds after applying it (OFF-01 RN-5).</param>
+public sealed record CatalogSnapshotDto(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, string? NextCursor, bool HasMore, string? CatalogVersion);
 
 /// <summary>Dapper read side of the POS.</summary>
 public interface IPosQueries
@@ -82,9 +83,15 @@ public interface IPosQueries
     /// <summary>Reads a page of the incremental snapshot.</summary>
     /// <param name="since">The position after which to read, or null for the beginning.</param>
     /// <param name="limit">The maximum number of items.</param>
+    /// <param name="changedUpTo">When not null, only the items last changed before this instant (the watermark of the offline pull); the online endpoint sends null.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The changed items, the deleted ids, the position of the last item and whether more follow.</returns>
-    Task<(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, SnapshotPosition? Last, bool HasMore)> SnapshotAsync(SnapshotPosition? since, int limit, CancellationToken cancellationToken);
+    Task<(IReadOnlyList<PosVariantDto> Changed, IReadOnlyList<Guid> Deleted, SnapshotPosition? Last, bool HasMore)> SnapshotAsync(SnapshotPosition? since, int limit, DateTimeOffset? changedUpTo, CancellationToken cancellationToken);
+
+    /// <summary>The position of the most recent change of the catalog, the one a full snapshot ends at.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The position, or null when the catalog is empty.</returns>
+    Task<SnapshotPosition?> LatestPositionAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Resolves a scanned or typed code (POS-04).</summary>
@@ -177,9 +184,9 @@ internal sealed class PosHandlers(IPosQueries queries, ICatalogReader reader, IS
         }
 
         var limit = query.Limit is null or < 1 ? SnapshotDefaultLimit : Math.Min(query.Limit.Value, SnapshotMaxLimit);
-        var (changed, deleted, last, hasMore) = await queries.SnapshotAsync(since, limit, cancellationToken);
+        var (changed, deleted, last, hasMore) = await queries.SnapshotAsync(since, limit, null, cancellationToken);
         var next = last is null ? query.Since : CursorCodec.Encode(last);
-        return new CatalogSnapshotDto(await WithStock(changed, cancellationToken), deleted, next, hasMore);
+        return new CatalogSnapshotDto(await WithStock(changed, cancellationToken), deleted, next, hasMore, next);
     }
 
     private async Task<IReadOnlyList<PosVariantDto>> WithStock(IReadOnlyList<PosVariantDto> items, CancellationToken cancellationToken)

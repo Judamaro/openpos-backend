@@ -80,6 +80,7 @@ internal sealed class SessionViewBuilder(
             session.ClosedAt,
             hidden ? null : session.ExpectedCash,
             hidden ? null : session.CashDifference,
+            hidden ? null : session.DifferenceBeforeLateSync,
             session.ClosingNote,
             session.ApprovedBy,
             hidden,

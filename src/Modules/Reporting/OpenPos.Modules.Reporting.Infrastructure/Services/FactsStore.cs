@@ -50,8 +50,71 @@ internal sealed class FactsStore(IDbSession session, ReportingDbContext context)
            SET method_name = EXCLUDED.method_name, amount = f.amount + EXCLUDED.amount, payment_count = f.payment_count + EXCLUDED.payment_count
         """;
 
+    /// <summary>The days a range locks one by one; a longer range takes the lock of all the days instead.</summary>
+    private const int MaxDayLocks = 62;
+
+    private const string AllDaysKey = "reporting:facts:all";
+
     /// <inheritdoc />
-    public async Task AddSaleAsync(FactSet facts, CancellationToken cancellationToken)
+    public async Task LockRangeAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        if (to.DayNumber - from.DayNumber + 1 > MaxDayLocks)
+        {
+            await session.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", new { key = AllDaysKey }, cancellationToken);
+            return;
+        }
+
+        // The all-days lock is taken shared by every writer, so a long rebuild (exclusive on it) waits for them and holds them back.
+        await session.ExecuteAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", new { key = AllDaysKey }, cancellationToken);
+        for (var day = from; day <= to; day = day.AddDays(1))
+        {
+            await session.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", new { key = DayKey(day) }, cancellationToken);
+        }
+    }
+
+    /// <summary>The key of the advisory lock of a business day.</summary>
+    /// <param name="day">The day.</param>
+    /// <returns>The key.</returns>
+    internal static string DayKey(DateOnly day) => $"reporting:facts:{day:yyyy-MM-dd}";
+
+    private async Task LockDaysSharedAsync(IEnumerable<DateOnly> days, CancellationToken cancellationToken)
+    {
+        var ordered = days.Distinct().Order().ToList();
+        if (ordered.Count == 0)
+        {
+            return;
+        }
+
+        await session.ExecuteAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", new { key = AllDaysKey }, cancellationToken);
+        foreach (var day in ordered)
+        {
+            await session.ExecuteAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", new { key = DayKey(day) }, cancellationToken);
+        }
+    }
+
+    /// <summary>Claims the record of a sale; false when it exists already. Runs under the day locks of the caller.</summary>
+    private async Task<bool> ClaimAsync(FactProjection projection, CancellationToken cancellationToken) =>
+        await session.ExecuteAsync(
+            "INSERT INTO reporting.fact_projections (sale_id, kind) VALUES (@SaleId, @Kind) ON CONFLICT DO NOTHING",
+            new { projection.SaleId, Kind = KindName(projection.Kind) },
+            cancellationToken) > 0;
+
+    private static string KindName(FactProjectionKind kind) => kind == FactProjectionKind.Completed ? "COMPLETED" : "VOIDED";
+
+    /// <inheritdoc />
+    public async Task<bool> AddSaleAsync(Guid saleId, FactSet facts, CancellationToken cancellationToken)
+    {
+        await LockDaysSharedAsync(facts.Sales.Select(row => row.Date).Concat(facts.Payments.Select(row => row.Date)), cancellationToken);
+        if (!await ClaimAsync(new FactProjection(saleId, FactProjectionKind.Completed), cancellationToken))
+        {
+            return false;
+        }
+
+        await WriteSaleAsync(facts, cancellationToken);
+        return true;
+    }
+
+    private async Task WriteSaleAsync(FactSet facts, CancellationToken cancellationToken)
     {
         foreach (var row in facts.Sales)
         {
@@ -65,7 +128,21 @@ internal sealed class FactsStore(IDbSession session, ReportingDbContext context)
     }
 
     /// <inheritdoc />
-    public async Task AddVoidAsync(IReadOnlyList<SalesVoidFact> sales, IReadOnlyList<PaymentVoidFact> payments, CancellationToken cancellationToken)
+    public async Task<bool> AddVoidAsync(Guid saleId, IReadOnlyList<SalesVoidFact> sales, IReadOnlyList<PaymentVoidFact> payments, CancellationToken cancellationToken)
+    {
+        await LockDaysSharedAsync(
+            sales.SelectMany(row => new[] { row.SaleDate, row.VoidDate }).Concat(payments.SelectMany(row => new[] { row.SaleDate, row.VoidDate })),
+            cancellationToken);
+        if (!await ClaimAsync(new FactProjection(saleId, FactProjectionKind.Voided), cancellationToken))
+        {
+            return false;
+        }
+
+        await WriteVoidAsync(sales, payments, cancellationToken);
+        return true;
+    }
+
+    private async Task WriteVoidAsync(IReadOnlyList<SalesVoidFact> sales, IReadOnlyList<PaymentVoidFact> payments, CancellationToken cancellationToken)
     {
         foreach (var row in sales)
         {
@@ -87,15 +164,28 @@ internal sealed class FactsStore(IDbSession session, ReportingDbContext context)
             await context.PaymentVoidFacts.AsNoTracking().Where(fact => (fact.SaleDate >= from && fact.SaleDate <= to) || (fact.VoidDate >= from && fact.VoidDate <= to)).ToListAsync(cancellationToken));
 
     /// <inheritdoc />
-    public async Task ReplaceAsync(DateOnly from, DateOnly to, FactSnapshot snapshot, CancellationToken cancellationToken)
+    public async Task ReplaceAsync(DateOnly from, DateOnly to, FactSnapshot snapshot, IReadOnlyList<FactProjection> projections, CancellationToken cancellationToken)
     {
         var range = new { from = Date(from), to = Date(to) };
         await session.ExecuteAsync("DELETE FROM reporting.sales_daily_facts WHERE date >= @from AND date <= @to", range, cancellationToken);
         await session.ExecuteAsync("DELETE FROM reporting.payments_daily_facts WHERE date >= @from AND date <= @to", range, cancellationToken);
         await session.ExecuteAsync("DELETE FROM reporting.sales_void_facts WHERE (sale_date >= @from AND sale_date <= @to) OR (void_date >= @from AND void_date <= @to)", range, cancellationToken);
         await session.ExecuteAsync("DELETE FROM reporting.payments_void_facts WHERE (sale_date >= @from AND sale_date <= @to) OR (void_date >= @from AND void_date <= @to)", range, cancellationToken);
-        await AddSaleAsync(new FactSet(snapshot.Sales, snapshot.Payments), cancellationToken);
-        await AddVoidAsync(snapshot.SalesVoids, snapshot.PaymentVoids, cancellationToken);
+        await LockDaysSharedAsync(snapshot.Sales.Select(row => row.Date).Concat(snapshot.Payments.Select(row => row.Date)), cancellationToken);
+        await WriteSaleAsync(new FactSet(snapshot.Sales, snapshot.Payments), cancellationToken);
+        await LockDaysSharedAsync(
+            snapshot.SalesVoids.SelectMany(row => new[] { row.SaleDate, row.VoidDate }).Concat(snapshot.PaymentVoids.SelectMany(row => new[] { row.SaleDate, row.VoidDate })),
+            cancellationToken);
+        await WriteVoidAsync(snapshot.SalesVoids, snapshot.PaymentVoids, cancellationToken);
+
+        // The records of everything the rebuild accounts for: an event of these sales that is consumed later finds its record and writes nothing.
+        foreach (var projection in projections)
+        {
+            await session.ExecuteAsync(
+                "INSERT INTO reporting.fact_projections (sale_id, kind) VALUES (@SaleId, @Kind) ON CONFLICT DO NOTHING",
+                new { projection.SaleId, Kind = KindName(projection.Kind) },
+                cancellationToken);
+        }
     }
 
     private static DateTime Date(DateOnly date) => date.ToDateTime(TimeOnly.MinValue);

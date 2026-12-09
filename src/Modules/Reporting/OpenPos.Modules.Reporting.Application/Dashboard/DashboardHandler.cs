@@ -21,6 +21,8 @@ namespace OpenPos.Modules.Reporting.Application.Dashboard;
 /// <param name="clock">The clock.</param>
 /// <param name="backups">The backup status of the installation.</param>
 /// <param name="audit">The audit trail.</param>
+/// <param name="syncConflicts">The figures of the sync conflict inbox.</param>
+/// <param name="incompleteData">Finds the terminals with offline operations still pending (OFF-04 RN-4).</param>
 internal sealed class DashboardHandler(
     IReportQueries queries,
     ISalesFactsSource source,
@@ -36,7 +38,9 @@ internal sealed class DashboardHandler(
     DashboardCache cache,
     IClock clock,
     IBackupHealthReader backups,
-    IAuditLog audit) : IQueryHandler<DashboardQuery, DashboardDto>
+    IAuditLog audit,
+    ISyncConflictStats syncConflicts,
+    IncompleteDataService incompleteData) : IQueryHandler<DashboardQuery, DashboardDto>
 {
     private static readonly string[] Metrics = ["sales_count", "units", "net", "total", "cost"];
 
@@ -55,37 +59,32 @@ internal sealed class DashboardHandler(
             return ReportingErrors.SetupRequired();
         }
 
+        Result<IReadOnlyList<Guid>> asked = BranchSelection.Parse(query.BranchIds);
+        if (asked.IsFailure)
+        {
+            return asked.Error;
+        }
+
         var scope = await branchScope.ResolveAsync(actor.UserId ?? Guid.Empty, PermissionCodes.ReportsDashboardRead, cancellationToken);
-        if (!scope.HasAny)
+        Result<BranchSelection> selection = BranchSelection.Resolve(asked.Value, scope, PermissionCodes.ReportsDashboardRead);
+        if (selection.IsFailure)
         {
-            return ReportingErrors.NoBranchAccess(PermissionCodes.ReportsDashboardRead);
+            return selection.Error;
         }
 
-        IReadOnlyList<Guid>? branchIds;
-        if (query.BranchId is { } requested)
-        {
-            if (!scope.Covers(requested))
-            {
-                return ReportingErrors.BranchNotAllowed(PermissionCodes.ReportsDashboardRead);
-            }
-
-            branchIds = [requested];
-        }
-        else
-        {
-            branchIds = scope.AllBranches ? null : scope.BranchIds;
-        }
+        var branchIds = selection.Value.BranchIds;
+        var branchFilter = selection.Value.Requested is { Count: 1 } single ? single[0] : (Guid?)null;
 
         var scopeIds = branchIds ?? [.. (await branches.ListAsync(cancellationToken)).Select(branch => branch.Id)];
         var withMargin = permissions.Has(PermissionCodes.ReportsMarginRead);
-        var key = string.Join('|', period, string.Join(',', scopeIds.Order()), query.BranchId?.ToString() ?? "-", PermissionSetKey(actor.Permissions), withMargin);
+        var key = string.Join('|', period, string.Join(',', scopeIds.Order()), branchFilter?.ToString() ?? "-", PermissionSetKey(actor.Permissions), withMargin);
         return await cache.GetOrCreateAsync(key, async () =>
         {
-            var built = await BuildAsync(period, query.BranchId, branchIds, withMargin, business, cancellationToken);
+            var built = await BuildAsync(period, branchFilter, branchIds, withMargin, business, cancellationToken);
             if (withMargin)
             {
                 // The margin is a sensitive figure (Annex A): whoever gets it fresh is on the audit trail.
-                await audit.RecordAsync(new AuditEntry("reports.margin.read", "dashboard", period, After: new { period, branch_id = query.BranchId }), cancellationToken);
+                await audit.RecordAsync(new AuditEntry("reports.margin.read", "dashboard", period, After: new { period, branch_id = branchFilter, branch_ids = branchIds }), cancellationToken);
             }
 
             return built;
@@ -141,7 +140,7 @@ internal sealed class DashboardHandler(
 
             var net = sale.Lines.Sum(line => line.NetAmount);
             live = live.Plus(1, sale.Lines.Sum(line => line.Quantity), net, sale.Lines.Sum(line => line.Total), sale.Lines.Sum(line => decimal.Round((line.UnitCost ?? 0m) * line.Quantity, 4, MidpointRounding.AwayFromZero)));
-            var hour = calendar.HourOf(sale.CompletedAt);
+            var hour = calendar.HourOf(sale.SaleAt);
             var current = hours.GetValueOrDefault(hour);
             hours[hour] = (current.Count + 1, current.Net + net);
             foreach (var line in sale.Lines)
@@ -188,7 +187,9 @@ internal sealed class DashboardHandler(
         var differences = await cash.GetDifferencesAsync(calendar.StartOf(weekStart), now.AddMinutes(1), branchIds, cancellationToken);
         var alerts = await stock.CountActiveAsync(branchIds, cancellationToken);
         var backupHealth = await backups.GetAsync(cancellationToken);
+        var overdueConflicts = await syncConflicts.CountOverdueAsync(now, cancellationToken);
 
+        var incomplete = await incompleteData.FindAsync(branchIds, calendar.StartOf(today.AddDays(1)), cancellationToken);
         return new DashboardDto(
             business.BaseCurrency,
             period,
@@ -206,7 +207,9 @@ internal sealed class DashboardHandler(
             withMargin ? new DashboardMarginDto(all.Cost, all.Net - all.Cost, Percent(all.Net - all.Cost, all.Net)) : null,
             backupHealth.Overdue,
             backupHealth.LastSuccessfulAt,
-            now);
+            overdueConflicts,
+            now,
+            incomplete);
     }
 
     private static ReportParameters Spec(ReportKind kind, DateOnly from, DateOnly to, IReadOnlyList<string> dimensions, IReadOnlyList<string> metrics, IReadOnlyList<Guid>? branchIds) =>

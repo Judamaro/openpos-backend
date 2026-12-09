@@ -24,4 +24,14 @@ public static class TerminalErrors
     /// <summary>The pairing code is wrong, expired, used or points to an inactive register.</summary>
     /// <returns>PAIRING_CODE_INVALID.</returns>
     public static Error PairingCodeInvalid() => Error.From(ErrorCodes.PairingCodeInvalid, detail: "The pairing code is invalid, expired or already used");
+
+    /// <summary>The terminal already holds the most ticket blocks it may have unused.</summary>
+    /// <returns>TICKET_BLOCK_LIMIT.</returns>
+    public static Error TicketBlockLimit() =>
+        Error.From(ErrorCodes.TicketBlockLimit, detail: $"The terminal already holds {TicketNumberBlock.MaxOpenPerTerminal} ticket blocks that are not used up");
+
+    /// <summary>The ticket number of an offline sale cannot be taken from a block of the terminal.</summary>
+    /// <param name="detail">Why the number is refused.</param>
+    /// <returns>TICKET_NUMBER_INVALID.</returns>
+    public static Error TicketNumberInvalid(string detail) => Error.From(ErrorCodes.TicketNumberInvalid, detail: detail);
 }

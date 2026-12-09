@@ -11,6 +11,7 @@ internal sealed class SetupGateMiddleware(RequestDelegate next)
         "/api/v1/setup",
         "/api/v1/auth",
         "/health",
+        "/api/v1/health",
         "/docs",
         "/api/v1/openapi.json",
         "/api/v1/system/version",

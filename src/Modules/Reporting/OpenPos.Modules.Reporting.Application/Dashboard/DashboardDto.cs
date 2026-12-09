@@ -7,7 +7,7 @@ namespace OpenPos.Modules.Reporting.Application.Dashboard;
 /// <param name="Period">The period requested.</param>
 /// <param name="From">First day of the period.</param>
 /// <param name="To">Last day of the period (today).</param>
-/// <param name="BranchId">The branch asked for, or null for all the branches of the caller.</param>
+/// <param name="BranchId">The branch asked for when exactly one was, or null (all the branches of the caller, or several).</param>
 /// <param name="Kpis">Headline figures.</param>
 /// <param name="Comparison">Comparison with the previous week.</param>
 /// <param name="SalesByHour">Today's sales by hour.</param>
@@ -19,7 +19,9 @@ namespace OpenPos.Modules.Reporting.Application.Dashboard;
 /// <param name="Margin">Gross margin, null without <c>reports.margin.read</c>.</param>
 /// <param name="BackupOverdue">True when no backup succeeded in the last 48 hours (SEG-02 RN-6).</param>
 /// <param name="LastBackupAt">When the last successful backup finished, or null when there is none.</param>
+/// <param name="SyncConflictsOverdue">How many offline sync conflicts have been OPEN for more than 48 hours (OFF-03 RN-6).</param>
 /// <param name="GeneratedAt">When the figures were computed (they may be up to 60 seconds old).</param>
+/// <param name="Incomplete">The active terminals with offline operations still pending (OFF-04 RN-4; empty when none).</param>
 public sealed record DashboardDto(
     string Currency,
     string Period,
@@ -37,4 +39,6 @@ public sealed record DashboardDto(
     DashboardMarginDto? Margin,
     bool BackupOverdue,
     DateTimeOffset? LastBackupAt,
-    DateTimeOffset GeneratedAt);
+    int SyncConflictsOverdue,
+    DateTimeOffset GeneratedAt,
+    IReadOnlyList<IncompleteDataDto> Incomplete);

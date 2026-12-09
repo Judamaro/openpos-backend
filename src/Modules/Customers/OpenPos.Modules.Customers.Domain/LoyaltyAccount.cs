@@ -7,4 +7,5 @@ namespace OpenPos.Modules.Customers.Domain;
 /// <param name="IsSystem">Whether this is the system customer "Consumidor final".</param>
 /// <param name="IsAnonymized">Whether the personal data was erased.</param>
 /// <param name="Balance">The points of the customer; it can be negative after the void of a sale whose points were already spent.</param>
-public sealed record LoyaltyAccount(Guid CustomerId, bool IsSystem, bool IsAnonymized, int Balance);
+/// <param name="IsArchived">Whether the customer was merged into another one: it neither earns nor redeems points.</param>
+public sealed record LoyaltyAccount(Guid CustomerId, bool IsSystem, bool IsAnonymized, int Balance, bool IsArchived = false);

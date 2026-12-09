@@ -15,6 +15,21 @@ public interface ICashSessionRepository
     /// <summary><c>SELECT ... FOR UPDATE</c> through EF (tracked): waits for the sales in flight and for other closers/movements.</summary>
     Task<CashSession?> LockAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The session for an operation that arrives from the offline queue (OFF-02 RN-9): locked <c>FOR SHARE</c> like an online sale while it is OPEN or
+    /// CLOSING, and tracked and locked <c>FOR UPDATE</c> once it is CLOSED, because the late sync rewrites its figures. Null when it does not exist.
+    /// </summary>
+    Task<CashSession?> LockForSyncAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Rewrites the expected amount (and the difference) of the stored totals of a CLOSED session after a late sync; a method without a row gets one counted at zero.</summary>
+    /// <param name="sessionId">The session.</param>
+    /// <param name="cashMethodId">The CASH method, or null when none is configured.</param>
+    /// <param name="cashExpected">The expected cash.</param>
+    /// <param name="nonCash">The expected amount of each other method.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <returns>A task that completes when the rows were written.</returns>
+    Task RewriteMethodTotalsAsync(Guid sessionId, Guid? cashMethodId, decimal cashExpected, IReadOnlyList<MethodExpected> nonCash, CancellationToken cancellationToken);
+
     /// <summary>The OPEN or CLOSING session of the register (not tracked), or null.</summary>
     Task<CashSession?> GetCurrentForRegisterAsync(Guid registerId, CancellationToken cancellationToken);
 
@@ -96,6 +111,12 @@ public interface IPaymentMethodRepository
     /// <returns>The row, or null when it does not exist.</returns>
     Task<PaymentMethod?> GetAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// <c>SELECT ... FOR UPDATE</c> of the method row, loaded tracked: the writes that make history of a method hold it <c>FOR SHARE</c>, so the history read
+    /// after this lock includes every write that could still commit with the old kind.
+    /// </summary>
+    Task<PaymentMethod?> LockMethodAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>Tells whether a method with that code already exists.</summary>
     /// <param name="code">Reason or method code.</param>
     /// <param name="exceptId">Identifier to ignore (the method being edited).</param>
@@ -121,6 +142,9 @@ public interface IPaymentMethodRepository
 
     /// <summary>Whether any ledger line references the method (it can then only be deactivated).</summary>
     Task<bool> IsUsedAsync(Guid methodId, CancellationToken cancellationToken);
+
+    /// <summary>Whether a ledger line, the totals or the cash method of a closing, or a declared count reference the method: its kind is then part of the history and cannot change.</summary>
+    Task<bool> HasHistoryAsync(Guid methodId, CancellationToken cancellationToken);
 
     /// <summary>The number of active CASH methods other than <paramref name="exceptId"/>.</summary>
     Task<int> CountOtherActiveCashMethodsAsync(Guid exceptId, CancellationToken cancellationToken);

@@ -8,13 +8,13 @@ internal sealed class MaintenanceModeMiddleware(RequestDelegate next)
 {
     private const int RetryAfterSeconds = 30;
 
-    /// <summary>Lets the request through unless maintenance mode is on and the path is neither a health check nor the version endpoint.</summary>
+    /// <summary>Lets the request through unless maintenance mode is on and the path is neither a health check (including <c>/api/v1/health</c>) nor the version endpoint.</summary>
     /// <param name="context">The HTTP context.</param>
     /// <param name="maintenance">Reports whether maintenance mode is on.</param>
     /// <returns>A task that completes when the request has been handled.</returns>
     public async Task InvokeAsync(HttpContext context, IMaintenanceModeProvider maintenance)
     {
-        if (context.Request.Path.StartsWithSegments("/health") || context.Request.Path.StartsWithSegments("/api/v1/system/version") || !await maintenance.IsActiveAsync(context.RequestAborted))
+        if (context.Request.Path.StartsWithSegments("/health") || context.Request.Path.StartsWithSegments("/api/v1/health") || context.Request.Path.StartsWithSegments("/api/v1/system/version") || !await maintenance.IsActiveAsync(context.RequestAborted))
         {
             await next(context);
             return;

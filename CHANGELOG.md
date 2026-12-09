@@ -7,6 +7,109 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+Phase 2, offline mode and synchronization: terminals keep selling without a connection and the server takes their queue back without duplicates. This is
+the server side only; the client application is not part of this repository.
+
+Breaking changes in the HTTP API: none for the existing endpoints (every change is a new endpoint, an optional parameter, an added field or a new error
+code). Notes for integrators: the reports and the dashboard now accept `branch_id` repeated or `all` (a single `branch_id` keeps working), report responses
+carry a new `incomplete` array, the dashboard carries `sync_conflicts_overdue`, the customer `status` can now be `ARCHIVED`, and the parameters saved
+with a queued export job keep the branch filter as a list (`BranchFilter`), and the audit entry of a margin report records `branch_ids_requested` (an array) instead of `branch_id`. In C#, `ReportRequest`, `InventoryValuationRequest` and `DashboardQuery`
+take `BranchIds` (a list of raw values) instead of `BranchId`. Migrations (forward-only, applied by `pos migrate`): Sync `Initial` and `Operations` (new `sync` schema),
+Organization `TicketBlocksAndHeartbeat` and `TicketBlockUsedNumbers`, Sales `CatalogSnapshotVersion` and `OfflineSales`, Cash `LateSync` and `ClosingCashMethod`, Reporting `FactProjections`. The new `Sync` module is
+registered in the API, the worker and the CLI.
+
+### Added
+
+- Offline bundle and numbering (OFF-01): `GET /health` (anonymous, no database, not rate limited, reachable in maintenance mode); the heartbeat takes
+  `client_time`, `pending_operations` and `oldest_pending_at` and answers `clock_skew_ms`; `POST /terminals/current/ticket-blocks` reserves a block of
+  consecutive ticket numbers of the register (`ticket_block_size`, 200 by default, 10 to 10,000, in `GET`/`PATCH /settings/sync`; at most two unused
+  blocks per terminal, `TICKET_BLOCK_LIMIT`); `GET /terminals/current/offline-bundle` returns the bundle (users with PIN hash and permissions, payment methods with
+  `offline_allowed`, business settings, catalog cursor; valid 24 hours) signed with ECDSA P-256 / SHA-256 over the exact bytes of the `bundle` string, and
+  `GET /sync/bundle-key` publishes the public key for the terminal to pin (`SYNC_SIGNING_KEY_NOT_CONFIGURED`, 503). The catalog snapshot returns `catalog_version`.
+  Audit actions `sync.ticket_block.issued` and `sync.offline_bundle.issued`.
+- Idempotent push and pull (OFF-02): `POST /sync/push` (authenticated by the device token) applies 1 to 100 operations under a per-terminal advisory lock in
+  `op_id` order, each in its own transaction, with a result per operation (`APPLIED`, `DUPLICATE`, `CONFLICT`, `REJECTED`) stored by `op_id`. Types:
+  `sale.completed_offline` (the document of the terminal is stored as charged, validated for coherence and recalculated to detect a mismatch; stock with `offline_origin`,
+  modifiers, loyalty points, `sale.completed` with `offline_origin: true`), `customer.created_offline` (merged by document through id aliases) and `cash.movement_offline`.
+  `issued_at` follows the client time, corrected when the measured skew is above 5 minutes; block or provisional ticket numbers (the server assigns the next real number);
+  sales and movements in a closed cash session are applied with `late_sync` and recompute the expected cash and the difference (audit `cash.session.late_sync`, event
+  `cash.session_late_synced`); operations older than 72 hours raise `sync.stale_operations_received`. `GET /sync/pull?since=` returns the catalog changes, the changed
+  customers, `bundle_changed` and an opaque cursor. Events `sync.batch_processed` and `sync.stale_operations_received`; error codes `TERMINAL_MISMATCH` and, in the results,
+  `UNKNOWN_OPERATION`, `SALE_INVALID`, `TICKET_NUMBER_INVALID`, `CASH_SESSION_INVALID`, `CUSTOMER_INVALID` and `OPERATION_FAILED` (an unexpected failure, answered but not stored so the same `op_id` can be sent again). New contracts `ISaleSyncApplier`,
+  `ICustomerSyncApplier`, `ICashSyncApplier` and `ITicketBlockService`.
+- Conflicts inbox (OFF-03): conflicts never block the queue (`TOTALS_MISMATCH`, `CUSTOMER_MISSING`, `COUPON_OVERUSE`, `CUSTOMER_DUPLICATE`), listed by `GET /sync/conflicts`
+  (`status`, `kind`, `terminal_id`, `overdue` after 48 hours) and read by `GET /sync/conflicts/{id}`; `POST /sync/conflicts/{id}/resolve` (`If-Match`, a note, audited as
+  `sync.conflict.resolved`) with `KEEP_CLIENT`, `KEEP_SERVER`, `MERGE` or `DISCARD` as each kind allows. `MERGE` moves the sales of the duplicate customer to the target
+  (`ICustomerMerge`, `ISaleCustomerReassignment`), leaves an alias and archives the duplicate. All of it under the `sync.conflicts.resolve` permission that Annex A already
+  had. Events `sync.conflict_detected` and `sync.conflict_resolved`; error codes `RESOLUTION_NOT_ALLOWED`, `CONFLICT_ALREADY_RESOLVED`, `MERGE_NOT_ALLOWED` and `PHONE_TAKEN`.
+- Multi-branch reports (OFF-04): sales, payments, margin, inventory valuation and the dashboard take `branch_id` repeated or `all` (a branch outside the caller's scope is 403);
+  the facts of an offline sale use the day of `issued_at` (also when the facts are rebuilt), so a late sale lands on its day; `GET /branches/sync-status` (`reports.sales.read`)
+  shows `last_sync_at`, `pending_operations` and `oldest_pending_at` per branch and terminal; reports and exports whose period includes the oldest pending operation of an
+  active terminal carry `incomplete` (CSV and PDF exports print it as a note); the dashboard has `sync_conflicts_overdue`.
+- Configuration: `Sync__BundleSigningKey` (ECDSA P-256 private key in PEM; `\n` may stand for newlines), passed to the API container by `docker-compose.yml` as
+  `SYNC__BUNDLESIGNINGKEY` (documented in `.env.example`). The API logs a warning at startup when it is missing or invalid. Error titles in Spanish and English for every
+  new code, now checked by `ErrorTitlesTests`.
+- Documentation and verification (O5): the README section "Offline and sync" (bundle format and signature, `pin_hash`, ticket blocks, push and pull contracts, rules for the client,
+  conflicts, multi-branch reports and `incomplete`); `samples/pricing-golden/pricing-cases.json`, the 295 POS-04 golden cases for client totals engines, kept identical to the
+  test file by a test; property tests of the idempotency of the push (shuffled, duplicated and repeated lots leave the same state), clock skew boundary tests, the missing rows of
+  the conflict policy, a load test (10 terminals pushing 500 sales each, about 20 seconds, nothing lost or duplicated) and OpenAPI tests for the new endpoints and the five
+  reports; the OpenAPI summaries of payments, margin, inventory valuation and dashboard now describe `branch_id` and `incomplete`.
+
+### Changed
+
+- `CustomerStatus` has a new value, `ARCHIVED`, for a duplicate customer merged into another one (it keeps its id and its history and can no longer be changed or merged).
+- `branch_id` of the reports and the dashboard is a repeatable query parameter (see above); the export job parameters keep the branch filter as a list and the margin audit entry records `branch_ids_requested`.
+- The heartbeat answers `clock_skew_ms` and terminal listings show `clock_skew_ms`, `pending_operations` and `oldest_pending_at`.
+
+- Review of the offline block (stricter and safer, none of it breaks the endpoints):
+  - Offline sales: the payments must add up to exactly `total + rounding_adjustment` (over- and underpayments are `SALE_INVALID`), `rounding_adjustment` must be zero without a cash
+    payment and be smaller than the total otherwise (a cash sale charged under other settings, for example a cash rounding increment that changed after the bundle was issued, is applied
+    as charged and opens a `TOTALS_MISMATCH` whose `server_version` carries the expected `rounding_adjustment`, merged with the totals when they differ too); card numbers anywhere in an offline sale, customer or cash movement are `REJECTED SENSITIVE_DATA_REJECTED`
+    (the push payload was not scanned before); the coupon is locked before the stock, as in the online sale; a coupon that is expired and also used up reports `COUPON_OVERUSE`.
+  - Push: new error codes `OP_ID_CONFLICT` (an `op_id` already used by another terminal; not stored, nothing of the other terminal is returned) and `SYNC_BUSY` (`503` with `Retry-After`).
+    A rejection that cannot be recorded, and a sale whose customer was created by a failed operation of the same batch, answer `OPERATION_FAILED` (retry) instead of a definitive result.
+    The push is bounded per instance and the wait for the lock of a terminal is bounded: new settings `Sync__MaxConcurrentPushes` (16), `Sync__PushQueueTimeoutSeconds` (10) and
+    `Sync__BatchLockTimeoutSeconds` (30). A terminal revoked while its batch waited is `401`; a failure publishing the events of the batch no longer hides the results.
+  - Pull: a commit-safe watermark keeps the cursors from skipping rows whose transaction commits late. It is the earlier of the instant of the pull and the start of the oldest
+    transaction in flight that holds a transaction id (`pg_stat_activity`, visible to the role of the application for its own sessions), minus `Sync__PullSafetyLagSeconds` (5),
+    which is only the margin for the clock skew between the application (it stamps `updated_at`) and the database; it applies to the catalog and the customers. A long transaction
+    holds changes back until it ends; a writer of another database role is invisible to it and only the margin covers it.
+  - Push: operations are applied by the millisecond timestamp of their `op_id` (UUID v7) and, inside the same millisecond, in the order of the body (the random bits of the id do
+    not order anything); results stay in body order.
+  - Customers: aliases follow the customer that stays (a MERGE repoints the aliases that ended at the duplicate and the lookup follows chains, at most 8 hops); a customer created
+    offline with the document of a merged customer resolves to the survivor; a merge is refused (`MERGE_NOT_ALLOWED`) when the duplicate has any store-credit or loyalty-ledger entry, not only a
+    balance; a MERGE without `merge_target_id` is `400 VALIDATION_FAILED` on `merge_target_id` when the default match no longer holds the colliding phone or e-mail; a merge and an offline sale in flight for the duplicate lock the customer row, so no sale is left on the archived customer; an `ARCHIVED` customer cannot be given to
+    a sale (`400 VALIDATION_FAILED`, `customer_id`) nor take store-credit charges, adjustments or loyalty earn and redeem (the void of a past sale still reverses).
+  - The offline bundle leaves out the users that are locked at that moment. A cash session now records the cash method its closing totals were written with
+    (`cash_sessions.closing_cash_method_id`), and a late sync rewrites that row even if another cash method is the default now (sessions closed before the column existed
+    keep the previous way of choosing it).
+  - Locks: every sale takes the customer row (`FOR UPDATE`), then the coupon, then the stock, online (`complete`, last layaway payment) and offline alike; the offline path used to
+    take a weaker customer lock that two concurrent sales of one customer upgraded into a deadlock.
+  - Audit: the entries written while an offline operation is applied (`customers.customer.created`, `cash.movement.recorded`, `cash.session.late_sync`) carry the `terminal_id` of the
+    pushing device and `source: "offline_sync"`, and `operator_claimed_by_terminal: true` when they name a user, because the push only authenticates the device (ADR 0017, decision 6).
+  - Reporting: the facts of a day are written under a shared advisory lock of the day and the rebuild (nightly verification) holds it exclusively while it reads and replaces, so a late
+    offline sale cannot be deleted by a rebuild that missed it. A new table `reporting.fact_projections` records the sales and voids already projected: a repair writes the records
+    of what it rebuilt and the consumers skip a sale that has its record, so a repair followed by the event of a sale it already counted does not count it twice.
+
+### Upgrade notes
+
+- Facts of sales with `offline_origin` that were completed online before this version: the facts now count a sale with `offline_origin = true` on the day of `issued_at`. For a sale
+  completed through `POST /sales/{id}/complete` that is the same day as before (the completion sets `issued_at`), but a **layaway** created with `offline_origin = true` keeps the
+  `issued_at` of its creation, so its facts would move to that day. To refresh them, find the oldest such sale with
+  `SELECT min(least(issued_at, completed_at)) FROM sales.sales, organization.business_settings AS business WHERE offline_origin AND completed_at IS NOT NULL AND (issued_at AT TIME ZONE business.timezone)::date <> (completed_at AT TIME ZONE business.timezone)::date;`
+  (the two instants are compared as dates in the business time zone, `organization.business_settings.timezone`, the zone the facts use; the start of the range is the business date, in that same
+  time zone, of the instant returned) and run the facts verification once over that range (there is no separate CLI command; the nightly job repairs the last `Reporting__VerificationDays` days): set
+  `Reporting__VerificationDays` to the number of days since that date, restart the worker, let the 07:30 UTC run repair the facts, and set it back. Installations that never sent
+  `offline_origin` through the API have nothing to do.
+- Offline selling needs `Sync__BundleSigningKey`: `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt` (see `.env.example` for the one-line form).
+  Without it the API starts, logs a warning and answers `503 SYNC_SIGNING_KEY_NOT_CONFIGURED` to the bundle and the public key. Keep a copy outside the server: terminals pin the
+  public key when they are paired, so changing the key means pairing them again.
+- The bundle carries the Argon2id hashes of the PINs of the users that can sell or open a cash session (the accepted risk of ADR 0017); revoke a lost terminal at once and reset the
+  PINs of its users.
+- Ticket blocks leave gaps in the numbering of a register for the numbers a terminal does not use. A fiscal plugin that requires continuity must define its own sub-ranges.
+- `sync_conflicts_overdue` and the conflicts inbox are global: conflicts have no branch, so a restricted user with `sync.conflicts.resolve` sees all of them.
+- API and worker must be upgraded together.
+
 ## [0.5.0] - 2026-12-07
 
 Phase 2, integrations: event webhooks with signed deliveries, retries and a dead-letter queue, and out-of-process plugins installed from

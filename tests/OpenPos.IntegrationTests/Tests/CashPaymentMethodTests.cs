@@ -127,6 +127,67 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
     }
 
     [Fact]
+    public async Task The_kind_of_a_method_with_payments_is_fixed_but_an_unused_one_can_change_it()
+    {
+        var admin = await CreateAdminClientAsync();
+        var cashier = await CreateCashierClientAsync();
+        var unused = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Bono", kind = "VOUCHER" }));
+        var session = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
+        await SellByCardAsync(session, 5000m);
+
+        // A late sync rewrites the closing totals by method: a method that changed kind would be both the cash row and a non-cash row.
+        Assert.Equal((HttpStatusCode.Conflict, "INVALID_STATE"), await FailureAsync(await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Card}", new { kind = "CASH" }, "\"1\"")));
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Card}", new { name = "Tarjeta" }, "\"1\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(admin, $"/api/v1/payment-methods/{unused}", new { kind = "OTHER" }, "\"1\"")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_method_only_declared_at_closing_keeps_its_kind_while_the_declaration_remains()
+    {
+        var admin = await CreateAdminClientAsync();
+        var cashier = await CreateCashierClientAsync();
+        var gift = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Bono", kind = "VOUCHER" }));
+        var session = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
+        Assert.Equal(HttpStatusCode.OK, (await StartClosingAsync(cashier.Client, session)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await DeclareAsync(cashier.Client, session, "50000.0000", methodCounts: new[] { new { method_id = gift, amount = "0.0000" } })).StatusCode);
+
+        Assert.Equal((HttpStatusCode.Conflict, "INVALID_STATE"), await FailureAsync(await PatchAsync(admin, $"/api/v1/payment-methods/{gift}", new { kind = "CASH" }, "\"1\"")));
+    }
+
+    [Fact]
+    public async Task A_ledger_line_that_carries_a_kind_the_method_no_longer_has_is_refused()
+    {
+        var admin = await CreateAdminClientAsync();
+        var cashier = await CreateCashierClientAsync();
+        var gift = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Bono", kind = "VOUCHER" }));
+        var session = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
+
+        // The kind changed after the sale resolved it: the line it would write is stale and the write fails instead of creating mixed history.
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(admin, $"/api/v1/payment-methods/{gift}", new { kind = "OTHER" }, "\"1\"")).StatusCode);
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(session, Guid.CreateVersion7(), [new SalePaymentEntry(gift, PaymentMethodKind.Voucher, 1000m, null, 0m)])));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM cash.cash_session_entries WHERE payment_method_id = @id", ("id", gift)));
+    }
+
+    [Fact]
+    public async Task A_refund_of_a_payment_taken_before_its_method_changed_kind_is_still_recorded()
+    {
+        var admin = await CreateAdminClientAsync();
+        var cashier = await CreateCashierClientAsync();
+        var drawer = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "drawer2", name = "Caja 2", kind = "CASH" }));
+        var session = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
+        var saleId = Guid.CreateVersion7();
+        Assert.True((await WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(session, saleId, [new SalePaymentEntry(drawer, PaymentMethodKind.Cash, 1000m, 1000m, 0m)]))).IsSuccess);
+
+        // A kind changed before kinds were fixed (the upgrade): the void gives the payment back with the kind it was taken with.
+        await ExecuteSqlAsync("UPDATE cash.payment_methods SET kind = 'OTHER' WHERE id = @id", ("id", drawer));
+
+        Assert.True((await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(session, saleId, [new SaleRefundEntry(drawer, PaymentMethodKind.Cash, 1000m)]))).IsSuccess);
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(session, Guid.CreateVersion7(), [new SalePaymentEntry(drawer, PaymentMethodKind.Cash, 500m, 500m, 0m)])));
+    }
+
+    [Fact]
     public async Task The_last_active_cash_method_cannot_be_deactivated_changed_or_deleted()
     {
         var admin = await CreateAdminClientAsync();

@@ -19,6 +19,7 @@ public sealed class ReportingModuleInstaller : IModuleInstaller
         services.AddScoped<IReportQueries, ReportQueries>();
         services.AddScoped<IExportJobReader, ExportJobStore>();
         services.AddScoped<ExportJobStore>();
+        services.AddScoped<IncompleteDataService>();
         services.AddScoped<ReportService>();
         services.AddScoped<ReportAccess>();
         services.AddScoped<FactsRebuilder>();

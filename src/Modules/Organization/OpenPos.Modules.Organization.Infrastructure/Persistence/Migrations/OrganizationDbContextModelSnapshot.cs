@@ -467,6 +467,10 @@ namespace OpenPos.Modules.Organization.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("app_version");
 
+                    b.Property<long?>("ClockSkewMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clock_skew_ms");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -491,9 +495,19 @@ namespace OpenPos.Modules.Organization.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<DateTimeOffset?>("OldestPendingAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("oldest_pending_at");
+
                     b.Property<DateTimeOffset>("PairedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("paired_at");
+
+                    b.Property<int>("PendingOperations")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("pending_operations");
 
                     b.Property<string>("Platform")
                         .IsRequired()
@@ -576,6 +590,85 @@ namespace OpenPos.Modules.Organization.Infrastructure.Persistence.Migrations
                     b.ToTable("terminal_pairing_codes", "organization");
                 });
 
+            modelBuilder.Entity("OpenPos.Modules.Organization.Domain.TicketNumberBlock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("ExhaustedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("exhausted_at");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("prefix");
+
+                    b.Property<long>("RangeFrom")
+                        .HasColumnType("bigint")
+                        .HasColumnName("range_from");
+
+                    b.Property<long>("RangeTo")
+                        .HasColumnType("bigint")
+                        .HasColumnName("range_to");
+
+                    b.Property<Guid>("RegisterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("register_id");
+
+                    b.Property<Guid>("TerminalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("terminal_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.PrimitiveCollection<long[]>("UsedNumbers")
+                        .IsRequired()
+                        .HasColumnType("bigint[]")
+                        .HasColumnName("used_numbers");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ticket_number_blocks");
+
+                    b.HasIndex("TerminalId")
+                        .HasDatabaseName("ix_ticket_number_blocks_terminal_id");
+
+                    b.HasIndex("RegisterId", "RangeFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ticket_number_blocks_register_id_range_from");
+
+                    b.ToTable("ticket_number_blocks", "organization", t =>
+                        {
+                            t.HasCheckConstraint("ck_ticket_number_blocks_range", "range_from >= 1 AND range_to >= range_from");
+                        });
+                });
+
             modelBuilder.Entity("OpenPos.Modules.Organization.Domain.BusinessSettings", b =>
                 {
                     b.HasOne("OpenPos.Modules.Organization.Domain.CurrencyEntry", null)
@@ -634,6 +727,23 @@ namespace OpenPos.Modules.Organization.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_terminal_pairing_codes_registers_register_id");
+                });
+
+            modelBuilder.Entity("OpenPos.Modules.Organization.Domain.TicketNumberBlock", b =>
+                {
+                    b.HasOne("OpenPos.Modules.Organization.Domain.Register", null)
+                        .WithMany()
+                        .HasForeignKey("RegisterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ticket_number_blocks_registers_register_id");
+
+                    b.HasOne("OpenPos.Modules.Organization.Domain.Terminal", null)
+                        .WithMany()
+                        .HasForeignKey("TerminalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ticket_number_blocks_terminals_terminal_id");
                 });
 #pragma warning restore 612, 618
         }

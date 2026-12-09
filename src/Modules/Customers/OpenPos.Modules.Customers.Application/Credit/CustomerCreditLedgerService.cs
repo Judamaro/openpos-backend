@@ -88,9 +88,9 @@ internal sealed class CustomerCreditLedgerService(ICustomerCreditRepository cred
             return CustomerErrors.CreditCustomerRequired();
         }
 
-        if (account.IsAnonymized || !account.Enabled)
+        if (account.IsAnonymized || account.IsArchived || !account.Enabled)
         {
-            return CustomerErrors.CreditNotAllowed(account.IsAnonymized ? "An anonymized customer cannot receive store credit" : "The customer does not have credit enabled");
+            return CustomerErrors.CreditNotAllowed(account.IsAnonymized ? "An anonymized customer cannot receive store credit" : account.IsArchived ? "A merged (archived) customer cannot receive store credit" : "The customer does not have credit enabled");
         }
 
         var balanceAfter = account.Balance - amount;

@@ -64,8 +64,9 @@ internal static class TerminalEndpoints
             .RequirePermission(PermissionCodes.SettingsBranchesManage);
 
         endpoints.MapPost("/terminals/current/heartbeat", async (HttpRequest request, HeartbeatRequest? body, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new TerminalHeartbeatCommand(request.Headers[DeviceTokenHeader].ToString(), body?.AppVersion), ct)).ToHttpResult())
-            .WithTags("Terminals").WithSummary("The terminal reports it is alive (authenticated with X-Device-Token)")
+                (await dispatcher.Send(new TerminalHeartbeatCommand(request.Headers[DeviceTokenHeader].ToString(), body?.AppVersion, body is null ? null : new HeartbeatReport(body.ClientTime, body.PendingOperations, body.OldestPendingAt)), ct)).ToHttpResult())
+            .WithTags("Terminals").WithSummary("The terminal reports it is alive (authenticated with X-Device-Token); optional client_time, pending_operations (zero or greater) and oldest_pending_at are stored, and the answer carries clock_skew_ms (client_time minus server time)")
+            .WithErrorCodes(ErrorCodes.ValidationFailed, ErrorCodes.Unauthenticated)
             .AllowAnonymousPublic();
     }
 }

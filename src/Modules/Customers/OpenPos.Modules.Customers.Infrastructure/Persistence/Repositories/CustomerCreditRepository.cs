@@ -61,8 +61,12 @@ internal sealed class CustomerCreditRepository(CustomersDbContext db, IDbSession
             $"SELECT c.id, c.is_system, c.status, c.credit_enabled, c.credit_limit, {BalanceSql} AS balance FROM customers.customers c WHERE c.id = @customerId",
             new { customerId },
             cancellationToken);
-        return row is null ? null : new CreditAccount(row.Id, row.IsSystem, row.Status == "ANONYMIZED", row.CreditEnabled, row.CreditLimit, row.Balance);
+        return row is null ? null : new CreditAccount(row.Id, row.IsSystem, row.Status == "ANONYMIZED", row.CreditEnabled, row.CreditLimit, row.Balance, row.Status == "ARCHIVED");
     }
+
+    /// <inheritdoc />
+    public Task<bool> HasEntriesAsync(Guid customerId, CancellationToken cancellationToken) =>
+        db.CreditEntries.AsNoTracking().AnyAsync(entry => entry.CustomerId == customerId, cancellationToken);
 
     /// <inheritdoc />
     public void Add(CustomerCreditEntry entry) => db.CreditEntries.Add(entry);

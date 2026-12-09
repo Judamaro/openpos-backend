@@ -87,7 +87,7 @@ internal sealed class ReportHandlers(ReportService service, IReportExportService
                         to = parameters.To,
                         group_by = parameters.GroupBy,
                         metrics = parameters.Metrics,
-                        branch_id = parameters.BranchFilter,
+                        branch_ids_requested = parameters.BranchFilter,
                         branch_ids = parameters.BranchIds,
                         basis = parameters.Basis == SalesBasis.SaleDate ? "sale_date" : "accounting_date",
                         format = string.IsNullOrWhiteSpace(format) ? "json" : format.ToLowerInvariant(),

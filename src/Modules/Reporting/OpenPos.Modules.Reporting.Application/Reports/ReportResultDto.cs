@@ -11,6 +11,7 @@ namespace OpenPos.Modules.Reporting.Application.Reports;
 /// <param name="Metrics">The metrics.</param>
 /// <param name="Data">One object per group: the dimension values (with <c>_name</c> for entities) and the metrics.</param>
 /// <param name="Totals">The metrics over the whole range, ignoring the dimensions.</param>
+/// <param name="Incomplete">The active terminals whose queued offline operations can still change the period (empty when none, always present).</param>
 public sealed record ReportResultDto(
     string Currency,
     DateOnly From,
@@ -19,4 +20,5 @@ public sealed record ReportResultDto(
     IReadOnlyList<string> GroupBy,
     IReadOnlyList<string> Metrics,
     IReadOnlyList<IReadOnlyDictionary<string, object?>> Data,
-    IReadOnlyDictionary<string, object?> Totals);
+    IReadOnlyDictionary<string, object?> Totals,
+    IReadOnlyList<IncompleteDataDto> Incomplete);

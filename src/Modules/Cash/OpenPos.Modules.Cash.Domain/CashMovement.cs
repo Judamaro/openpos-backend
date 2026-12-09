@@ -46,6 +46,9 @@ public sealed class CashMovement : Entity<Guid>
     /// <summary>Gets whether this is the withdrawal to the vault that the closing records by itself (CAJ-02 RN-5).</summary>
     public bool IsAutomatic { get; private set; }
 
+    /// <summary>Gets whether the movement reached a session that was already closed (it was recorded offline, OFF-02 RN-9).</summary>
+    public bool LateSync { get; private set; }
+
     /// <summary>Gets the direction an inverse movement has.</summary>
     public MovementType InverseType => Type == MovementType.In ? MovementType.Out : MovementType.In;
 
@@ -62,6 +65,8 @@ public sealed class CashMovement : Entity<Guid>
     /// <param name="reversesId">The movement being reversed, or <c>null</c>.</param>
     /// <param name="authorizedBy">The user that authorized the movement, or <c>null</c>.</param>
     /// <param name="isAutomatic">Whether it is the vault drop recorded by the closing.</param>
+    /// <param name="offline">Whether a terminal recorded it offline: the money already moved, so the catalog checks of the reason are skipped.</param>
+    /// <param name="lateSync">Whether the session was already closed when the movement arrived.</param>
     /// <returns>The movement, or a validation error.</returns>
     public static Result<CashMovement> Create(
         Guid? id,
@@ -75,11 +80,13 @@ public sealed class CashMovement : Entity<Guid>
         Guid? referenceId,
         Guid? reversesId,
         Guid? authorizedBy,
-        bool isAutomatic = false)
+        bool isAutomatic = false,
+        bool offline = false,
+        bool lateSync = false)
     {
         // A reversal mirrors the original (its reason may only allow the opposite direction) and the closing's vault drop must not
         // depend on the reason being active: both skip the catalog checks that guard ordinary movements.
-        var ordinary = reversesId is null && !isAutomatic;
+        var ordinary = reversesId is null && !isAutomatic && !offline;
 
         if (amount <= 0 || decimal.Round(amount, 4) != amount)
         {
@@ -131,6 +138,7 @@ public sealed class CashMovement : Entity<Guid>
             ReversesId = reversesId,
             AuthorizedBy = authorizedBy,
             IsAutomatic = isAutomatic,
+            LateSync = lateSync,
         };
     }
 }

@@ -38,6 +38,7 @@ public sealed class CashModuleInstaller : IModuleInstaller
         services.AddScoped<ICashSessionGateway, CashSessionGateway>();
         services.AddScoped<ICashSessionProbe, CashSessionProbe>();
         services.AddScoped<ICashLedger, CashLedgerService>();
+        services.AddScoped<ICashSyncApplier, CashSyncApplier>();
         services.AddScoped<IPaymentMethodCatalog, PaymentMethodCatalog>();
 
         // Sales (F5) replaces these null objects with its own implementations.

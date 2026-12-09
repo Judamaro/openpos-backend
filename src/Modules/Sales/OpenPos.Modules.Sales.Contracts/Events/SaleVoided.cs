@@ -28,6 +28,8 @@ namespace OpenPos.Modules.Sales.Contracts.Events;
 /// <param name="Lines">The lines that were reversed.</param>
 /// <param name="Taxes">The tax breakdown.</param>
 /// <param name="Payments">The payments, now REFUNDED.</param>
+/// <param name="OfflineOrigin">Whether the sale was made offline (additive, false when absent).</param>
+/// <param name="IssuedAt">When the sale was made; with <paramref name="OfflineOrigin"/> it decides the day the sale counted on (additive, null when absent).</param>
 [IntegrationEventType("sale.voided")]
 public sealed record SaleVoided(
     Guid SaleId,
@@ -51,4 +53,6 @@ public sealed record SaleVoided(
     DateTimeOffset VoidedAt,
     IReadOnlyList<SaleCompletedLine> Lines,
     IReadOnlyList<SaleCompletedTax> Taxes,
-    IReadOnlyList<SaleCompletedPayment> Payments) : IIntegrationEvent;
+    IReadOnlyList<SaleCompletedPayment> Payments,
+    bool OfflineOrigin = false,
+    DateTimeOffset? IssuedAt = null) : IIntegrationEvent;

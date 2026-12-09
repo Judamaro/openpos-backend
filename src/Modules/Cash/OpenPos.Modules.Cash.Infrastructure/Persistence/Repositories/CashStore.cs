@@ -25,6 +25,66 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
         return rows.SingleOrDefault();
     }
 
+    public async Task<CashSession?> LockForSyncAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var status = await session.QueryFirstOrDefaultAsync<string>("SELECT status FROM cash.cash_sessions WHERE id = @id", new { id }, cancellationToken);
+        if (status is null)
+        {
+            return null;
+        }
+
+        if (status != "CLOSED")
+        {
+            var shared = (await db.CashSessions
+                .FromSqlInterpolated($"SELECT * FROM cash.cash_sessions WHERE id = {id} FOR SHARE")
+                .AsNoTracking()
+                .ToListAsync(cancellationToken)).SingleOrDefault();
+            if (shared is null || shared.Status != SessionStatus.Closed)
+            {
+                return shared;
+            }
+        }
+
+        return await LockAsync(id, cancellationToken);
+    }
+
+    public async Task RewriteMethodTotalsAsync(Guid sessionId, Guid? cashMethodId, decimal cashExpected, IReadOnlyList<MethodExpected> nonCash, CancellationToken cancellationToken)
+    {
+        const string upsert =
+            """
+            INSERT INTO cash.cash_session_method_totals (session_id, payment_method_id, expected_amount, counted_amount, difference)
+            VALUES (@sessionId, @methodId, @expected, 0, -@expected)
+            ON CONFLICT (session_id, payment_method_id) DO UPDATE
+               SET expected_amount = EXCLUDED.expected_amount, difference = cash_session_method_totals.counted_amount - EXCLUDED.expected_amount
+            """;
+
+        // The rows are written by SQL, outside the save of the context: they take the lock protocol of the kind here (CashDbContext). The cash row of a closing
+        // recorded before its method was may fall back to the configured cash method, which may have no history yet: it must still be CASH under the lock.
+        var ids = nonCash.Select(method => method.MethodId).Append(cashMethodId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().Order().ToArray();
+        if (ids.Length > 0)
+        {
+            var kinds = (await db.PaymentMethods
+                    .FromSqlInterpolated($"SELECT * FROM cash.payment_methods WHERE id = ANY({ids}) ORDER BY id FOR SHARE")
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken))
+                .ToDictionary(method => method.Id, method => method.Kind);
+            if (cashMethodId is { } locked && kinds.TryGetValue(locked, out var kind) && kind != PaymentKind.Cash)
+            {
+                throw new PaymentMethodKindChangedException();
+            }
+        }
+
+        if (cashMethodId is { } cash)
+        {
+            await session.ExecuteAsync(upsert, new { sessionId, methodId = cash, expected = cashExpected }, cancellationToken);
+        }
+
+        foreach (var method in nonCash)
+        {
+            await session.ExecuteAsync(upsert, new { sessionId, methodId = method.MethodId, expected = method.Expected }, cancellationToken);
+        }
+    }
+
     public Task<CashSession?> GetCurrentForRegisterAsync(Guid registerId, CancellationToken cancellationToken) =>
         db.CashSessions.AsNoTracking()
             .Where(item => item.RegisterId == registerId && (item.Status == SessionStatus.Open || item.Status == SessionStatus.Closing))
@@ -92,6 +152,12 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
     Task<PaymentMethod?> IPaymentMethodRepository.GetAsync(Guid id, CancellationToken cancellationToken) =>
         db.PaymentMethods.SingleOrDefaultAsync(paymentMethod => paymentMethod.Id == id, cancellationToken);
 
+    public async Task<PaymentMethod?> LockMethodAsync(Guid id, CancellationToken cancellationToken) =>
+        (await db.PaymentMethods
+            .FromSqlInterpolated($"SELECT * FROM cash.payment_methods WHERE id = {id} FOR UPDATE")
+            .AsTracking()
+            .ToListAsync(cancellationToken)).SingleOrDefault();
+
     public Task<bool> CodeExistsAsync(string code, Guid? exceptId, CancellationToken cancellationToken) =>
         db.PaymentMethods.AnyAsync(paymentMethod => paymentMethod.Code == code && (exceptId == null || paymentMethod.Id != exceptId), cancellationToken);
 
@@ -127,6 +193,15 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
 
     public Task<bool> IsUsedAsync(Guid methodId, CancellationToken cancellationToken) =>
         db.Entries.AnyAsync(entry => entry.PaymentMethodId == methodId, cancellationToken);
+
+    public async Task<bool> HasHistoryAsync(Guid methodId, CancellationToken cancellationToken) =>
+        await IsUsedAsync(methodId, cancellationToken)
+        || await db.MethodTotals.AnyAsync(total => total.PaymentMethodId == methodId, cancellationToken)
+        || await db.CashSessions.AnyAsync(cashSession => cashSession.ClosingCashMethodId == methodId, cancellationToken)
+        || await session.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM cash.cash_sessions WHERE declared_method_counts @> jsonb_build_array(jsonb_build_object('MethodId', @methodId::text)))",
+            new { methodId },
+            cancellationToken);
 
     public Task<int> CountOtherActiveCashMethodsAsync(Guid exceptId, CancellationToken cancellationToken) =>
         db.PaymentMethods.CountAsync(paymentMethod => paymentMethod.Id != exceptId && paymentMethod.Kind == PaymentKind.Cash && paymentMethod.Status == PaymentMethodStatus.Active, cancellationToken);

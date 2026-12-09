@@ -88,6 +88,12 @@ public sealed class CashSession : AggregateRoot<Guid>
     /// <summary>Gets the closing difference (counted minus expected).</summary>
     public decimal? CashDifference { get; private set; }
 
+    /// <summary>Gets the difference the session closed with, kept the first time an offline document arrived after the closing (OFF-02 RN-9); null when none did.</summary>
+    public decimal? DifferenceBeforeLateSync { get; private set; }
+
+    /// <summary>Gets the CASH payment method the closing totals were written with; <c>null</c> for sessions closed before it was recorded.</summary>
+    public Guid? ClosingCashMethodId { get; private set; }
+
     /// <summary>Gets the note that explains the closing difference.</summary>
     public string? ClosingNote { get; private set; }
 
@@ -296,8 +302,9 @@ public sealed class CashSession : AggregateRoot<Guid>
     /// <param name="expectedCash">The expected cash, computed from the ledger by the caller.</param>
     /// <param name="note">The note that explains the difference.</param>
     /// <param name="approvedBy">The user that approves a difference beyond the tolerance, or <c>null</c>.</param>
+    /// <param name="cashMethodId">The CASH method the closing totals are written with, or <c>null</c> when none is configured.</param>
     /// <returns>The difference, or the error that prevents the closing.</returns>
-    public Result<CashDifference> Close(Guid by, DateTimeOffset now, decimal expectedCash, string? note, Guid? approvedBy)
+    public Result<CashDifference> Close(Guid by, DateTimeOffset now, decimal expectedCash, string? note, Guid? approvedBy, Guid? cashMethodId = null)
     {
         var difference = CurrentDifference(expectedCash);
         if (difference.IsFailure)
@@ -330,8 +337,28 @@ public sealed class CashSession : AggregateRoot<Guid>
         ExpectedCash = expectedCash;
         CashDifference = difference.Value.Difference;
         ClosingNote = trimmedNote;
+        ClosingCashMethodId = cashMethodId;
         ApprovedBy = difference.Value.OutOfTolerance ? approvedBy : null;
         return difference;
+    }
+
+    /// <summary>
+    /// A document queued offline arrived after the closing (OFF-02 RN-9): the expected cash and the difference follow the ledger again. The first time, the
+    /// difference of the closing is kept in <see cref="DifferenceBeforeLateSync"/>; the counted cash stays what the cashier counted.
+    /// </summary>
+    /// <param name="expectedCash">The expected cash computed from the ledger without the vault drop of the closing.</param>
+    /// <returns>Success, or SESSION_NOT_CLOSED when the session is not CLOSED.</returns>
+    public Result ApplyLateSync(decimal expectedCash)
+    {
+        if (Status != SessionStatus.Closed || CountedCash is not { } counted)
+        {
+            return CashSessionErrors.NotClosed(Status);
+        }
+
+        DifferenceBeforeLateSync ??= CashDifference;
+        ExpectedCash = expectedCash;
+        CashDifference = CashDifferencePolicy.Difference(counted, expectedCash);
+        return Result.Success();
     }
 
     /// <summary>Open sessions only: the guard of the operations that need an OPEN session (movements).</summary>

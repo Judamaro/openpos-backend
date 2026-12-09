@@ -41,6 +41,13 @@ public sealed class CustomersModuleInstaller : IModuleInstaller
         // Public contract (shares the caller's transaction through IDbSession).
         services.AddScoped<ICustomerDirectory, CustomerDirectory>();
 
+        // OFF-02: the offline sync applies the customers a terminal created and pulls the changed ones.
+        services.AddScoped<ICustomerSyncApplier, CustomerSyncApplier>();
+        services.AddScoped<ICustomerChangeFeed, CustomerChangeFeed>();
+
+        // OFF-03: the resolution of a duplicate customer conflict merges or completes the customer created offline.
+        services.AddScoped<ICustomerMerge, CustomerMergeService>();
+
         services.AddSingleton<IExceptionMapper, CustomersUniqueViolationMapper>();
     }
 

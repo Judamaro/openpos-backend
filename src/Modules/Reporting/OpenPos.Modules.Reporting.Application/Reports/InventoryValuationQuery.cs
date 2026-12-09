@@ -3,14 +3,14 @@
 namespace OpenPos.Modules.Reporting.Application.Reports;
 
 /// <summary>The query string of GET /reports/inventory-valuation (REP-05).</summary>
-/// <param name="BranchId">Restricts the report to one branch.</param>
+/// <param name="BranchIds">The raw <c>branch_id</c> values: repeated, <c>all</c> or none (all the branches of the caller).</param>
 /// <param name="CategoryId">Restricts the report to one category.</param>
 /// <param name="GroupBy"><c>variant</c> (default), <c>category</c> or <c>branch</c>; only one.</param>
 /// <param name="IncludeZero">True to keep the rows with nothing on hand (default false).</param>
 /// <param name="Format"><c>json</c> (default), <c>csv</c> or <c>pdf</c>.</param>
 /// <param name="Delimiter">The CSV delimiter: comma, semicolon, tab or pipe.</param>
 /// <param name="PageSize">The PDF paper: a4 or letter.</param>
-public sealed record InventoryValuationRequest(Guid? BranchId, Guid? CategoryId, string? GroupBy, bool? IncludeZero, string? Format, string? Delimiter, string? PageSize);
+public sealed record InventoryValuationRequest(IReadOnlyList<string>? BranchIds, Guid? CategoryId, string? GroupBy, bool? IncludeZero, string? Format, string? Delimiter, string? PageSize);
 
 /// <summary>GET /reports/inventory-valuation (REP-05). Exporting also needs <c>reports.export</c> (REP-02) and is audited.</summary>
 /// <param name="Request">The query string.</param>
@@ -29,12 +29,14 @@ public sealed record InventoryValuationResponse(InventoryValuationResultDto? Bod
 /// <param name="GroupBy">The dimension: variant, category or branch.</param>
 /// <param name="Data">One object per row (the keys depend on the dimension).</param>
 /// <param name="Totals">The totals of the whole report.</param>
+/// <param name="Incomplete">The active terminals with offline operations still pending: the stock they will move is not in these figures (empty when none).</param>
 public sealed record InventoryValuationResultDto(
     string Currency,
     DateTimeOffset AsOf,
     string GroupBy,
     IReadOnlyList<IReadOnlyDictionary<string, object?>> Data,
-    InventoryValuationTotals Totals);
+    InventoryValuationTotals Totals,
+    IReadOnlyList<IncompleteDataDto> Incomplete);
 
 /// <summary>The totals of the inventory valuation.</summary>
 /// <param name="OnHand">The units on hand (negative stock included as it is).</param>
@@ -53,8 +55,8 @@ public sealed record InventoryValuationTotals(string OnHand, string Value, int R
 /// <param name="CategoryId">The category to keep, or null.</param>
 /// <param name="IncludeZero">Whether rows with nothing on hand are kept.</param>
 /// <param name="RequestedBy">Who asked for the report (shown in the PDF heading).</param>
-/// <param name="BranchFilter">The <c>branch_id</c> the caller asked for, for the heading.</param>
-public sealed record InventoryValuationParameters(string GroupBy, IReadOnlyList<Guid>? BranchIds, Guid? CategoryId, bool IncludeZero, string RequestedBy, Guid? BranchFilter)
+/// <param name="BranchFilter">The branches the caller named in <c>branch_id</c> (null for all), for the heading.</param>
+public sealed record InventoryValuationParameters(string GroupBy, IReadOnlyList<Guid>? BranchIds, Guid? CategoryId, bool IncludeZero, string RequestedBy, IReadOnlyList<Guid>? BranchFilter)
 {
     /// <summary>Serializes the parameters for an export job.</summary>
     /// <returns>The JSON.</returns>

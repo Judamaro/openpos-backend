@@ -2,11 +2,19 @@
 
 namespace OpenPos.Modules.Cash.Infrastructure.Services;
 
-/// <summary>Maps the unique-index races (two simultaneous openings, two reversals of one movement, a reused code) to the errors the handlers return sequentially.</summary>
+/// <summary>
+/// Maps the unique-index races (two simultaneous openings, two reversals of one movement, a reused code) to the errors the handlers return sequentially, and
+/// a write that lost the race against a change of the kind of its payment method.
+/// </summary>
 internal sealed class CashUniqueViolationMapper : IExceptionMapper
 {
     public Error? Map(Exception exception)
     {
+        if (exception is PaymentMethodKindChangedException)
+        {
+            return Error.From(ErrorCodes.InvalidState, detail: "A payment method changed its kind while the operation ran: try again");
+        }
+
         if (exception is not DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg })
         {
             return null;

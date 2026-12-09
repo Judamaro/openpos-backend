@@ -76,19 +76,21 @@ public sealed record TabularColumn(string Header, TabularColumnKind Kind = Tabul
 /// <summary>
 /// A report as plain rows, independent of the output format. Cell values are <c>string</c>, numbers, <see cref="DateTimeOffset"/>,
 /// <see cref="DateOnly"/>, <see cref="bool"/> or null. <see cref="Header"/> lists the lines of the PDF heading (business, range, filters,
-/// generated at, user: REP-02 RN-2); the CSV only carries the table.
+/// generated at, user: REP-02 RN-2); the CSV only carries the table and, after it, the <see cref="Notes"/>.
 /// </summary>
 /// <param name="Title">Report title.</param>
 /// <param name="FileBaseName">File name without extension.</param>
 /// <param name="Columns">Column definitions.</param>
 /// <param name="Rows">Row values, aligned with <paramref name="Columns"/>.</param>
 /// <param name="Header">Lines of the PDF heading as label/value pairs.</param>
+/// <param name="Notes">Warnings about the data (for instance the incomplete-data note of OFF-04): the CSV writes them after the table, the PDF between the heading and the table; none by default.</param>
 public sealed record TabularReport(
     string Title,
     string FileBaseName,
     IReadOnlyList<TabularColumn> Columns,
     IReadOnlyList<IReadOnlyList<object?>> Rows,
-    IReadOnlyList<KeyValuePair<string, string>> Header);
+    IReadOnlyList<KeyValuePair<string, string>> Header,
+    IReadOnlyList<string>? Notes = null);
 
 /// <summary>A generated file ready to be returned to the client.</summary>
 /// <param name="Content">File bytes.</param>

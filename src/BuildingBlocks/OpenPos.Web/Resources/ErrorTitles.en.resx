@@ -189,4 +189,19 @@
   <data name="PLUGIN_ALREADY_INSTALLED" xml:space="preserve"><value>The plugin is already installed</value></data>
   <data name="PLUGIN_OWNED" xml:space="preserve"><value>The webhook belongs to a plugin and is managed through the plugin</value></data>
   <data name="PLUGIN_PERMISSION_DENIED" xml:space="preserve"><value>The plugin asks for a permission that does not exist or that would allow privilege escalation</value></data>
+  <data name="TICKET_BLOCK_LIMIT" xml:space="preserve"><value>The terminal already holds two unused ticket blocks</value></data>
+  <data name="SYNC_SIGNING_KEY_NOT_CONFIGURED" xml:space="preserve"><value>The offline bundle signing key is not configured</value></data>
+  <data name="TERMINAL_MISMATCH" xml:space="preserve"><value>The terminal in the body is not the one of the device token</value></data>
+  <data name="UNKNOWN_OPERATION" xml:space="preserve"><value>Unknown sync operation type</value></data>
+  <data name="SALE_INVALID" xml:space="preserve"><value>The offline sale document is not coherent</value></data>
+  <data name="TICKET_NUMBER_INVALID" xml:space="preserve"><value>The ticket number is not in a block of the terminal or was already used</value></data>
+  <data name="CASH_SESSION_INVALID" xml:space="preserve"><value>The cash session does not exist or belongs to another register</value></data>
+  <data name="CUSTOMER_INVALID" xml:space="preserve"><value>The customer created offline breaks the customer rules</value></data>
+  <data name="OPERATION_FAILED" xml:space="preserve"><value>The operation failed and was rolled back</value></data>
+  <data name="OP_ID_CONFLICT" xml:space="preserve"><value>The op_id was already used by another terminal</value></data>
+  <data name="SYNC_BUSY" xml:space="preserve"><value>The server is busy with other pushes: retry in a few seconds</value></data>
+  <data name="RESOLUTION_NOT_ALLOWED" xml:space="preserve"><value>The resolution is not allowed for this kind of conflict</value></data>
+  <data name="CONFLICT_ALREADY_RESOLVED" xml:space="preserve"><value>The conflict was already resolved</value></data>
+  <data name="MERGE_NOT_ALLOWED" xml:space="preserve"><value>The merge is not allowed: the duplicate customer has store-credit entries or loyalty points</value></data>
+  <data name="PHONE_TAKEN" xml:space="preserve"><value>The phone now belongs to another customer</value></data>
 </root>

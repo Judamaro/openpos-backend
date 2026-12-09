@@ -211,8 +211,11 @@ internal sealed class SaleHandlers(
             return SaleErrors.CustomerNotFound();
         }
 
-        return customer.IsAnonymized
-            ? SaleErrors.CustomerAnonymized()
-            : Result.Success();
+        if (customer.IsAnonymized)
+        {
+            return SaleErrors.CustomerAnonymized();
+        }
+
+        return customer.IsArchived ? SaleErrors.CustomerArchived() : Result.Success();
     }
 }

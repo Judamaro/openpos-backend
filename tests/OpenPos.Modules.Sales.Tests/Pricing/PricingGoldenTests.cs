@@ -25,6 +25,9 @@ public sealed class PricingGoldenTests
         }
     }
 
+    /// <summary>The copy for the client totals engines (OFF-01, ADR 0017 decision 2): <c>samples/pricing-golden/pricing-cases.json</c>, byte for byte the golden file.</summary>
+    private static string ExportPath => Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(SourcePath))))!, "samples", "pricing-golden", "pricing-cases.json");
+
     private static PricingCaseFile Load()
     {
         if (Environment.GetEnvironmentVariable("OPENPOS_REGENERATE_GOLDEN") == "1")
@@ -32,6 +35,7 @@ public sealed class PricingGoldenTests
             var text = JsonSerializer.Serialize(CaseGenerator.BuildFile(), PricingCaseFile.JsonOptions);
             System.IO.File.WriteAllText(SourcePath, text + "\n");
             System.IO.File.WriteAllText(GoldenPath, text + "\n");
+            System.IO.File.WriteAllText(ExportPath, text + "\n");
         }
 
         return JsonSerializer.Deserialize<PricingCaseFile>(System.IO.File.ReadAllText(GoldenPath), PricingCaseFile.JsonOptions)!;
@@ -59,6 +63,14 @@ public sealed class PricingGoldenTests
         var expected = JsonSerializer.Serialize(CaseGenerator.BuildFile(), PricingCaseFile.JsonOptions);
         var actual = System.IO.File.ReadAllText(GoldenPath).TrimEnd();
         Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void ExportedCopyForTheClients_IsIdenticalToTheGoldenFile()
+    {
+        // Regenerate both with OPENPOS_REGENERATE_GOLDEN=1 when the cases change.
+        Assert.True(System.IO.File.Exists(ExportPath), $"{ExportPath} is missing");
+        Assert.Equal(System.IO.File.ReadAllText(SourcePath), System.IO.File.ReadAllText(ExportPath));
     }
 
     [Fact]

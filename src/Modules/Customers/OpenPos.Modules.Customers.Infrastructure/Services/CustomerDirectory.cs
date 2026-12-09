@@ -11,6 +11,16 @@ internal sealed class CustomerDirectory(CustomersDbContext db) : ICustomerDirect
         (await db.Customers.AsNoTracking().Where(customer => customer.Id == customerId).ToListAsync(cancellationToken)).Select(ToSummary).SingleOrDefault();
 
     /// <inheritdoc />
+    public async Task<CustomerLockStatus> LockForSaleAsync(Guid customerId, CancellationToken cancellationToken = default)
+    {
+        var row = (await db.Customers
+            .FromSqlInterpolated($"SELECT * FROM customers.customers WHERE id = {customerId} FOR UPDATE")
+            .AsNoTracking()
+            .ToListAsync(cancellationToken)).SingleOrDefault();
+        return row is null ? CustomerLockStatus.Missing : row.IsArchived ? CustomerLockStatus.Archived : CustomerLockStatus.Active;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Guid, CustomerSummary>> GetManyAsync(IEnumerable<Guid> customerIds, CancellationToken cancellationToken = default)
     {
         var ids = customerIds.Distinct().ToArray();
@@ -24,5 +34,5 @@ internal sealed class CustomerDirectory(CustomersDbContext db) : ICustomerDirect
     }
 
     private static CustomerSummary ToSummary(Customer customer) =>
-        new(customer.Id, customer.FullName, customer.DocumentType, customer.DocumentNumber, customer.IsSystem, customer.IsAnonymized);
+        new(customer.Id, customer.FullName, customer.DocumentType, customer.DocumentNumber, customer.IsSystem, customer.IsAnonymized, customer.IsArchived);
 }

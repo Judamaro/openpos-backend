@@ -65,6 +65,7 @@ public sealed record SessionMethodTotalDto(
 /// <param name="ClosedAt">When the session was closed.</param>
 /// <param name="ExpectedCash">The expected cash.</param>
 /// <param name="CashDifference">Counted minus expected cash.</param>
+/// <param name="DifferenceBeforeLateSync">The difference the session closed with, kept when an operation queued offline arrived after the closing; <c>null</c> otherwise (OFF-02 RN-9).</param>
 /// <param name="ClosingNote">The note that explains the closing difference.</param>
 /// <param name="ApprovedBy">The user that approved the closing difference, or <c>null</c>.</param>
 /// <param name="ExpectedHidden">Whether the expected amounts are hidden by the blind close.</param>
@@ -98,6 +99,7 @@ public sealed record CashSessionDto(
     DateTimeOffset? ClosedAt,
     [property: MoneyString] decimal? ExpectedCash,
     [property: MoneyString] decimal? CashDifference,
+    [property: MoneyString] decimal? DifferenceBeforeLateSync,
     string? ClosingNote,
     Guid? ApprovedBy,
     bool ExpectedHidden,

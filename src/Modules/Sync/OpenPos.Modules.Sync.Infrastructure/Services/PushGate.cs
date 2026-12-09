@@ -49,11 +49,12 @@ internal sealed class PullWatermark(IDbSession session, IClock clock, IOptions<S
     /// <inheritdoc />
     public async Task<DateTimeOffset> GetAsync(CancellationToken cancellationToken)
     {
+        // The clock first: a transaction that starts while the query runs is not seen by it, so the cutoff must not move past the moment of the sample.
+        var instant = clock.UtcNow;
         var oldestWriter = await session.ExecuteScalarAsync<DateTime?>(
             "SELECT min(xact_start) FROM pg_stat_activity WHERE backend_xid IS NOT NULL AND pid <> pg_backend_pid()",
             null,
             cancellationToken);
-        var instant = clock.UtcNow;
         if (oldestWriter is { } started)
         {
             var start = new DateTimeOffset(DateTime.SpecifyKind(started, DateTimeKind.Utc));

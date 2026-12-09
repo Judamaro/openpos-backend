@@ -19,9 +19,8 @@ public sealed class ResolveHandlerTests
         clock.UtcNow.Returns(Now);
         var actor = Substitute.For<ICurrentActor>();
         actor.UserId.Returns(Guid.NewGuid());
-        merge.MergeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        merge.MergeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<MergeContact?>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
         merge.SetPhoneAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
-        merge.HoldsContactAsync(Arg.Any<Guid>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         handler = new ConflictHandlers(store, Substitute.For<ISyncConflictQueries>(), merge, actor, audit, events, clock);
     }
 
@@ -53,7 +52,7 @@ public sealed class ResolveHandlerTests
         var result = await Resolve(conflict, SyncResolutions.Merge);
 
         Assert.True(result.IsSuccess);
-        await merge.Received(1).MergeAsync(created, existing, Arg.Any<CancellationToken>());
+        await merge.Received(1).MergeAsync(created, existing, new MergeContact("+573001112233", null), Arg.Any<CancellationToken>());
         store.Received(1).Add(Arg.Is<SyncIdAlias>(alias => alias.ClientId == created && alias.ServerId == existing && alias.EntityType == SyncIdAlias.CustomerType));
         Assert.Equal(existing, result.Value.MergeTargetId);
         Assert.Equal(SyncConflict.Resolved, result.Value.Status);
@@ -66,13 +65,14 @@ public sealed class ResolveHandlerTests
     {
         var existing = Guid.NewGuid();
         var conflict = Duplicate(existing, Guid.NewGuid());
-        merge.HoldsContactAsync(existing, "+573001112233", null, Arg.Any<CancellationToken>()).Returns(false);
+        merge.MergeAsync(conflict.EntityId, existing, Arg.Any<MergeContact?>(), Arg.Any<CancellationToken>())
+            .Returns(Error.Validation("merge_target_id", "is required: the default match no longer holds", "required"));
 
         var result = await Resolve(conflict, SyncResolutions.Merge);
 
         Assert.Equal(ErrorCodes.ValidationFailed, result.Error.Code);
-        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default);
-        Assert.Equal(SyncConflict.Open, conflict.Status);
+        store.DidNotReceive().Add(Arg.Any<SyncIdAlias>());
+        await store.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class ResolveHandlerTests
 
         await Resolve(conflict, SyncResolutions.Merge, other);
 
-        await merge.Received(1).MergeAsync(conflict.EntityId, other, Arg.Any<CancellationToken>());
+        await merge.Received(1).MergeAsync(conflict.EntityId, other, null, Arg.Any<CancellationToken>());
         Assert.Equal(other, conflict.MergeTargetId);
     }
 
@@ -91,7 +91,7 @@ public sealed class ResolveHandlerTests
     public async Task A_refused_merge_fails_and_adds_no_alias_nor_event()
     {
         var conflict = Duplicate(Guid.NewGuid(), Guid.NewGuid());
-        merge.MergeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Error.From(ErrorCodes.MergeNotAllowed, detail: "points"));
+        merge.MergeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<MergeContact?>(), Arg.Any<CancellationToken>()).Returns(Error.From(ErrorCodes.MergeNotAllowed, detail: "points"));
 
         var result = await Resolve(conflict, SyncResolutions.Merge);
 
@@ -122,7 +122,7 @@ public sealed class ResolveHandlerTests
 
         Assert.True((await Resolve(conflict, SyncResolutions.KeepServer)).IsSuccess);
 
-        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default);
+        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default, default);
         await merge.DidNotReceiveWithAnyArgs().SetPhoneAsync(default, default!);
     }
 
@@ -135,7 +135,7 @@ public sealed class ResolveHandlerTests
         var result = await Resolve(conflict, SyncResolutions.Discard);
 
         Assert.True(result.IsSuccess);
-        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default);
+        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default, default);
     }
 
     [Fact]

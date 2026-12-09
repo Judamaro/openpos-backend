@@ -37,6 +37,10 @@ public static class CustomerErrors
     /// <returns>MERGE_NOT_ALLOWED.</returns>
     public static Error MergeNotAllowed(string detail) => Error.From(ErrorCodes.MergeNotAllowed, detail: detail);
 
+    /// <summary>The customer a merge went to by default no longer holds the phone or the e-mail that collided: the caller must choose the target.</summary>
+    /// <returns>VALIDATION_FAILED on <c>merge_target_id</c>.</returns>
+    public static Error MergeTargetStale() => Error.Validation("merge_target_id", "is required: the default match no longer holds", "required");
+
     /// <summary>The phone belongs to another customer.</summary>
     /// <returns>PHONE_TAKEN.</returns>
     public static Error PhoneTaken(Guid ownerId) => Error.From(ErrorCodes.PhoneTaken, detail: "Another customer already has this phone").WithExtension("existing_id", ownerId);

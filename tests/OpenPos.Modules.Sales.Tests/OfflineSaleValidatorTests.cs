@@ -143,16 +143,30 @@ public sealed class OfflineSaleValidatorTests
     }
 
     [Fact]
-    public void CheckCashRounding_AnAdjustmentNotSmallerThanTheTotal_IsRejected()
+    public void CheckCashRounding_ANegativeAdjustmentOfTheWholeTotalOrAPositiveOneOverIt_IsRejected()
     {
         var lines = new[] { Line(unit: 30m, quantity: 1m) };
         var cash = new[] { Input(PaymentKind.Cash, 0m) };
-        var sale = Sale(lines, new OfflineSaleTotals(30m, 0m, 0m, 30m, -30m));
+        var wholeTotal = Sale(lines, new OfflineSaleTotals(30m, 0m, 0m, 30m, -30m));
+        var overTotal = Sale(lines, new OfflineSaleTotals(30m, 0m, 0m, 30m, 31m));
 
-        var result = OfflineSaleValidator.CheckCashRounding(sale, cash, 50m, RoundingMode.HalfUp);
+        foreach (var sale in new[] { wholeTotal, overTotal })
+        {
+            var result = OfflineSaleValidator.CheckCashRounding(sale, cash, 50m, RoundingMode.HalfUp);
+            Assert.Equal(ErrorCodes.SaleInvalid, result.Error.Code);
+            Assert.Contains("out of range for the total", Detail(result));
+        }
+    }
 
-        Assert.Equal(ErrorCodes.SaleInvalid, result.Error.Code);
-        Assert.Contains("smaller than the total", Detail(result));
+    [Fact]
+    public void CheckCashRounding_APositiveAdjustmentEqualToTheTotal_IsAccepted()
+    {
+        // 25 rounded half-up to an increment of 50 is 50: the adjustment is the whole total, and the rule gives it.
+        var lines = new[] { Line(unit: 25m, quantity: 1m) };
+        var cash = new[] { Input(PaymentKind.Cash, 50m) };
+        var sale = Sale(lines, new OfflineSaleTotals(25m, 0m, 0m, 25m, 25m));
+
+        Assert.Equal(25m, OfflineSaleValidator.CheckCashRounding(sale, cash, 50m, RoundingMode.HalfUp).Value);
     }
 
     [Fact]

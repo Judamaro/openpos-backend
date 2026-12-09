@@ -7,6 +7,10 @@ namespace OpenPos.Modules.Sales.Infrastructure.Services;
 internal sealed class SaleCustomerReassignment(IDbSession session) : ISaleCustomerReassignment
 {
     /// <inheritdoc />
+    public async Task LockSalesAsync(Guid customerId, CancellationToken cancellationToken = default) =>
+        await session.QueryAsync<Guid>("SELECT id FROM sales.sales WHERE customer_id = @customerId ORDER BY id FOR UPDATE", new { customerId }, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<int> ReassignAsync(Guid fromCustomerId, Guid toCustomerId, CancellationToken cancellationToken = default)
     {
         var moved = await session.ExecuteAsync(

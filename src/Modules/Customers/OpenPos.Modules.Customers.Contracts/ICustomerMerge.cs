@@ -11,17 +11,13 @@ public interface ICustomerMerge
     /// </summary>
     /// <param name="duplicateId">The customer created offline.</param>
     /// <param name="targetId">The customer that stays.</param>
+    /// <param name="requiredContact">
+    /// When the target was not chosen by the caller but taken as the customer that held the phone or the e-mail of the duplicate: the contact it must still hold,
+    /// checked under the row locks so it cannot change between the check and the merge. <c>null</c> for a target the caller chose.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Success, NOT_FOUND when the duplicate does not exist, or MERGE_NOT_ALLOWED.</returns>
-    Task<Result> MergeAsync(Guid duplicateId, Guid targetId, CancellationToken cancellationToken = default);
-
-    /// <summary>Tells whether a customer still holds the phone or the e-mail of a conflict, to revalidate the default target of a merge.</summary>
-    /// <param name="customerId">The customer.</param>
-    /// <param name="phoneE164">The phone in E.164, or <c>null</c>.</param>
-    /// <param name="email">The e-mail, or <c>null</c>.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True when the customer exists, is active and holds the phone or the e-mail.</returns>
-    Task<bool> HoldsContactAsync(Guid customerId, string? phoneE164, string? email, CancellationToken cancellationToken = default);
+    /// <returns>Success, NOT_FOUND when the duplicate does not exist, MERGE_NOT_ALLOWED, or VALIDATION_FAILED on <c>merge_target_id</c> when the target no longer holds the contact.</returns>
+    Task<Result> MergeAsync(Guid duplicateId, Guid targetId, MergeContact? requiredContact = null, CancellationToken cancellationToken = default);
 
     /// <summary>Gives the phone the terminal typed to the customer created offline, if nobody has it now.</summary>
     /// <param name="customerId">The customer created offline.</param>
@@ -30,3 +26,8 @@ public interface ICustomerMerge
     /// <returns>Success, NOT_FOUND, or PHONE_TAKEN when another customer holds the phone.</returns>
     Task<Result> SetPhoneAsync(Guid customerId, string phoneE164, CancellationToken cancellationToken = default);
 }
+
+/// <summary>The phone or the e-mail the default target of a merge must still hold.</summary>
+/// <param name="PhoneE164">The phone in E.164, or <c>null</c>.</param>
+/// <param name="Email">The e-mail, or <c>null</c>.</param>
+public sealed record MergeContact(string? PhoneE164, string? Email);

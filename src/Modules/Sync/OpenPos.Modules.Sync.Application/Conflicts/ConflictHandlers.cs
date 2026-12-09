@@ -75,17 +75,16 @@ internal sealed class ConflictHandlers(
         var before = new { status = conflict.Status, resolution = conflict.Resolution };
         var now = clock.UtcNow;
         var target = command.MergeTargetId;
+        MergeContact? requiredContact = null;
         var resolution = command.Resolution?.Trim().ToUpperInvariant();
-        if (resolution == SyncResolutions.Merge && conflict.Kind == SyncConflictKinds.CustomerDuplicate)
+        if (resolution == SyncResolutions.Merge && conflict.Kind == SyncConflictKinds.CustomerDuplicate && target is null)
         {
-            if (target is null)
+            // The default is the customer that held the phone or the e-mail when the conflict was raised: it may have changed or been merged since, so the
+            // merge checks it still holds them under its row locks. A target the caller chose is taken as it is.
+            target = ExistingCustomerOf(conflict.ServerVersion);
+            if (target is not null)
             {
-                // The default is the customer that held the phone or the e-mail when the conflict was raised: it may have changed or been merged since.
-                target = ExistingCustomerOf(conflict.ServerVersion);
-                if (target is { } candidate && !await HoldsContactAsync(candidate, conflict.ClientVersion, cancellationToken))
-                {
-                    return SyncErrors.MergeDefaultTargetStale();
-                }
+                requiredContact = ContactOf(conflict.ClientVersion);
             }
         }
 
@@ -97,7 +96,7 @@ internal sealed class ConflictHandlers(
 
         if (conflict.Kind == SyncConflictKinds.CustomerDuplicate)
         {
-            var applied = await ApplyToCustomerAsync(conflict, cancellationToken);
+            var applied = await ApplyToCustomerAsync(conflict, requiredContact, cancellationToken);
             if (applied.IsFailure)
             {
                 return applied.Error;
@@ -137,16 +136,16 @@ internal sealed class ConflictHandlers(
         return null;
     }
 
-    private async Task<bool> HoldsContactAsync(Guid customerId, string clientVersion, CancellationToken cancellationToken)
+    private static MergeContact ContactOf(string clientVersion)
     {
         using var document = JsonDocument.Parse(clientVersion);
-        return await merge.HoldsContactAsync(customerId, ReadText(document.RootElement, "phone"), ReadText(document.RootElement, "email"), cancellationToken);
+        return new MergeContact(ReadText(document.RootElement, "phone"), ReadText(document.RootElement, "email"));
     }
 
     private static string? ReadText(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
 
-    private async Task<Result> ApplyToCustomerAsync(SyncConflict conflict, CancellationToken cancellationToken)
+    private async Task<Result> ApplyToCustomerAsync(SyncConflict conflict, MergeContact? requiredContact, CancellationToken cancellationToken)
     {
         switch (conflict.Resolution)
         {
@@ -156,7 +155,7 @@ internal sealed class ConflictHandlers(
                     return SyncErrors.MergeTargetRequired();
                 }
 
-                var merged = await merge.MergeAsync(conflict.EntityId, target, cancellationToken);
+                var merged = await merge.MergeAsync(conflict.EntityId, target, requiredContact, cancellationToken);
                 if (merged.IsFailure)
                 {
                     return merged.Error;

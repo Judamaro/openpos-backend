@@ -7,8 +7,10 @@ namespace OpenPos.Modules.Sales.Application.OfflineSync;
 /// terminal is authoritative (ADR 0017, decision 2): it is validated for coherence, stored as charged and recalculated only to detect a conflict.
 /// </summary>
 /// <remarks>
-/// Global lock order of a sale, the same as <c>CompleteSaleHandler</c>: the row of the customer (<c>FOR UPDATE</c>, taken by the push before the operation runs through
-/// <c>ICustomerDirectory.LockForSaleAsync</c>), then the cash session, the ticket number (register), the coupon, and the stock ledger last.
+/// Lock order: the row of the customer (<c>FOR UPDATE</c>, taken by the push before the operation runs through <c>ICustomerDirectory.LockForSaleAsync</c>), then
+/// the cash session, the ticket number (register), the coupon, and the stock ledger last. The sale is a new row, so no existing sale is locked after the customer;
+/// an online path (<c>CompleteSaleHandler</c>, a layaway payment, a void) locks its sale row before the customer, and a merge locks the sales of the duplicate
+/// before the customers, so the two orders never cross.
 /// </remarks>
 internal sealed class SaleSyncApplier(
     PricingSettingsProvider pricing,

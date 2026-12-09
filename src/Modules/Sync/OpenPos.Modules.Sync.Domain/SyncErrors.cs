@@ -49,8 +49,4 @@ public static class SyncErrors
     /// <summary>A MERGE needs a customer to merge into and the conflict does not point at one.</summary>
     /// <returns>VALIDATION_FAILED.</returns>
     public static Error MergeTargetRequired() => Error.Validation("merge_target_id", "is required: the conflict has no existing customer to merge into", "required");
-
-    /// <summary>The customer the conflict pointed at by default no longer holds the phone or the e-mail that collided: the caller must choose the target.</summary>
-    /// <returns>VALIDATION_FAILED.</returns>
-    public static Error MergeDefaultTargetStale() => Error.Validation("merge_target_id", "is required: the default match no longer holds", "required");
 }

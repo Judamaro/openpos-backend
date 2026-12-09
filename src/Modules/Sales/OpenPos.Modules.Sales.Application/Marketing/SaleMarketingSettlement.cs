@@ -7,7 +7,8 @@ namespace OpenPos.Modules.Sales.Application.Marketing;
 /// layaway (PAG-03 RN-3), and what a void gives back (CLI-03 RN-2 to RN-6). It runs in the transaction of the sale, so a rejection leaves nothing behind.
 /// </summary>
 /// <remarks>
-/// Lock order of every path that completes a sale, online or offline (<c>SaleSyncApplier</c>): the row of the customer, then the coupon, then the stock. The
+/// Lock order of every path that completes a sale, online or offline (<c>SaleSyncApplier</c>): the row of the customer, then the coupon, then the stock (an
+/// online path holds its own sale row before all of them; a merge locks the sales of the duplicate before the customers, in that same order). The
 /// customer lock is the <c>FOR UPDATE</c> that earning, redeeming and charging store credit take anyway, so it is taken first and the same way here, and two sales
 /// of one customer never wait on each other for the coupon while holding the customer, or the other way round.
 /// </remarks>

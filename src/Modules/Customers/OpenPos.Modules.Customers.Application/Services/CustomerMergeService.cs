@@ -23,14 +23,18 @@ internal sealed class CustomerMergeService(
     IEventBus events) : ICustomerMerge
 {
     /// <inheritdoc />
-    public async Task<Result> MergeAsync(Guid duplicateId, Guid targetId, CancellationToken cancellationToken = default)
+    public async Task<Result> MergeAsync(Guid duplicateId, Guid targetId, MergeContact? requiredContact = null, CancellationToken cancellationToken = default)
     {
         if (duplicateId == targetId)
         {
             return CustomerErrors.MergeNotAllowed("A customer cannot be merged into itself");
         }
 
-        // Row locks first (in a stable order), so a charge or an earn in flight settles before the balances are read.
+        // The sales of the duplicate before the customers: completing, paying or voiding a sale locks the sale and then its customer, so the merge takes
+        // them in the same order. A sale created afterwards (offline, under the customer lock) is still moved: the reassignment is a later statement.
+        await sales.LockSalesAsync(duplicateId, cancellationToken);
+
+        // Row locks next (in a stable order), so a charge or an earn in flight settles before the balances are read.
         foreach (var id in new[] { duplicateId, targetId }.Order())
         {
             await credit.LockAccountAsync(id, cancellationToken);
@@ -46,6 +50,12 @@ internal sealed class CustomerMergeService(
         if (target is null || target.IsSystem || target.IsAnonymized || target.IsArchived)
         {
             return CustomerErrors.MergeNotAllowed("The customer to merge into does not exist or cannot receive a merge");
+        }
+
+        // The default target is judged on its row as it is now, under the lock: it may have changed its phone or e-mail since the conflict was raised.
+        if (requiredContact is not null && !Holds(target, requiredContact))
+        {
+            return CustomerErrors.MergeTargetStale();
         }
 
         if (duplicate.IsSystem || duplicate.IsAnonymized || duplicate.IsArchived)
@@ -80,14 +90,9 @@ internal sealed class CustomerMergeService(
         return Result.Success();
     }
 
-    /// <inheritdoc />
-    public async Task<bool> HoldsContactAsync(Guid customerId, string? phoneE164, string? email, CancellationToken cancellationToken = default)
-    {
-        var customer = await customers.GetAsync(customerId, cancellationToken);
-        return customer is { IsArchived: false, IsAnonymized: false }
-            && ((phoneE164 is not null && customer.PhoneE164 == phoneE164)
-                || (email is not null && string.Equals(customer.Email, email, StringComparison.OrdinalIgnoreCase)));
-    }
+    private static bool Holds(Customer customer, MergeContact contact) =>
+        (contact.PhoneE164 is not null && customer.PhoneE164 == contact.PhoneE164)
+        || (contact.Email is not null && string.Equals(customer.Email, contact.Email, StringComparison.OrdinalIgnoreCase));
 
     /// <inheritdoc />
     public async Task<Result> SetPhoneAsync(Guid customerId, string phoneE164, CancellationToken cancellationToken = default)

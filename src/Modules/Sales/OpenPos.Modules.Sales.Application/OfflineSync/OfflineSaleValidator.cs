@@ -261,7 +261,8 @@ internal static class OfflineSaleValidator
 
     /// <summary>
     /// Checks the cash rounding adjustment of a sale that was charged under the settings of the bundle. It is rejected when it cannot be what any rule would give
-    /// (an adjustment without a cash payment, or one that is not smaller than the total); otherwise it is accepted as charged, and the adjustment the current rule
+    /// (an adjustment without a cash payment, a negative one that takes the whole total, or a positive one larger than the total: rounding to the
+    /// nearest increment adds at most half of it, and only to a total of at least that half); otherwise it is accepted as charged, and the adjustment the current rule
     /// (<see cref="CashRounding"/> over what the non-cash payments leave to pay) would give is returned so the caller can open a conflict when it differs: the
     /// increment may have changed after the bundle was issued. The amounts of the terminal are never replaced.
     /// </summary>
@@ -281,9 +282,9 @@ internal static class OfflineSaleValidator
                 : SaleErrors.OfflineInvalid($"totals.rounding_adjustment is {adjustment.ToString(CultureInfo.InvariantCulture)} but the sale has no cash payment");
         }
 
-        if (adjustment != 0m && Math.Abs(adjustment) >= sale.Totals.Total)
+        if (adjustment < 0m ? -adjustment >= sale.Totals.Total : adjustment > sale.Totals.Total)
         {
-            return SaleErrors.OfflineInvalid($"totals.rounding_adjustment ({adjustment.ToString(CultureInfo.InvariantCulture)}) must be smaller than the total ({sale.Totals.Total.ToString(CultureInfo.InvariantCulture)})");
+            return SaleErrors.OfflineInvalid($"totals.rounding_adjustment ({adjustment.ToString(CultureInfo.InvariantCulture)}) is out of range for the total ({sale.Totals.Total.ToString(CultureInfo.InvariantCulture)})");
         }
 
         var nonCash = payments.Where(payment => payment.Kind != PaymentKind.Cash).Sum(payment => payment.Amount);

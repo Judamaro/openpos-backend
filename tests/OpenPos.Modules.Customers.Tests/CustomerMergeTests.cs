@@ -73,6 +73,36 @@ public sealed class CustomerMergeTests
     }
 
     [Fact]
+    public async Task The_sales_of_the_duplicate_are_locked_before_the_customers()
+    {
+        var duplicate = Stored();
+        var target = Stored();
+
+        await service.MergeAsync(duplicate.Id, target.Id);
+
+        Received.InOrder(() =>
+        {
+            sales.LockSalesAsync(duplicate.Id, Arg.Any<CancellationToken>());
+            credit.LockAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+            credit.LockAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task A_default_target_is_judged_on_its_contact_as_read_under_the_lock()
+    {
+        var duplicate = Stored();
+        var target = Stored(phone: "+573001112233");
+
+        var stale = await service.MergeAsync(duplicate.Id, target.Id, new MergeContact("+573009998877", null));
+
+        Assert.Equal(ErrorCodes.ValidationFailed, stale.Error.Code);
+        await sales.DidNotReceiveWithAnyArgs().ReassignAsync(default, default);
+        Assert.Equal(CustomerStatus.Active, duplicate.Status);
+        Assert.True((await service.MergeAsync(duplicate.Id, target.Id, new MergeContact("+573001112233", null))).IsSuccess);
+    }
+
+    [Fact]
     public async Task A_missing_target_the_same_customer_or_an_archived_target_is_refused()
     {
         var duplicate = Stored();

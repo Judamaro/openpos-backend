@@ -396,6 +396,21 @@ public sealed class SyncReviewTests(OpenPosFixture fixture) : SyncTestBase(fixtu
         Assert.Equal("VALIDATION_FAILED", await CodeOf(response));
     }
 
+    [Fact]
+    public async Task A_draft_whose_customer_was_archived_meanwhile_cannot_be_completed()
+    {
+        var rig = await NewRigAsync();
+        var customer = await NewCustomerAsync(rig, "Fusionado después");
+        var sale = await SaleForAsync(rig.Cashier.Client, rig.Product, customer);
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ARCHIVED' WHERE id = @id", ("id", customer));
+
+        var response = await TryCompleteAsync(rig.Cashier.Client, sale, [CardPayment(sale["total"]!.GetValue<string>())]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", await CodeOf(response));
+        Assert.Equal("DRAFT", await ScalarAsync<string>("SELECT status FROM sales.sales WHERE id = @id", ("id", IdOf(sale))));
+    }
+
     // ----- R: merge against a push in flight -----------------------------------------------------------------------------------
 
     [Fact]

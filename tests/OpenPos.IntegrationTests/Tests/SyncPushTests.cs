@@ -426,6 +426,12 @@ public sealed class SyncPushTests(OpenPosFixture fixture) : SyncTestBase(fixture
         Assert.Equal(existingId, await ScalarAsync<Guid>("SELECT server_id FROM sync.sync_id_aliases WHERE client_id = @c", ("c", clientId)));
         Assert.Equal(existingId, await ScalarAsync<Guid>("SELECT customer_id FROM sales.sales WHERE id = @id", ("id", saleId)));
         Assert.Equal(0, await CountAsync("sync.sync_conflicts"));
+
+        // The id now leads to the existing customer: it cannot name a new one, whose sales would keep going to the alias.
+        var reused = await PushAsync(rig, Op(OpIdAt(start.AddSeconds(2)), "customer.created_offline", new { customer = new { id = clientId, name = "Otro" } }));
+        Assert.Equal("REJECTED", StatusOf(reused, 0));
+        Assert.Equal("CUSTOMER_INVALID", ErrorCodeOf(reused, 0));
+        Assert.Equal(0, await CountAsync("customers.customers", $"id = '{clientId}'"));
     }
 
     [Fact]

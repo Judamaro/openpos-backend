@@ -140,6 +140,12 @@ internal sealed class OperationProcessor(
             return Error.From(ErrorCodes.CustomerInvalid, detail: problem);
         }
 
+        // An id that already leads to another customer cannot name a new one: the sales that carry it would keep going to the alias, not to it.
+        if (await store.ResolveAliasAsync(SyncIdAlias.CustomerType, customer.Id, cancellationToken) is not null)
+        {
+            return Error.From(ErrorCodes.CustomerInvalid, detail: "The customer id is already in use");
+        }
+
         var outcome = await customers.ApplyAsync(customer, batch.Terminal.TerminalId, cancellationToken);
         if (outcome.IsFailure)
         {

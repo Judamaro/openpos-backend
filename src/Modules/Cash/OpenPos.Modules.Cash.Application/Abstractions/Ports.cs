@@ -137,6 +137,9 @@ public interface IPaymentMethodRepository
     /// <summary>Whether any ledger line references the method (it can then only be deactivated).</summary>
     Task<bool> IsUsedAsync(Guid methodId, CancellationToken cancellationToken);
 
+    /// <summary>Whether a ledger line or the totals of a closing reference the method: its kind is then part of the history and cannot change.</summary>
+    Task<bool> HasHistoryAsync(Guid methodId, CancellationToken cancellationToken);
+
     /// <summary>The number of active CASH methods other than <paramref name="exceptId"/>.</summary>
     Task<int> CountOtherActiveCashMethodsAsync(Guid exceptId, CancellationToken cancellationToken);
 }

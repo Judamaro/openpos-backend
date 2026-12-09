@@ -153,6 +153,14 @@ internal sealed class PaymentMethodHandlers(IPaymentMethodRepository methods, IC
             return before;
         }
 
+        // The totals of a closing keep one row per method, and a late sync rewrites the cash row and the non-cash rows by method: a method that changed
+        // kind would be both and overwrite itself. Its kind is fixed once it has history; another method takes the new kind.
+        if (before.Kind != method.Kind && await methods.HasHistoryAsync(method.Id, cancellationToken))
+        {
+            unitOfWork.DiscardChanges();
+            return Error.From(ErrorCodes.InvalidState, detail: "The method has recorded payments or closings: its kind cannot change; create another method instead");
+        }
+
         // The drawer needs a cash method to exist: the last active CASH method cannot be changed away from CASH or deactivated.
         if (before.Kind == PaymentKind.Cash && before.Status == PaymentMethodStatus.Active
             && (method.Kind != PaymentKind.Cash || !method.IsActive)

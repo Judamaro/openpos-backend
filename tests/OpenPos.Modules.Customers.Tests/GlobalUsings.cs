@@ -8,3 +8,4 @@ global using OpenPos.Application.Abstractions.Auditing;
 global using OpenPos.Application.Abstractions.Events;
 global using OpenPos.Modules.Customers.Application.Abstractions;
 global using OpenPos.Modules.Sales.Contracts;
+global using OpenPos.Modules.Customers.Contracts;

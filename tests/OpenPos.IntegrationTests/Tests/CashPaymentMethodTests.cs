@@ -127,6 +127,21 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
     }
 
     [Fact]
+    public async Task The_kind_of_a_method_with_payments_is_fixed_but_an_unused_one_can_change_it()
+    {
+        var admin = await CreateAdminClientAsync();
+        var cashier = await CreateCashierClientAsync();
+        var unused = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Bono", kind = "VOUCHER" }));
+        var session = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
+        await SellByCardAsync(session, 5000m);
+
+        // A late sync rewrites the closing totals by method: a method that changed kind would be both the cash row and a non-cash row.
+        Assert.Equal((HttpStatusCode.Conflict, "INVALID_STATE"), await FailureAsync(await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Card}", new { kind = "CASH" }, "\"1\"")));
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(admin, $"/api/v1/payment-methods/{PaymentMethodIds.Card}", new { name = "Tarjeta" }, "\"1\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(admin, $"/api/v1/payment-methods/{unused}", new { kind = "OTHER" }, "\"1\"")).StatusCode);
+    }
+
+    [Fact]
     public async Task The_last_active_cash_method_cannot_be_deactivated_changed_or_deleted()
     {
         var admin = await CreateAdminClientAsync();

@@ -27,13 +27,15 @@ internal sealed class SaleMarketingSettlement(ICouponRepository coupons, ICustom
     /// <param name="storeCreditPaid">What the sale pays with STORE_CREDIT.</param>
     /// <param name="now">The completion instant.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>Success, or INSUFFICIENT_POINTS, LOYALTY_DISABLED, CUSTOMER_REQUIRED or COUPON_INVALID.</returns>
+    /// <returns>Success, or VALIDATION_FAILED (customer_archived), INSUFFICIENT_POINTS, LOYALTY_DISABLED, CUSTOMER_REQUIRED or COUPON_INVALID.</returns>
     public async Task<Result> SettleAsync(Sale sale, decimal storeCreditPaid, DateTimeOffset now, CancellationToken cancellationToken)
     {
         // Customer before coupon: the lock order of the offline path (see the remarks).
-        if (sale.CustomerId != CustomerIds.ConsumidorFinal)
+        // An archived customer was merged into another one: its sales moved with it, so this one must be given the survivor before it completes.
+        if (sale.CustomerId != CustomerIds.ConsumidorFinal
+            && await customers.LockForSaleAsync(sale.CustomerId, cancellationToken) == CustomerLockStatus.Archived)
         {
-            await customers.LockForSaleAsync(sale.CustomerId, cancellationToken);
+            return SaleErrors.CustomerArchived();
         }
 
         if (sale.HasDocumentDiscount && sale.DocDiscountSource == DocDiscountSource.Loyalty && sale.EffectiveLoyaltyPoints() is var points and > 0)

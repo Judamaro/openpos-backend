@@ -171,6 +171,11 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
     public Task<bool> IsUsedAsync(Guid methodId, CancellationToken cancellationToken) =>
         db.Entries.AnyAsync(entry => entry.PaymentMethodId == methodId, cancellationToken);
 
+    public async Task<bool> HasHistoryAsync(Guid methodId, CancellationToken cancellationToken) =>
+        await IsUsedAsync(methodId, cancellationToken)
+        || await db.MethodTotals.AnyAsync(total => total.PaymentMethodId == methodId, cancellationToken)
+        || await db.CashSessions.AnyAsync(cashSession => cashSession.ClosingCashMethodId == methodId, cancellationToken);
+
     public Task<int> CountOtherActiveCashMethodsAsync(Guid exceptId, CancellationToken cancellationToken) =>
         db.PaymentMethods.CountAsync(paymentMethod => paymentMethod.Id != exceptId && paymentMethod.Kind == PaymentKind.Cash && paymentMethod.Status == PaymentMethodStatus.Active, cancellationToken);
 

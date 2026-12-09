@@ -37,7 +37,8 @@ internal sealed class PushGate(IOptions<SyncOptions> options)
 }
 
 /// <summary>
-/// <see cref="IPullWatermark"/>: asks <c>pg_stat_activity</c> for the oldest transaction that holds a transaction id (other than this connection). The role of the
+/// <see cref="IPullWatermark"/>: asks <c>pg_stat_activity</c> for the oldest open transaction of this database (other than this connection), whether or not it
+/// holds a transaction id yet: one that has not written may still write rows stamped before the sample. A long reader only holds the cursor back. The role of the
 /// application sees the transaction start and id of the sessions of its own role, which are the ones that write the rows; a writer of another role would be
 /// invisible, and only the safety lag covers it.
 /// </summary>
@@ -52,7 +53,7 @@ internal sealed class PullWatermark(IDbSession session, IClock clock, IOptions<S
         // The clock first: a transaction that starts while the query runs is not seen by it, so the cutoff must not move past the moment of the sample.
         var instant = clock.UtcNow;
         var oldestWriter = await session.ExecuteScalarAsync<DateTime?>(
-            "SELECT min(xact_start) FROM pg_stat_activity WHERE backend_xid IS NOT NULL AND pid <> pg_backend_pid()",
+            "SELECT min(xact_start) FROM pg_stat_activity WHERE xact_start IS NOT NULL AND datname = current_database() AND pid <> pg_backend_pid()",
             null,
             cancellationToken);
         if (oldestWriter is { } started)

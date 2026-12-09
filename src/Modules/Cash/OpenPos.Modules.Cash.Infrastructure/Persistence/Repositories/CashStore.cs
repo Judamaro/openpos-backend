@@ -135,6 +135,12 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
     Task<PaymentMethod?> IPaymentMethodRepository.GetAsync(Guid id, CancellationToken cancellationToken) =>
         db.PaymentMethods.SingleOrDefaultAsync(paymentMethod => paymentMethod.Id == id, cancellationToken);
 
+    public async Task<PaymentMethod?> LockMethodAsync(Guid id, CancellationToken cancellationToken) =>
+        (await db.PaymentMethods
+            .FromSqlInterpolated($"SELECT * FROM cash.payment_methods WHERE id = {id} FOR UPDATE")
+            .AsTracking()
+            .ToListAsync(cancellationToken)).SingleOrDefault();
+
     public Task<bool> CodeExistsAsync(string code, Guid? exceptId, CancellationToken cancellationToken) =>
         db.PaymentMethods.AnyAsync(paymentMethod => paymentMethod.Code == code && (exceptId == null || paymentMethod.Id != exceptId), cancellationToken);
 
@@ -174,7 +180,11 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
     public async Task<bool> HasHistoryAsync(Guid methodId, CancellationToken cancellationToken) =>
         await IsUsedAsync(methodId, cancellationToken)
         || await db.MethodTotals.AnyAsync(total => total.PaymentMethodId == methodId, cancellationToken)
-        || await db.CashSessions.AnyAsync(cashSession => cashSession.ClosingCashMethodId == methodId, cancellationToken);
+        || await db.CashSessions.AnyAsync(cashSession => cashSession.ClosingCashMethodId == methodId, cancellationToken)
+        || await session.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM cash.cash_sessions WHERE declared_method_counts @> jsonb_build_array(jsonb_build_object('MethodId', @methodId::text)))",
+            new { methodId },
+            cancellationToken);
 
     public Task<int> CountOtherActiveCashMethodsAsync(Guid exceptId, CancellationToken cancellationToken) =>
         db.PaymentMethods.CountAsync(paymentMethod => paymentMethod.Id != exceptId && paymentMethod.Kind == PaymentKind.Cash && paymentMethod.Status == PaymentMethodStatus.Active, cancellationToken);

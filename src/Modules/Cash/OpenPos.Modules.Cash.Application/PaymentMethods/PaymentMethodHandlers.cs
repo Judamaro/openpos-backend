@@ -129,7 +129,8 @@ internal sealed class PaymentMethodHandlers(IPaymentMethodRepository methods, IC
 
     public async Task<Result<PaymentMethodDto>> Handle(UpdatePaymentMethodCommand command, CancellationToken cancellationToken)
     {
-        var method = await methods.GetAsync(command.Id, cancellationToken);
+        // FOR UPDATE: the writes that make history of the method hold it FOR SHARE until they commit (CashDbContext), so the history check below sees them.
+        var method = await methods.LockMethodAsync(command.Id, cancellationToken);
         if (method is null)
         {
             return Error.NotFound("Payment method not found");

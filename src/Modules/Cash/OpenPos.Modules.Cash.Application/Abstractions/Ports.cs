@@ -111,6 +111,12 @@ public interface IPaymentMethodRepository
     /// <returns>The row, or null when it does not exist.</returns>
     Task<PaymentMethod?> GetAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// <c>SELECT ... FOR UPDATE</c> of the method row, loaded tracked: the writes that make history of a method hold it <c>FOR SHARE</c>, so the history read
+    /// after this lock includes every write that could still commit with the old kind.
+    /// </summary>
+    Task<PaymentMethod?> LockMethodAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>Tells whether a method with that code already exists.</summary>
     /// <param name="code">Reason or method code.</param>
     /// <param name="exceptId">Identifier to ignore (the method being edited).</param>
@@ -137,7 +143,7 @@ public interface IPaymentMethodRepository
     /// <summary>Whether any ledger line references the method (it can then only be deactivated).</summary>
     Task<bool> IsUsedAsync(Guid methodId, CancellationToken cancellationToken);
 
-    /// <summary>Whether a ledger line or the totals of a closing reference the method: its kind is then part of the history and cannot change.</summary>
+    /// <summary>Whether a ledger line, the totals or the cash method of a closing, or a declared count reference the method: its kind is then part of the history and cannot change.</summary>
     Task<bool> HasHistoryAsync(Guid methodId, CancellationToken cancellationToken);
 
     /// <summary>The number of active CASH methods other than <paramref name="exceptId"/>.</summary>

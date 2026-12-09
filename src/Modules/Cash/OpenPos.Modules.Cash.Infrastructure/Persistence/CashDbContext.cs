@@ -43,7 +43,82 @@ public sealed class CashDbContext(DbContextOptions<CashDbContext> options, Modul
     /// <inheritdoc />
     protected override string Schema => SchemaName;
 
+    /// <summary>
+    /// The lock protocol of the kind of a payment method: every write that makes history of a method (a ledger line, a closing total, the cash method of a
+    /// closing, a declared count) takes its row <c>FOR SHARE</c> here, and a ledger line must carry the kind the method has now. Changing the kind takes the
+    /// row <c>FOR UPDATE</c> before it looks for history, so either the change waits for the write and then sees it, or the write waits for the change and
+    /// is refused (<see cref="PaymentMethodKindChangedException"/>).
+    /// </summary>
+    /// <inheritdoc />
+    protected override async Task OnSavingAsync(CancellationToken cancellationToken)
+    {
+        var expected = new Dictionary<Guid, PaymentKind?>();
+        void Use(Guid? id, PaymentKind? kind)
+        {
+            if (id is not { } methodId)
+            {
+                return;
+            }
+
+            if (expected.TryGetValue(methodId, out var known) && known is not null && kind is not null && known != kind)
+            {
+                throw new PaymentMethodKindChangedException();
+            }
+
+            expected[methodId] = kind ?? (expected.TryGetValue(methodId, out var previous) ? previous : null);
+        }
+
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            switch (entry.Entity)
+            {
+                case CashSessionEntry line when entry.State == EntityState.Added:
+                    Use(line.PaymentMethodId, line.KindSnapshot);
+                    break;
+                case CashSessionMethodTotal total when entry.State == EntityState.Added:
+                    Use(total.PaymentMethodId, null);
+                    break;
+                case CashSession session when entry.State is EntityState.Added or EntityState.Modified:
+                    if (entry.Property(nameof(CashSession.ClosingCashMethodId)).IsModified || entry.State == EntityState.Added)
+                    {
+                        Use(session.ClosingCashMethodId, PaymentKind.Cash);
+                    }
+
+                    if (entry.Property(nameof(CashSession.DeclaredMethodCounts)).IsModified || entry.State == EntityState.Added)
+                    {
+                        foreach (var count in session.DeclaredMethodCounts)
+                        {
+                            Use(count.MethodId, null);
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        if (expected.Count == 0)
+        {
+            return;
+        }
+
+        var ids = expected.Keys.Order().ToArray();
+        var current = await PaymentMethods
+            .FromSqlInterpolated($"SELECT * FROM cash.payment_methods WHERE id = ANY({ids}) ORDER BY id FOR SHARE")
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        foreach (var method in current)
+        {
+            if (expected[method.Id] is { } kind && kind != method.Kind)
+            {
+                throw new PaymentMethodKindChangedException();
+            }
+        }
+    }
+
     /// <inheritdoc />
     protected override void ConfigureModule(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CashDbContext).Assembly);
 }
+
+/// <summary>A write recorded a payment method with a kind it no longer has: the kind changed while the operation ran.</summary>
+internal sealed class PaymentMethodKindChangedException() : InvalidOperationException("The kind of a payment method changed while the operation ran");

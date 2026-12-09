@@ -58,8 +58,17 @@ public abstract class ModuleDbContext(DbContextOptions options, ModuleDbContextS
     {
         ApplyConventions();
         await EnlistInSessionTransactionAsync(cancellationToken);
+        await OnSavingAsync(cancellationToken);
         return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
+
+    /// <summary>
+    /// Runs inside the transaction of the session, right before the changes are written: where a module takes the row locks its writes depend on. Only the
+    /// asynchronous save calls it.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task.</returns>
+    protected virtual Task OnSavingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     private void EnlistInSessionTransaction()
     {

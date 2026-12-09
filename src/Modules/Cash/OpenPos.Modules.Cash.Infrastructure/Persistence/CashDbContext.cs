@@ -72,8 +72,10 @@ public sealed class CashDbContext(DbContextOptions<CashDbContext> options, Modul
         {
             switch (entry.Entity)
             {
+                // A refund gives back a payment with the kind it was taken with: the method has history since that payment, so its kind can only differ
+                // when it changed before kinds were fixed, and the refund must not be blocked by it. It still takes the lock.
                 case CashSessionEntry line when entry.State == EntityState.Added:
-                    Use(line.PaymentMethodId, line.KindSnapshot);
+                    Use(line.PaymentMethodId, line.Type == EntryType.SaleRefund ? null : line.KindSnapshot);
                     break;
                 case CashSessionMethodTotal total when entry.State == EntityState.Added:
                     Use(total.PaymentMethodId, null);

@@ -57,6 +57,23 @@ internal sealed class CashStore(CashDbContext db, IDbSession session) :
             ON CONFLICT (session_id, payment_method_id) DO UPDATE
                SET expected_amount = EXCLUDED.expected_amount, difference = cash_session_method_totals.counted_amount - EXCLUDED.expected_amount
             """;
+
+        // The rows are written by SQL, outside the save of the context: they take the lock protocol of the kind here (CashDbContext). The cash row of a closing
+        // recorded before its method was may fall back to the configured cash method, which may have no history yet: it must still be CASH under the lock.
+        var ids = nonCash.Select(method => method.MethodId).Append(cashMethodId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().Order().ToArray();
+        if (ids.Length > 0)
+        {
+            var kinds = (await db.PaymentMethods
+                    .FromSqlInterpolated($"SELECT * FROM cash.payment_methods WHERE id = ANY({ids}) ORDER BY id FOR SHARE")
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken))
+                .ToDictionary(method => method.Id, method => method.Kind);
+            if (cashMethodId is { } locked && kinds.TryGetValue(locked, out var kind) && kind != PaymentKind.Cash)
+            {
+                throw new PaymentMethodKindChangedException();
+            }
+        }
+
         if (cashMethodId is { } cash)
         {
             await session.ExecuteAsync(upsert, new { sessionId, methodId = cash, expected = cashExpected }, cancellationToken);

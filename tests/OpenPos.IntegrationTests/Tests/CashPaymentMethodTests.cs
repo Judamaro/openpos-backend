@@ -170,6 +170,24 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
     }
 
     [Fact]
+    public async Task A_refund_of_a_payment_taken_before_its_method_changed_kind_is_still_recorded()
+    {
+        var admin = await CreateAdminClientAsync();
+        var cashier = await CreateCashierClientAsync();
+        var drawer = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "drawer2", name = "Caja 2", kind = "CASH" }));
+        var session = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
+        var saleId = Guid.CreateVersion7();
+        Assert.True((await WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(session, saleId, [new SalePaymentEntry(drawer, PaymentMethodKind.Cash, 1000m, 1000m, 0m)]))).IsSuccess);
+
+        // A kind changed before kinds were fixed (the upgrade): the void gives the payment back with the kind it was taken with.
+        await ExecuteSqlAsync("UPDATE cash.payment_methods SET kind = 'OTHER' WHERE id = @id", ("id", drawer));
+
+        Assert.True((await WithLedgerAsync(ledger => ledger.RecordSaleRefundAsync(session, saleId, [new SaleRefundEntry(drawer, PaymentMethodKind.Cash, 1000m)]))).IsSuccess);
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            WithLedgerAsync(ledger => ledger.RecordSalePaymentsAsync(session, Guid.CreateVersion7(), [new SalePaymentEntry(drawer, PaymentMethodKind.Cash, 500m, 500m, 0m)])));
+    }
+
+    [Fact]
     public async Task The_last_active_cash_method_cannot_be_deactivated_changed_or_deleted()
     {
         var admin = await CreateAdminClientAsync();

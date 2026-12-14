@@ -365,6 +365,20 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     }
 
     [Fact]
+    public async Task Keeping_the_client_on_a_resolved_conflict_that_was_redacted_answers_already_resolved()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (_, _, conflict) = await DuplicateAsync(rig, "+573001110013");
+        await OkAsync(await ResolveAsync(admin, conflict, Resolution("KEEP_SERVER")));
+        await ExecuteSqlAsync("UPDATE sync.sync_conflicts SET pii_redacted_at = now(), client_version = jsonb_set(client_version, '{phone}', 'null') WHERE id = @id", ("id", conflict));
+
+        var response = await ResolveAsync(admin, conflict, Resolution("KEEP_CLIENT"));
+
+        Assert.Equal("CONFLICT_ALREADY_RESOLVED", await CodeOf(response));
+    }
+
+    [Fact]
     public async Task Keeping_the_client_on_a_redacted_conflict_whose_phone_was_not_withheld_still_resolves()
     {
         var rig = await NewRigAsync();

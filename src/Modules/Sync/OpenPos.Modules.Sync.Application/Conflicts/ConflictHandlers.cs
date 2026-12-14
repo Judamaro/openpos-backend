@@ -89,8 +89,9 @@ internal sealed class ConflictHandlers(
             }
         }
 
-        if (resolution == SyncResolutions.KeepClient && conflict.Kind == SyncConflictKinds.CustomerDuplicate && conflict.PiiRedactedAt is not null && WithheldPhone(conflict.ServerVersion))
+        if (conflict.Status == SyncConflict.Open && resolution == SyncResolutions.KeepClient && conflict.Kind == SyncConflictKinds.CustomerDuplicate && conflict.PiiRedactedAt is not null && WithheldPhone(conflict.ServerVersion))
         {
+            // Only an open conflict: a resolved one answers CONFLICT_ALREADY_RESOLVED from Resolve.
             // The phone to give the customer was part of the personal data that was redacted: closing the conflict as KEEP_CLIENT would claim something that did not happen.
             return SyncErrors.RedactedPhoneCannotBeKept();
         }

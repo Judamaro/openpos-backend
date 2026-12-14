@@ -27,7 +27,7 @@ internal sealed class SearchSalesHandler(ISalesQueries queries, ICurrentActor ac
         if (!unscoped)
         {
             var userId = actor.UserId ?? Guid.Empty;
-            owner = new SaleOwnerScope(userId, await sessions.GetSessionIdsOpenedByAsync(userId, criteria.From, criteria.To, cancellationToken));
+            owner = new SaleOwnerScope(userId, await sessions.GetSessionIdsOpenedByAsync(userId, criteria.To, cancellationToken));
         }
 
         var scoped = criteria with

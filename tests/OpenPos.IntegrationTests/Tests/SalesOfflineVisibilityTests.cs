@@ -66,6 +66,20 @@ public sealed class SalesOfflineVisibilityTests(OpenPosFixture fixture) : SyncTe
     }
 
     [Fact]
+    public async Task ASaleSyncedLate_IsSeenByTheOpener_InAPeriodThatStartsAfterItsSessionClosed()
+    {
+        var rig = await NewRigAsync();
+        var saleId = await PushSaleClaimingAsync(rig, rig.Cashier.User.Id, "OFF-VIS-LATE");
+        var completed = new DateTimeOffset(DateTime.SpecifyKind(await ScalarAsync<DateTime>("SELECT completed_at FROM sales.sales WHERE id = @id", ("id", saleId)), DateTimeKind.Utc));
+        await ExecuteSqlAsync(
+            "UPDATE cash.cash_sessions SET opened_at = @completed - interval '3 days', closed_at = @completed - interval '2 days', status = 'CLOSED' WHERE id = @id",
+            ("completed", completed.UtcDateTime), ("id", rig.SessionId));
+        string At(DateTimeOffset value) => Uri.EscapeDataString(value.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.Contains(saleId, Ids(await GetOkAsync(rig.Cashier.Client, $"{Search}&from={At(completed.AddHours(-1))}&to={At(completed.AddHours(1))}")));
+    }
+
+    [Fact]
     public async Task AnOnlineSale_IsStillSeenByItsCashier_AndNotByAnother()
     {
         var rig = await NewRigAsync();

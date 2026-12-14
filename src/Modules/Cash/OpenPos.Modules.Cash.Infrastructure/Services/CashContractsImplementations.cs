@@ -44,15 +44,14 @@ internal sealed class CashSessionProbe(IDbSession session) : ICashSessionProbe
 /// <summary><see cref="ICashSessionDirectory"/>: a plain read in the caller's transaction (uses the index of <c>opened_by, opened_at</c>).</summary>
 internal sealed class CashSessionDirectory(IDbSession session) : ICashSessionDirectory
 {
-    public async Task<IReadOnlyList<Guid>> GetSessionIdsOpenedByAsync(Guid userId, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken = default) =>
+    public async Task<IReadOnlyList<Guid>> GetSessionIdsOpenedByAsync(Guid userId, DateTimeOffset? openedBefore, CancellationToken cancellationToken = default) =>
         [.. await session.QueryAsync<Guid>(
             """
             SELECT id FROM cash.cash_sessions
              WHERE opened_by = @userId
-               AND (@to::timestamptz IS NULL OR opened_at < @to)
-               AND (@from::timestamptz IS NULL OR closed_at IS NULL OR closed_at >= @from)
+               AND (@openedBefore::timestamptz IS NULL OR opened_at < @openedBefore)
             """,
-            new { userId, from = from?.UtcDateTime, to = to?.UtcDateTime },
+            new { userId, openedBefore = openedBefore?.UtcDateTime },
             cancellationToken)];
 }
 

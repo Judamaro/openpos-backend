@@ -164,10 +164,11 @@ public sealed class BranchRegisterManagementTests(OpenPosFixture fixture) : Cash
         }
 
         var pairing = Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code, name = "Terminal en vuelo", platform = "tests" }, Json);
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await WaitForAdvisoryLockWaitersAsync(1);
         var deactivating = WithIfMatchAsync(admin, HttpMethod.Post, $"/api/v1/registers/{registerId}/deactivate", Version(register));
+        await WaitForAdvisoryLockWaitersAsync(2);
 
-        Assert.NotSame(deactivating, await Task.WhenAny(deactivating, Task.Delay(TimeSpan.FromSeconds(1.5))));
+        Assert.False(deactivating.IsCompleted);
         await transaction.CommitAsync();
         var paired = await pairing.WaitAsync(TimeSpan.FromSeconds(30));
         var deactivated = await deactivating.WaitAsync(TimeSpan.FromSeconds(30));

@@ -15,6 +15,9 @@ internal sealed class CustomerRepository(CustomersDbContext db, IDbSession sessi
         db.Customers.SingleOrDefaultAsync(customer => customer.Id == id, cancellationToken);
 
     /// <inheritdoc />
+    public Task ReloadAsync(Customer customer, CancellationToken cancellationToken) => db.Entry(customer).ReloadAsync(cancellationToken);
+
+    /// <inheritdoc />
     public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) => db.Customers.AnyAsync(customer => customer.Id == id, cancellationToken);
 
     /// <inheritdoc />

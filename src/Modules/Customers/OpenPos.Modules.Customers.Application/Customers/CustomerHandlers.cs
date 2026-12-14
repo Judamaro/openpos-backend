@@ -229,17 +229,26 @@ internal sealed class CustomerHandlers(
     /// <inheritdoc />
     public async Task<Result<CustomerDto>> Handle(AnonymizeCustomerCommand command, CancellationToken cancellationToken)
     {
-        // The row lock first, so a charge or a payment in flight settles before the balance is read (an anonymized customer cannot be charged or pay).
-        if (await credit.LockAccountAsync(command.Id, cancellationToken) is null)
-        {
-            return CustomerErrors.NotFound();
-        }
-
         Customer? customer = await customers.GetAsync(command.Id, cancellationToken);
         if (customer is null)
         {
             return CustomerErrors.NotFound();
         }
+
+        // Lock order (as in every writer of a contact): the advisory locks of the contact, then the row. An offline push that creates a duplicate takes the
+        // same advisory locks until it commits (ADR 0017 §13), so it either commits its CUSTOMER_DUPLICATE conflict before the contact is cleared (the
+        // event of this anonymization then redacts it) or waits and finds no owner.
+        await customers.LockKeysAsync(ContactLockKeys(customer), cancellationToken);
+
+        // The row lock, so a charge or a payment in flight settles before the balance is read (an anonymized customer cannot be charged or pay).
+        if (await credit.LockAccountAsync(command.Id, cancellationToken) is null)
+        {
+            return CustomerErrors.NotFound();
+        }
+
+        // What was read before the locks may be stale: reload, and lock whatever contact the customer holds now.
+        await customers.ReloadAsync(customer, cancellationToken);
+        await customers.LockKeysAsync(ContactLockKeys(customer), cancellationToken);
 
         if (customer.IsAnonymized)
         {
@@ -262,6 +271,9 @@ internal sealed class CustomerHandlers(
         await events.PublishAsync(new CustomerAnonymized(customer.Id), cancellationToken: cancellationToken);
         return CustomerDto.From(customer);
     }
+
+    private static IReadOnlyCollection<string> ContactLockKeys(Customer customer) =>
+        CustomerInputNormalizer.LockKeys(customer.DocumentType, customer.DocumentNumber, customer.PhoneE164, customer.Email?.ToLowerInvariant());
 
     /// <summary>Locks the unique values, then looks for another customer that holds one of them (CLI-01 RN-2 and RN-3).</summary>
     private async Task<Result> CheckDuplicateAsync(string? documentType, string? documentNumber, string? phone, string? email, Guid? exceptId, CancellationToken cancellationToken)

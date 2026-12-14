@@ -538,6 +538,51 @@ public sealed class CustomerTests(OpenPosFixture fixture) : CatalogTestBase(fixt
     }
 
     [Fact]
+    public async Task Anonymizing_waits_for_the_contact_locks_of_a_concurrent_offline_push_and_goes_through_once_they_are_released()
+    {
+        var admin = await CreateAdminClientAsync();
+        var created = await CreateCustomerAsync(admin, new { full_name = "Ana", phone = "3001112233", email = "Ana@Example.com" });
+        var id = IdOf(created);
+        await using var holder = new NpgsqlConnection(Fixture.ConnectionString);
+        await holder.OpenAsync();
+        await using var transaction = await holder.BeginTransactionAsync();
+        await using (var hold = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", holder, transaction))
+        {
+            hold.Parameters.AddWithValue("key", "customers:phone:+573001112233");
+            await hold.ExecuteScalarAsync();
+        }
+
+        var anonymizing = admin.PostAsync($"/api/v1/customers/{id}/anonymize", null);
+
+        Assert.NotSame(anonymizing, await Task.WhenAny(anonymizing, Task.Delay(TimeSpan.FromSeconds(1.5))));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'customer.anonymized'"));
+        await transaction.CommitAsync();
+        var response = await anonymizing.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("ANONYMIZED", (await ReadAsync(response))["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Anonymizing_a_customer_with_no_contact_does_not_wait_for_the_lock_of_an_unrelated_phone()
+    {
+        var admin = await CreateAdminClientAsync();
+        var id = IdOf(await CreateCustomerAsync(admin, new { full_name = "Ana" }));
+        await using var holder = new NpgsqlConnection(Fixture.ConnectionString);
+        await holder.OpenAsync();
+        await using var transaction = await holder.BeginTransactionAsync();
+        await using (var hold = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", holder, transaction))
+        {
+            hold.Parameters.AddWithValue("key", "customers:phone:+573001112233");
+            await hold.ExecuteScalarAsync();
+        }
+
+        var response = await admin.PostAsync($"/api/v1/customers/{id}/anonymize", null).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Anonymizing_is_a_sensitive_action_that_a_supervisor_cannot_do_without_an_override()
     {
         var admin = await CreateAdminClientAsync();

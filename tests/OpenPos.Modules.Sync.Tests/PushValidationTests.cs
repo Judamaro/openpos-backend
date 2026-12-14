@@ -179,6 +179,22 @@ public sealed class PushValidationTests
     }
 
     [Fact]
+    public async Task Handle_ATerminalRevokedMidBatch_StopsTheBatchAndIsUnauthenticated()
+    {
+        var ran = 0;
+        var executor = new FakeExecutor(operation =>
+        {
+            var kind = ++ran == 2 ? ExecutionKind.TerminalRevoked : ExecutionKind.Applied;
+            return new ExecutionOutcome(kind, new OperationResult(operation.OpId, "APPLIED", null, null, null, null));
+        });
+
+        var result = await Send(Handler(executor), TerminalId, [Operation(), Operation(), Operation()]);
+
+        Assert.Equal(ErrorCodes.Unauthenticated, result.Error.Code);
+        Assert.Equal(2, ran);
+    }
+
+    [Fact]
     public async Task Handle_WhenTheTerminalLockStaysHeld_AnswersSyncBusyWithRetryAfterAndRunsNothing()
     {
         var ran = 0;

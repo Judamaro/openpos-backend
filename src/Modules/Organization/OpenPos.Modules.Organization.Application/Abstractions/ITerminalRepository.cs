@@ -27,6 +27,15 @@ public interface ITerminalRepository
     /// <returns>The terminals that were not revoked.</returns>
     Task<IReadOnlyList<Terminal>> ListActiveOfRegisterAsync(Guid registerId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Takes a row lock (<c>FOR UPDATE</c>, ordered by id) on the active terminals of a register until the transaction ends. Lock order of the module:
+    /// terminal rows before the register row (a push operation share-locks its terminal and then allocates a ticket number under the register lock).
+    /// </summary>
+    /// <param name="registerId">Identifier of the register.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the rows are locked.</returns>
+    Task LockActiveOfRegisterAsync(Guid registerId, CancellationToken cancellationToken);
+
     /// <summary>The terminals ordered by name, not tracked.</summary>
     /// <param name="registerId">Optional register filter.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

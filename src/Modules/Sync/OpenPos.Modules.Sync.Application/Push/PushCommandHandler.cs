@@ -65,6 +65,7 @@ internal sealed class PushCommandHandler(
         var outcomes = new List<ExecutionOutcome>(valid.Value.Count);
         var stale = new List<DateTimeOffset>();
         var failedCustomers = new HashSet<Guid>();
+        var revoked = false;
 
         // UUID v7 ids carry their creation millisecond: the queue is applied in the order the cashier made it, whatever the order of the body; operations of the same
         // millisecond (their random bits say nothing) keep the order of the body. The results stay in body order.
@@ -74,6 +75,13 @@ internal sealed class PushCommandHandler(
             var outcome = operation.Type == SyncOperationTypes.SaleCompleted && failedCustomers.Count > 0 && ReadId(operation.Payload, "sale", "customer_id") is { } customerId && failedCustomers.Contains(customerId)
                 ? OperationProcessor.Failed(operation.OpId, "The customer of the sale could not be created yet; send the batch again")
                 : await executor.ExecuteAsync(batch, operation, cancellationToken);
+            if (outcome.Kind == ExecutionKind.TerminalRevoked)
+            {
+                // The terminal was revoked mid-batch: this operation and the rest are not applied; the ones already committed stay.
+                revoked = true;
+                break;
+            }
+
             results[index] = outcome.Result;
             outcomes.Add(outcome);
             if (operation.Type == SyncOperationTypes.CustomerCreated
@@ -99,7 +107,8 @@ internal sealed class PushCommandHandler(
             logger.LogError(exception, "The events of the batch of terminal {TerminalId} could not be published", batch.Terminal.TerminalId);
         }
 
-        return new PushResponse(results);
+        // The applied operations keep their events, but the terminal no longer gets their results: it is unauthenticated, as after any revocation.
+        return revoked ? SyncErrors.InvalidDeviceToken() : new PushResponse(results);
     }
 
     private static Guid? ReadId(JsonElement payload, string document, string property) =>

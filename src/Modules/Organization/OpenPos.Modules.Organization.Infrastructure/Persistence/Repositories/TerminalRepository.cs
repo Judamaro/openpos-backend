@@ -22,6 +22,10 @@ internal sealed class TerminalRepository(OrganizationDbContext db) : ITerminalRe
         await db.Terminals.Where(terminal => terminal.RegisterId == registerId && terminal.Status == TerminalStatus.Active).ToListAsync(cancellationToken);
 
     /// <inheritdoc />
+    public async Task LockActiveOfRegisterAsync(Guid registerId, CancellationToken cancellationToken) =>
+        _ = await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM organization.terminals WHERE register_id = {registerId} AND status = 'ACTIVE' ORDER BY id FOR UPDATE").ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Terminal>> ListAsync(Guid? registerId, CancellationToken cancellationToken) =>
         await db.Terminals.AsNoTracking().Where(terminal => registerId == null || terminal.RegisterId == registerId).OrderBy(terminal => terminal.Name).ToListAsync(cancellationToken);
 }

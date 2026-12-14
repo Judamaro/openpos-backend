@@ -24,6 +24,10 @@ internal sealed class TerminalDirectory(IDbSession session, ITokenHasher hasher)
     public async Task<TerminalInfo?> GetAsync(Guid terminalId, CancellationToken cancellationToken = default) =>
         Map(await session.QuerySingleOrDefaultAsync<Row>(Select + " WHERE t.id = @terminalId", new { terminalId }, cancellationToken));
 
+    /// <inheritdoc />
+    public async Task<bool> LockActiveAsync(Guid terminalId, CancellationToken cancellationToken = default) =>
+        await session.QuerySingleOrDefaultAsync<string>("SELECT status FROM organization.terminals WHERE id = @terminalId FOR SHARE", new { terminalId }, cancellationToken) is { } status && status != "REVOKED";
+
     private static TerminalInfo? Map(Row? row) =>
         row is null
             ? null

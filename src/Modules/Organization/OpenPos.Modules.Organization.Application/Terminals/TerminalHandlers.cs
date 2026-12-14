@@ -78,6 +78,13 @@ internal sealed class PairTerminalCommandHandler(
     {
         var now = clock.UtcNow;
         var registerId = await codes.TryConsumeAsync(hasher.Hash(PairTerminalCommand.NormalizeCode(command.Code)), now, cancellationToken);
+        if (registerId is not null)
+        {
+            // First lock of the order register-terminals advisory lock, terminal rows, register row (see DeactivateRegister): the register is read, and the
+            // terminal inserted, while a deactivation cannot be between its scan of the terminals and their revocation.
+            await registers.LockTerminalsAsync(registerId.Value, cancellationToken);
+        }
+
         var register = registerId is null ? null : await registers.GetAsync(registerId.Value, cancellationToken);
         var branch = register is null ? null : await branches.GetAsync(register.BranchId, cancellationToken);
         if (register is null || register.Status != RegisterStatus.Active || branch?.Status != BranchStatus.Active)

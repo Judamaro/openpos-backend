@@ -146,6 +146,39 @@ public sealed class BranchRegisterManagementTests(OpenPosFixture fixture) : Cash
     }
 
     [Fact]
+    public async Task Deactivating_a_register_waits_for_a_pairing_in_flight_and_never_leaves_an_active_terminal_behind()
+    {
+        var admin = await CreateAdminClientAsync();
+        var branch = await CreateBranchAsync(admin, "SUR");
+        var register = await CreateRegisterAsync(admin, IdOf(branch), "C1", "S-");
+        var registerId = IdOf(register);
+        var codeResponse = await admin.PostAsync($"/api/v1/registers/{registerId}/pairing-codes", null);
+        var code = (await OkAsync(codeResponse))["code"]!.GetValue<string>();
+        await using var holder = new NpgsqlConnection(Fixture.ConnectionString);
+        await holder.OpenAsync();
+        await using var transaction = await holder.BeginTransactionAsync();
+        await using (var hold = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", holder, transaction))
+        {
+            hold.Parameters.AddWithValue("key", $"organization.register-terminals:{registerId:D}");
+            await hold.ExecuteScalarAsync();
+        }
+
+        var pairing = Client.PostAsJsonAsync("/api/v1/terminals/pair", new { code, name = "Terminal en vuelo", platform = "tests" }, Json);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        var deactivating = WithIfMatchAsync(admin, HttpMethod.Post, $"/api/v1/registers/{registerId}/deactivate", Version(register));
+
+        Assert.NotSame(deactivating, await Task.WhenAny(deactivating, Task.Delay(TimeSpan.FromSeconds(1.5))));
+        await transaction.CommitAsync();
+        var paired = await pairing.WaitAsync(TimeSpan.FromSeconds(30));
+        var deactivated = await deactivating.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        Assert.Equal("INACTIVE", await ScalarAsync<string>("SELECT status FROM organization.registers WHERE id = @id", ("id", registerId)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM organization.terminals WHERE register_id = @id AND status = 'ACTIVE'", ("id", registerId)));
+        Assert.True(paired.StatusCode is HttpStatusCode.OK or HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict or HttpStatusCode.NotFound, paired.StatusCode.ToString());
+    }
+
+    [Fact]
     public async Task Deactivating_a_branch_with_active_registers_is_409_until_they_are_deactivated_and_it_can_be_reactivated()
     {
         var admin = await CreateAdminClientAsync();

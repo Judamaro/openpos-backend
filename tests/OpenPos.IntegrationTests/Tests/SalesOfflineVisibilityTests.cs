@@ -125,31 +125,60 @@ public sealed class SalesOfflineVisibilityTests(OpenPosFixture fixture) : SyncTe
     private Task RunBackfillJobAsync() =>
         WithScopeAsync(sp => sp.GetServices<IScheduledJob>().Single(job => job.Name == "sync.sales-sync-applied-backfill").ExecuteAsync(CancellationToken.None));
 
-    [Fact]
-    public async Task TheBackfillJob_MarksAPushedSaleWithoutHeuristicMarkers_LeavesTheOnlineOneAlone_AndRunsOnce()
+    private async Task<Guid> PushHeuristicFreeSaleAsync(Rig rig, (Guid Id, string Prefix, long From, long To) block, int index)
     {
-        await ExecuteSqlAsync("UPDATE sync.sync_settings SET sales_sync_applied_backfilled_at = NULL");
-        var rig = await NewRigAsync();
-        var (other, _, _) = await OtherCashierAsync(rig);
         var saleId = Guid.NewGuid();
-        var block = await ReserveBlockAsync(rig);
-        var op = Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-1)), "sale.completed_offline", SaleDoc(rig, saleId, TicketOf(block.Prefix, block.From), [SaleLine(rig.Product, 3500m, 1m)], 3500m, block.Id, snapshot: null));
+        var op = Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-1)), "sale.completed_offline", SaleDoc(rig, saleId, TicketOf(block.Prefix, block.From + index), [SaleLine(rig.Product, 3500m, 1m)], 3500m, block.Id, snapshot: null));
         Assert.Equal("APPLIED", StatusOf(await PushAsync(rig, op), 0));
+        await ExecuteSqlAsync("UPDATE sales.sales SET sync_applied = false WHERE id = @id", ("id", saleId));
+        return saleId;
+    }
+
+    private Task<bool> SyncAppliedAsync(Guid saleId) => ScalarAsync<bool>("SELECT sync_applied FROM sales.sales WHERE id = @id", ("id", saleId));
+
+    [Fact]
+    public async Task TheRepairJob_MarksTheLegacySalesTheFirstTime_LeavesTheOnlineOneAlone_AndSetsTheMark()
+    {
+        await ExecuteSqlAsync("UPDATE sync.sync_settings SET sales_sync_applied_scanned_until = NULL");
+        var rig = await NewRigAsync();
+        var block = await ReserveBlockAsync(rig);
+        var (other, _, _) = await OtherCashierAsync(rig);
+        var first = await PushHeuristicFreeSaleAsync(rig, block, 1);
+        var second = await PushHeuristicFreeSaleAsync(rig, block, 2);
         var online = await CompleteAsync(other, await SaleOfAsync(other, rig.Product), CashPayment("3500.0000"));
         await ExecuteSqlAsync("UPDATE sales.sales SET offline_origin = true, client_created_at = now() WHERE id = @id", ("id", IdOf(online)));
-        await ExecuteSqlAsync("UPDATE sales.sales SET sync_applied = false WHERE id = @id", ("id", saleId));
-        await ExecuteSqlAsync(OpenPos.Modules.Sales.Infrastructure.Persistence.SyncAppliedBackfill.Sql);
-        Assert.False(await ScalarAsync<bool>("SELECT sync_applied FROM sales.sales WHERE id = @id", ("id", saleId)));
 
         await RunBackfillJobAsync();
 
-        Assert.True(await ScalarAsync<bool>("SELECT sync_applied FROM sales.sales WHERE id = @id", ("id", saleId)));
+        Assert.True(await SyncAppliedAsync(first));
+        Assert.True(await SyncAppliedAsync(second));
         Assert.False(await ScalarAsync<bool>("SELECT sync_applied FROM sales.sales WHERE id = @id", ("id", IdOf(online))));
-        Assert.NotNull(await ScalarAsync<DateTime?>("SELECT sales_sync_applied_backfilled_at FROM sync.sync_settings WHERE id = 1"));
+        Assert.Equal(
+            await ScalarAsync<DateTime>("SELECT max(received_at) FROM sync.sync_operations WHERE type = 'sale.completed_offline'"),
+            await ScalarAsync<DateTime>("SELECT sales_sync_applied_scanned_until FROM sync.sync_settings WHERE id = 1"));
+    }
 
-        await ExecuteSqlAsync("UPDATE sales.sales SET sync_applied = false WHERE id = @id", ("id", saleId));
+    [Fact]
+    public async Task TheRepairJob_KeepsRunning_MarksASaleAnOldWriterLeftUnmarked_AndDoesNotRescanBeforeTheMargin()
+    {
+        await ExecuteSqlAsync("UPDATE sync.sync_settings SET sales_sync_applied_scanned_until = NULL");
+        var rig = await NewRigAsync();
+        var block = await ReserveBlockAsync(rig);
+        var beforeWindow = await PushHeuristicFreeSaleAsync(rig, block, 3);
+        await ExecuteSqlAsync("UPDATE sync.sync_operations SET received_at = now() - interval '2 hours' WHERE document_id = @id", ("id", beforeWindow));
+        var inWindow = await PushHeuristicFreeSaleAsync(rig, block, 4);
+        await RunBackfillJobAsync();
+        var mark = await ScalarAsync<DateTime>("SELECT sales_sync_applied_scanned_until FROM sync.sync_settings WHERE id = 1");
+        Assert.True(await SyncAppliedAsync(beforeWindow));
+        Assert.True(await SyncAppliedAsync(inWindow));
+
+        var late = await PushHeuristicFreeSaleAsync(rig, block, 5);
+        await ExecuteSqlAsync("UPDATE sales.sales SET sync_applied = false WHERE id IN (@a, @b)", ("a", beforeWindow), ("b", inWindow));
         await RunBackfillJobAsync();
 
-        Assert.False(await ScalarAsync<bool>("SELECT sync_applied FROM sales.sales WHERE id = @id", ("id", saleId)));
+        Assert.True(await SyncAppliedAsync(late));
+        Assert.True(await SyncAppliedAsync(inWindow));
+        Assert.False(await SyncAppliedAsync(beforeWindow));
+        Assert.True(await ScalarAsync<DateTime>("SELECT sales_sync_applied_scanned_until FROM sync.sync_settings WHERE id = 1") >= mark);
     }
 }

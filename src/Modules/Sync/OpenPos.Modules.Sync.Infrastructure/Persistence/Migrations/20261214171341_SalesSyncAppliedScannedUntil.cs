@@ -7,13 +7,13 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class SalesSyncAppliedBackfilledAt : Migration
+    public partial class SalesSyncAppliedScannedUntil : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddColumn<DateTimeOffset>(
-                name: "sales_sync_applied_backfilled_at",
+                name: "sales_sync_applied_scanned_until",
                 schema: "sync",
                 table: "sync_settings",
                 type: "timestamp with time zone",
@@ -24,7 +24,7 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropColumn(
-                name: "sales_sync_applied_backfilled_at",
+                name: "sales_sync_applied_scanned_until",
                 schema: "sync",
                 table: "sync_settings");
         }

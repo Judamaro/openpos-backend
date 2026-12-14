@@ -41,10 +41,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The `SyncAppliedSales` migration marks the existing sales that only the sync push can have produced: `offline_origin` with a `catalog_snapshot_version`,
   a `provisional_ticket_number`, `late_sync` or a `clock_skew_ms`. A pushed sale that has none of them (a ticket from a block, no catalog version, synchronized
   on time and without clock correction) cannot be told apart inside the Sales schema, so until the Sync job `sync.sales-sync-applied-backfill` runs it keeps
-  `sync_applied = false` and stays visible to the operator it claims. The job (every 10 minutes, one-shot) reads `sync.sync_operations` (`sale.completed_offline`,
-  APPLIED or CONFLICT) and marks those sales through the Sales contract `ISaleSyncMarker`; it logs `the backfill of sync_applied is done` and stores
-  `sync.sync_settings.sales_sync_applied_backfilled_at`, after which it does nothing. The residual risk therefore lasts only until that column is not null
-  (the process that runs the scheduled jobs must be up). New migration `SalesSyncAppliedBackfilledAt` in Sync (forward-only).
+  `sync_applied = false` and stays visible to the operator it claims. The job (every 10 minutes) reads `sync.sync_operations` (`sale.completed_offline`,
+  APPLIED or CONFLICT) and marks those sales through the Sales contract `ISaleSyncMarker`. It never finishes: it is an incremental repair with a high-water
+  mark, `sync.sync_settings.sales_sync_applied_scanned_until` (the latest `received_at` it has seen; null before the first run), and each run rereads the
+  operations from 10 minutes before that mark. A sale that an older API instance committed during a rolling upgrade, or after a rollback on the migrated
+  schema, is therefore fixed within minutes. To check, `scanned_until` should be recent (close to the last push) and
+  `SELECT count(*) FROM sales.sales s JOIN sync.sync_operations o ON o.document_id = s.id AND o.type = 'sale.completed_offline' AND o.status IN ('APPLIED', 'CONFLICT') WHERE NOT s.sync_applied`
+  should be 0 once the job has run; it logs the number marked only when it is above zero. The process that runs the scheduled jobs must be up. New
+  migration `SalesSyncAppliedScannedUntil` in Sync (forward-only).
 
 ## [0.6.0] - 2026-12-14
 

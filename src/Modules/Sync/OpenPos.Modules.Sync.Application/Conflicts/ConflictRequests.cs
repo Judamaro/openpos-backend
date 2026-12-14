@@ -41,6 +41,7 @@ public sealed record ResolveSyncConflictCommand(Guid Id, int ExpectedVersion, st
 /// <param name="ResolvedBy">Who resolved it.</param>
 /// <param name="ResolvedAt">When it was resolved.</param>
 /// <param name="CreatedAt">When it was opened.</param>
+/// <param name="PiiRedactedAt">When the personal data of <c>client_version</c> was removed (anonymization or retention); null while intact.</param>
 /// <param name="Overdue">True when it is OPEN and older than 48 hours.</param>
 /// <param name="Version">Optimistic-concurrency version (the ETag).</param>
 public sealed record SyncConflictDto(
@@ -60,6 +61,7 @@ public sealed record SyncConflictDto(
     Guid? ResolvedBy,
     DateTimeOffset? ResolvedAt,
     DateTimeOffset CreatedAt,
+    DateTimeOffset? PiiRedactedAt,
     bool Overdue,
     int Version) : IVersioned
 {
@@ -85,6 +87,7 @@ public sealed record SyncConflictDto(
             conflict.ResolvedBy,
             conflict.ResolvedAt,
             conflict.CreatedAt,
+            conflict.PiiRedactedAt,
             conflict.IsOverdue(now),
             conflict.Version);
 }

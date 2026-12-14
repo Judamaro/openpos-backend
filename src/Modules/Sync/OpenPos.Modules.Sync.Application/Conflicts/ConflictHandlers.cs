@@ -81,7 +81,8 @@ internal sealed class ConflictHandlers(
         {
             // The default is the customer that held the phone or the e-mail when the conflict was raised: it may have changed or been merged since, so the
             // merge checks it still holds them under its row locks. A target the caller chose is taken as it is.
-            target = ExistingCustomerOf(conflict.ServerVersion);
+            // A redacted conflict no longer holds the phone or the e-mail to check it against, so there is no default: the caller must name the target.
+            target = conflict.PiiRedactedAt is null ? ExistingCustomerOf(conflict.ServerVersion) : null;
             if (target is not null)
             {
                 requiredContact = ContactOf(conflict.ClientVersion);

@@ -2,7 +2,7 @@
 
 namespace OpenPos.Modules.Sync.Domain;
 
-/// <summary>Business-wide offline settings (single row): the size of the ticket number blocks of OFF-01 RN-3.</summary>
+/// <summary>Business-wide offline settings (single row): the size of the ticket number blocks of OFF-01 RN-3 and the retention of the personal data of conflicts.</summary>
 public sealed class SyncSettings : AuditedRow
 {
     /// <summary>Required by Entity Framework Core.</summary>
@@ -15,6 +15,9 @@ public sealed class SyncSettings : AuditedRow
 
     /// <summary>Gets how many consecutive ticket numbers a terminal reserves at once (10 to 10,000).</summary>
     public int TicketBlockSize { get; private set; } = SyncLimits.DefaultTicketBlockSize;
+
+    /// <summary>Gets how many days a resolved <c>CUSTOMER_DUPLICATE</c> conflict keeps the personal data it copied (7 to 3,650).</summary>
+    public int ConflictPiiRetentionDays { get; private set; } = SyncLimits.DefaultConflictPiiRetentionDays;
 
     /// <summary>Gets the user that made the last update, if known.</summary>
     public Guid? UpdatedBy { get; private set; }
@@ -33,17 +36,24 @@ public sealed class SyncSettings : AuditedRow
 
     /// <summary>Applies a partial update; a null value keeps the current one.</summary>
     /// <param name="ticketBlockSize">The new block size, or null.</param>
+    /// <param name="conflictPiiRetentionDays">The new retention of the personal data of resolved conflicts, or null.</param>
     /// <param name="by">The user.</param>
     /// <param name="now">The current instant.</param>
     /// <returns>Success, or a validation error (nothing changes then).</returns>
-    public Result Update(int? ticketBlockSize, Guid? by, DateTimeOffset now)
+    public Result Update(int? ticketBlockSize, int? conflictPiiRetentionDays, Guid? by, DateTimeOffset now)
     {
         if (ticketBlockSize is { } size && !SyncLimits.IsValidTicketBlockSize(size))
         {
             return Error.Validation("ticket_block_size", $"must be between {SyncLimits.MinTicketBlockSize} and {SyncLimits.MaxTicketBlockSize}", "invalid");
         }
 
+        if (conflictPiiRetentionDays is { } days && !SyncLimits.IsValidConflictPiiRetentionDays(days))
+        {
+            return Error.Validation("conflict_pii_retention_days", $"must be between {SyncLimits.MinConflictPiiRetentionDays} and {SyncLimits.MaxConflictPiiRetentionDays}", "invalid");
+        }
+
         TicketBlockSize = ticketBlockSize ?? TicketBlockSize;
+        ConflictPiiRetentionDays = conflictPiiRetentionDays ?? ConflictPiiRetentionDays;
         UpdatedAt = now;
         UpdatedBy = by;
         return Result.Success();

@@ -21,7 +21,7 @@ public sealed class SyncSettingsTests
         var settings = SyncSettings.Defaults();
         var user = Guid.CreateVersion7();
 
-        var result = settings.Update(size, user, Now);
+        var result = settings.Update(size, null, user, Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(size, settings.TicketBlockSize);
@@ -38,7 +38,7 @@ public sealed class SyncSettingsTests
     {
         var settings = SyncSettings.Defaults();
 
-        var result = settings.Update(size, null, Now);
+        var result = settings.Update(size, null, null, Now);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorCodes.ValidationFailed, result.Error.Code);
@@ -47,12 +47,46 @@ public sealed class SyncSettingsTests
     }
 
     [Fact]
+    public void Defaults_Always_RetainConflictPersonalDataFor90Days() => Assert.Equal(90, SyncSettings.Defaults().ConflictPiiRetentionDays);
+
+    [Theory]
+    [InlineData(7)]
+    [InlineData(90)]
+    [InlineData(3650)]
+    public void Update_ARetentionInRange_IsApplied_AndKeepsTheBlockSize(int days)
+    {
+        var settings = SyncSettings.Defaults();
+
+        Assert.True(settings.Update(null, days, null, Now).IsSuccess);
+
+        Assert.Equal(days, settings.ConflictPiiRetentionDays);
+        Assert.Equal(200, settings.TicketBlockSize);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(6)]
+    [InlineData(3651)]
+    public void Update_ARetentionOutOfRange_FailsAndChangesNothing(int days)
+    {
+        var settings = SyncSettings.Defaults();
+
+        var result = settings.Update(50, days, null, Now);
+
+        Assert.Equal(ErrorCodes.ValidationFailed, result.Error.Code);
+        Assert.Equal("conflict_pii_retention_days", result.Error.Errors!.Single().Field);
+        Assert.Equal(90, settings.ConflictPiiRetentionDays);
+        Assert.Equal(200, settings.TicketBlockSize);
+    }
+
+    [Fact]
     public void Update_NothingSent_KeepsTheValue()
     {
         var settings = SyncSettings.Defaults();
-        settings.Update(50, null, Now);
+        settings.Update(50, null, null, Now);
 
-        Assert.True(settings.Update(null, null, Now).IsSuccess);
+        Assert.True(settings.Update(null, null, null, Now).IsSuccess);
         Assert.Equal(50, settings.TicketBlockSize);
     }
 

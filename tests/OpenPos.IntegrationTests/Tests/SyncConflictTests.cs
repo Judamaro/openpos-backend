@@ -284,6 +284,186 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
         Assert.Equal("ACTIVE", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
     }
 
+    // ----- personal data (ADR 0017 section 13) -----------------------------------------------------------------------------------
+
+    private static readonly string[] PersonalFields = ["name", "document_type", "document_number", "phone", "email"];
+
+    private Task ProcessOutboxAsync() => WithScopeAsync(sp => sp.GetRequiredService<IOutboxProcessor>().ProcessPendingAsync());
+
+    private Task RunRetentionJobAsync() => WithScopeAsync(sp => sp.GetServices<IScheduledJob>().Single(job => job.Name == "sync.conflict-pii-retention").ExecuteAsync(CancellationToken.None));
+
+    private async Task<JsonNode> ConflictAsync(HttpClient admin, Guid id) => await OkAsync(await admin.GetAsync($"/api/v1/sync/conflicts/{id}"));
+
+    private static void AssertRedacted(JsonNode conflict, Guid entityId)
+    {
+        Assert.NotNull(conflict["pii_redacted_at"]);
+        var client = conflict["client_version"]!.AsObject();
+        Assert.Equal(entityId, client["id"]!.GetValue<Guid>());
+        foreach (var field in PersonalFields)
+        {
+            Assert.True(client.ContainsKey(field), field);
+            Assert.Null(client[field]);
+        }
+    }
+
+    private static void AssertIntact(JsonNode conflict)
+    {
+        Assert.Null(conflict["pii_redacted_at"]);
+        Assert.NotNull(conflict["client_version"]!["name"]);
+        Assert.NotNull(conflict["client_version"]!["phone"]);
+    }
+
+    [Fact]
+    public async Task Anonymizing_a_customer_redacts_its_open_and_resolved_conflicts_by_entity_and_by_owner_and_leaves_the_others()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (_, offlineOpen, byEntity) = await DuplicateAsync(rig, "+573001110001");
+        var (ownerResolved, _, byOwner) = await DuplicateAsync(rig, "+573001110002");
+        var (_, _, unrelated) = await DuplicateAsync(rig, "+573001110003");
+        var (_, offlineResolved, resolvedByEntity) = await DuplicateAsync(rig, "+573001110004");
+        await OkAsync(await ResolveAsync(admin, byOwner, Resolution("KEEP_SERVER")));
+        await OkAsync(await ResolveAsync(admin, resolvedByEntity, Resolution("KEEP_SERVER")));
+        var etagBefore = (await admin.GetAsync($"/api/v1/sync/conflicts/{byEntity}")).Headers.ETag!.Tag;
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/customers/{offlineOpen}/anonymize", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/customers/{ownerResolved}/anonymize", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/customers/{offlineResolved}/anonymize", null)).StatusCode);
+        await ProcessOutboxAsync();
+
+        var open = await admin.GetAsync($"/api/v1/sync/conflicts/{byEntity}");
+        AssertRedacted(await ReadAsync(open), offlineOpen);
+        Assert.NotEqual(etagBefore, open.Headers.ETag!.Tag);
+        Assert.Equal("OPEN", (await ReadAsync(open))["status"]!.GetValue<string>());
+        AssertRedacted(await ConflictAsync(admin, byOwner), (await ConflictAsync(admin, byOwner))["client_version"]!["id"]!.GetValue<Guid>());
+        AssertRedacted(await ConflictAsync(admin, resolvedByEntity), offlineResolved);
+        Assert.Equal("RESOLVED", (await ConflictAsync(admin, byOwner))["status"]!.GetValue<string>());
+        AssertIntact(await ConflictAsync(admin, unrelated));
+        Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_conflicts WHERE id = @id AND version = 1", ("id", unrelated)));
+    }
+
+    [Fact]
+    public async Task Anonymizing_the_customer_that_stayed_after_a_merge_redacts_the_conflict_of_the_merged_duplicate()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (existing, offline, conflict) = await DuplicateAsync(rig, "+573001110005");
+        var (_, _, unrelated) = await DuplicateAsync(rig, "+573001110006");
+        await OkAsync(await ResolveAsync(admin, conflict, Resolution("MERGE", "Es la misma persona")));
+        await ExecuteSqlAsync(
+            "UPDATE sync.sync_conflicts SET server_version = jsonb_set(jsonb_set(server_version, '{phone_customer_id}', 'null'), '{email_customer_id}', 'null') WHERE id = @id",
+            ("id", conflict));
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/customers/{existing}/anonymize", null)).StatusCode);
+        await ProcessOutboxAsync();
+
+        AssertRedacted(await ConflictAsync(admin, conflict), offline);
+        AssertIntact(await ConflictAsync(admin, unrelated));
+    }
+
+    [Fact]
+    public async Task Redacting_again_changes_nothing_and_a_redelivered_event_is_idempotent()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (_, offline, conflict) = await DuplicateAsync(rig);
+
+        async Task DeliverAsync() => await WithScopeAsync(async sp =>
+        {
+            var consumer = sp.GetServices<IIntegrationEventHandler<OpenPos.Modules.Customers.Contracts.Events.CustomerAnonymized>>().Single();
+            await consumer.HandleAsync(
+                new IntegrationEventEnvelope<OpenPos.Modules.Customers.Contracts.Events.CustomerAnonymized>(Guid.NewGuid(), "customer.anonymized", DateTimeOffset.UtcNow, null, null, new(offline), 1),
+                CancellationToken.None);
+        });
+
+        await DeliverAsync();
+        var first = await ConflictAsync(admin, conflict);
+        var version = first["version"]!.GetValue<int>();
+        var redactedAt = await ScalarAsync<DateTime>("SELECT pii_redacted_at FROM sync.sync_conflicts WHERE id = @id", ("id", conflict));
+        await DeliverAsync();
+
+        AssertRedacted(first, offline);
+        Assert.Equal(version, (await ConflictAsync(admin, conflict))["version"]!.GetValue<int>());
+        Assert.Equal(redactedAt, await ScalarAsync<DateTime>("SELECT pii_redacted_at FROM sync.sync_conflicts WHERE id = @id", ("id", conflict)));
+    }
+
+    [Fact]
+    public async Task The_retention_job_redacts_only_resolved_conflicts_older_than_the_setting()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (_, _, old) = await DuplicateAsync(rig, "+573002220001");
+        var (_, _, recent) = await DuplicateAsync(rig, "+573002220002");
+        var (_, _, open) = await DuplicateAsync(rig, "+573002220003");
+        var missing = await MissingCustomerConflictAsync(rig);
+        await OkAsync(await ResolveAsync(admin, old, Resolution("KEEP_SERVER")));
+        await OkAsync(await ResolveAsync(admin, recent, Resolution("KEEP_SERVER")));
+        await OkAsync(await ResolveAsync(admin, missing, Resolution("DISCARD")));
+        await ExecuteSqlAsync("UPDATE sync.sync_conflicts SET resolved_at = now() - interval '91 days' WHERE id = ANY(@ids)", ("ids", new[] { old, missing }));
+        await ExecuteSqlAsync("UPDATE sync.sync_conflicts SET resolved_at = now() - interval '89 days' WHERE id = @id", ("id", recent));
+        await ExecuteSqlAsync("UPDATE sync.sync_conflicts SET created_at = now() - interval '200 days' WHERE id = @id", ("id", open));
+        var oldVersion = (await ConflictAsync(admin, old))["version"]!.GetValue<int>();
+
+        await RunRetentionJobAsync();
+
+        var redacted = await ConflictAsync(admin, old);
+        Assert.NotNull(redacted["pii_redacted_at"]);
+        Assert.Null(redacted["client_version"]!["phone"]);
+        Assert.Equal(oldVersion + 1, redacted["version"]!.GetValue<int>());
+        Assert.Equal("RESOLVED", redacted["status"]!.GetValue<string>());
+        AssertIntact(await ConflictAsync(admin, recent));
+        AssertIntact(await ConflictAsync(admin, open));
+        Assert.Null((await ConflictAsync(admin, missing))["pii_redacted_at"]);
+        Assert.Equal("CUSTOMER_MISSING", (await ConflictAsync(admin, missing))["kind"]!.GetValue<string>());
+
+        await RunRetentionJobAsync();
+        Assert.Equal(oldVersion + 1, (await ConflictAsync(admin, old))["version"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task The_retention_job_follows_the_configured_days()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (_, _, conflict) = await DuplicateAsync(rig);
+        await OkAsync(await ResolveAsync(admin, conflict, Resolution("KEEP_SERVER")));
+        await ExecuteSqlAsync("UPDATE sync.sync_conflicts SET resolved_at = now() - interval '10 days' WHERE id = @id", ("id", conflict));
+
+        await RunRetentionJobAsync();
+        AssertIntact(await ConflictAsync(admin, conflict));
+
+        var tag = (await admin.GetAsync("/api/v1/settings/sync")).Headers.ETag!.Tag;
+        var patch = new HttpRequestMessage(HttpMethod.Patch, "/api/v1/settings/sync") { Content = JsonContent.Create(new { conflict_pii_retention_days = 7 }, options: Json) };
+        patch.Headers.TryAddWithoutValidation("If-Match", tag);
+        await OkAsync(await admin.SendAsync(patch));
+        await RunRetentionJobAsync();
+
+        Assert.NotNull((await ConflictAsync(admin, conflict))["pii_redacted_at"]);
+    }
+
+    [Fact]
+    public async Task A_redacted_conflict_can_still_be_resolved_with_keep_server_and_a_merge_needs_a_target()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (existing, offline, conflict) = await DuplicateAsync(rig);
+        await ExecuteSqlAsync("UPDATE sync.sync_conflicts SET client_version = client_version || '{\"phone\": null, \"email\": null, \"name\": null}'::jsonb, pii_redacted_at = now(), version = version + 1 WHERE id = @id", ("id", conflict));
+
+        var merge = await ResolveAsync(admin, conflict, Resolution("MERGE", "x"));
+        Assert.Equal(HttpStatusCode.BadRequest, merge.StatusCode);
+        var body = await ReadAsync(merge);
+        Assert.Equal("VALIDATION_FAILED", body["code"]!.GetValue<string>());
+        Assert.Contains("merge_target_id", body.ToJsonString());
+        Assert.Equal("OPEN", await ScalarAsync<string>("SELECT status FROM sync.sync_conflicts WHERE id = @id", ("id", conflict)));
+
+        var item = await OkAsync(await ResolveAsync(admin, conflict, Resolution("KEEP_SERVER", "queda el existente")));
+
+        Assert.Equal("KEEP_SERVER", item["resolution"]!.GetValue<string>());
+        Assert.NotNull(item["pii_redacted_at"]);
+        Assert.Equal("ACTIVE", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
+        Assert.NotEqual(existing, offline);
+    }
+
     // ----- overdue (RN-6) -----------------------------------------------------------------------------------------------------
 
     [Fact]

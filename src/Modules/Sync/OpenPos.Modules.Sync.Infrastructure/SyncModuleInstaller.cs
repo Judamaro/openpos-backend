@@ -26,6 +26,9 @@ public sealed class SyncModuleInstaller : IModuleInstaller
         services.AddScoped<SyncConflictQueries>();
         services.AddScoped<ISyncConflictQueries>(provider => provider.GetRequiredService<SyncConflictQueries>());
         services.AddScoped<ISyncConflictStats>(provider => provider.GetRequiredService<SyncConflictQueries>());
+        services.AddScoped<ConflictPiiRedactor>();
+        services.AddHandlersFromAssembly(typeof(SyncModuleInstaller).Assembly);
+        services.AddScheduledJob<ConflictPiiRetentionJob>();
         services.AddScoped<OperationProcessor>();
         services.AddScoped<IBatchLock, BatchLock>();
         services.AddSingleton<PushGate>();

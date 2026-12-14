@@ -15,13 +15,13 @@ internal static class SyncEndpoints
         endpoints.MapGet("/settings/sync", async (IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Query(new GetSyncSettingsQuery(), ct)).ToHttpResult())
             .WithTags("Sync")
-            .WithSummary("The offline settings: ticket_block_size (default 200, 10 to 10000); ETag carries the version")
+            .WithSummary("The offline settings: ticket_block_size (default 200, 10 to 10000) and conflict_pii_retention_days (default 90, 7 to 3650); ETag carries the version")
             .RequirePermission(PermissionCodes.SettingsBranchesManage);
 
         endpoints.MapPatch("/settings/sync", async (SyncSettingsRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new UpdateSyncSettingsCommand(version.Value, body.TicketBlockSize), ct)).ToHttpResult())
+                (await dispatcher.Send(new UpdateSyncSettingsCommand(version.Value, body.TicketBlockSize, body.ConflictPiiRetentionDays), ct)).ToHttpResult())
             .WithTags("Sync")
-            .WithSummary("Updates the offline settings (audited): ticket_block_size 10 to 10000; requires If-Match")
+            .WithSummary("Updates the offline settings (audited): ticket_block_size 10 to 10000, conflict_pii_retention_days 7 to 3650; requires If-Match")
             .WithErrorCodes(ErrorCodes.ValidationFailed)
             .RequirePermission(PermissionCodes.SettingsBranchesManage)
             .WithIfMatch();

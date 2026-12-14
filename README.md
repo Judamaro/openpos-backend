@@ -320,9 +320,9 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | Table | Main columns |
 | --- | --- |
 | `sync_operations` | op_id (primary key: the idempotency key of the push), terminal_id, type, document_id, status (`APPLIED`, `CONFLICT`, `REJECTED`), result (`jsonb`, what a repeat answers), client_created_at, received_at |
-| `sync_conflicts` | id, op_id, kind, entity_type, entity_id, terminal_id, user_id, client_version and server_version (`jsonb`), status (`OPEN`, `RESOLVED`), resolution, merge_target_id, note, resolved_by, resolved_at, version |
+| `sync_conflicts` | id, op_id, kind, entity_type, entity_id, terminal_id, user_id, client_version and server_version (`jsonb`), status (`OPEN`, `RESOLVED`), resolution, merge_target_id, note, resolved_by, resolved_at, `pii_redacted_at` (when the personal data of `client_version` was removed), version |
 | `sync_id_aliases` | entity_type, client_id, server_id: the id a terminal generated for a customer that was merged into an existing one |
-| `sync_settings` | The single row: `ticket_block_size` |
+| `sync_settings` | The single row: `ticket_block_size`, `conflict_pii_retention_days` (90) |
 
 ### `integrations`
 
@@ -583,7 +583,7 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | Method | Route | Permission | Description |
 | --- | --- | --- | --- |
 | GET | `/health` | public | `{ status, server_time }` without touching the database; not rate limited and reachable in maintenance mode. The terminal uses it to detect the outage |
-| GET, PATCH | `/settings/sync` | `settings.branches.manage` | `ticket_block_size` (default 200, 10 to 10,000), `If-Match` on PATCH; audited |
+| GET, PATCH | `/settings/sync` | `settings.branches.manage` | `ticket_block_size` (default 200, 10 to 10,000) and `conflict_pii_retention_days` (default 90, 7 to 3,650: how long a resolved duplicate-customer conflict keeps the personal data it copied), `If-Match` on PATCH; audited |
 | POST | `/terminals/current/ticket-blocks` | public (`X-Device-Token`) | Reserves a block of consecutive ticket numbers of the terminal's register; `409 TICKET_BLOCK_LIMIT` with two blocks not used up |
 | GET | `/terminals/current/offline-bundle` | public (`X-Device-Token`) | The signed offline bundle (24 hours); `503 SYNC_SIGNING_KEY_NOT_CONFIGURED` |
 | GET | `/sync/bundle-key` | public | The public key (PEM), its `key_id` and the algorithm, for the terminal to pin when it is paired |

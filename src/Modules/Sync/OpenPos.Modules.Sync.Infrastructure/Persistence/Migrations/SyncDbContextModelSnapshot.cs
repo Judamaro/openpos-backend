@@ -72,6 +72,10 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("op_id");
 
+                    b.Property<DateTimeOffset?>("PiiRedactedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pii_redacted_at");
+
                     b.Property<string>("Resolution")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
@@ -240,6 +244,12 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("id");
 
+                    b.Property<int>("ConflictPiiRetentionDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(90)
+                        .HasColumnName("conflict_pii_retention_days");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -270,6 +280,8 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
 
                     b.ToTable("sync_settings", "sync", t =>
                         {
+                            t.HasCheckConstraint("ck_sync_settings_conflict_pii_retention_days", "conflict_pii_retention_days >= 7 AND conflict_pii_retention_days <= 3650");
+
                             t.HasCheckConstraint("ck_sync_settings_single_row", "id = 1");
 
                             t.HasCheckConstraint("ck_sync_settings_ticket_block_size", "ticket_block_size >= 10 AND ticket_block_size <= 10000");

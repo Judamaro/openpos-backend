@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- Revoking a terminal (or deactivating its register) also stops a push batch that was already admitted: every operation checks the terminal under a row
+  lock before it applies, so the operations still pending are neither applied nor recorded and the push answers `401`; those already applied stay. The
+  revocation waits at most for the operation in flight, never for the batch (ADR 0017 section 12).
+- The personal data that a `CUSTOMER_DUPLICATE` conflict copies from the terminal (`name`, `document_type`, `document_number`, `phone`, `email` of
+  `client_version`) is redacted (set to null, `id` kept, `pii_redacted_at` set) when the customer is anonymized, open or resolved (also the conflicts of the
+  customers merged into it, which are the same person), and by a daily job for
+  resolved conflicts older than `conflict_pii_retention_days` (new in `GET`/`PATCH /settings/sync`, 90 by default, 7 to 3,650). A redacted conflict still
+  resolves with `KEEP_SERVER` or `KEEP_CLIENT`; a `MERGE` without `merge_target_id` answers `400` on that field (ADR 0017 section 13).
+
 ## [0.6.0] - 2026-12-14
 
 Phase 2, offline mode and synchronization: terminals keep selling without a connection and the server takes their queue back without duplicates. This is

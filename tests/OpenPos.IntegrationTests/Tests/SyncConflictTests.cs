@@ -343,6 +343,43 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     }
 
     [Fact]
+    public async Task Keeping_the_client_on_a_redacted_conflict_whose_phone_was_withheld_is_not_allowed_and_saves_nothing()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (existing, _, conflict) = await DuplicateAsync(rig, "+573001110011");
+        await ExecuteSqlAsync("UPDATE customers.customers SET phone_e164 = NULL WHERE id = @id", ("id", existing));
+        await ExecuteSqlAsync("UPDATE sync.sync_conflicts SET pii_redacted_at = now(), client_version = jsonb_set(client_version, '{phone}', 'null') WHERE id = @id", ("id", conflict));
+        var version = await ScalarAsync<int>("SELECT version FROM sync.sync_conflicts WHERE id = @id", ("id", conflict));
+        var audits = await AuditCountAsync("sync.conflict.resolved");
+        var events = await OutboxCountAsync("sync.conflict_resolved");
+
+        var response = await ResolveAsync(admin, conflict, Resolution("KEEP_CLIENT"));
+
+        Assert.Equal("RESOLUTION_NOT_ALLOWED", await CodeOf(response));
+        Assert.Contains("redacted", (await ReadAsync(response))["detail"]!.GetValue<string>());
+        Assert.Equal("OPEN", await ScalarAsync<string>("SELECT status FROM sync.sync_conflicts WHERE id = @id", ("id", conflict)));
+        Assert.Equal(version, await ScalarAsync<int>("SELECT version FROM sync.sync_conflicts WHERE id = @id", ("id", conflict)));
+        Assert.Equal(audits, await AuditCountAsync("sync.conflict.resolved"));
+        Assert.Equal(events, await OutboxCountAsync("sync.conflict_resolved"));
+    }
+
+    [Fact]
+    public async Task Keeping_the_client_on_a_redacted_conflict_whose_phone_was_not_withheld_still_resolves()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (_, _, conflict) = await DuplicateAsync(rig, "+573001110012");
+        await ExecuteSqlAsync(
+            "UPDATE sync.sync_conflicts SET pii_redacted_at = now(), client_version = jsonb_set(client_version, '{phone}', 'null'), server_version = jsonb_set(server_version, '{created_without}', '[\"email\"]') WHERE id = @id",
+            ("id", conflict));
+
+        var item = await OkAsync(await ResolveAsync(admin, conflict, Resolution("KEEP_CLIENT")));
+
+        Assert.Equal("RESOLVED", item["status"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Anonymizing_the_customer_that_stayed_after_a_merge_redacts_the_conflict_of_the_merged_duplicate()
     {
         var rig = await NewRigAsync();

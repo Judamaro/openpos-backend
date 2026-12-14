@@ -89,6 +89,12 @@ internal sealed class ConflictHandlers(
             }
         }
 
+        if (resolution == SyncResolutions.KeepClient && conflict.Kind == SyncConflictKinds.CustomerDuplicate && conflict.PiiRedactedAt is not null && WithheldPhone(conflict.ServerVersion))
+        {
+            // The phone to give the customer was part of the personal data that was redacted: closing the conflict as KEEP_CLIENT would claim something that did not happen.
+            return SyncErrors.RedactedPhoneCannotBeKept();
+        }
+
         var resolved = conflict.Resolve(command.Resolution, target, command.Note, actor.UserId, now);
         if (resolved.IsFailure)
         {
@@ -135,6 +141,15 @@ internal sealed class ConflictHandlers(
         }
 
         return null;
+    }
+
+    /// <summary>Whether the phone of the terminal was left out of the customer because another customer held it (<c>created_without</c> lists it).</summary>
+    private static bool WithheldPhone(string serverVersion)
+    {
+        using var document = JsonDocument.Parse(serverVersion);
+        return document.RootElement.TryGetProperty("created_without", out var fields)
+            && fields.ValueKind == JsonValueKind.Array
+            && fields.EnumerateArray().Any(field => field.ValueKind == JsonValueKind.String && field.GetString() == "phone");
     }
 
     private static MergeContact ContactOf(string clientVersion)

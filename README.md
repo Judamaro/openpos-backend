@@ -1814,7 +1814,7 @@ accepts, by kind:
 | --- | --- | --- |
 | `TOTALS_MISMATCH`, `COUPON_OVERUSE`, `CUSTOMER_MISSING` | `KEEP_CLIENT`, `DISCARD` | Only closes the conflict with the note: the sale is already applied, and any correction is a normal void or adjustment |
 | `CUSTOMER_DUPLICATE` | `MERGE` | Moves the sales of the customer created offline to `merge_target_id` (by default the existing one), leaves an alias and archives the duplicate (status `ARCHIVED`); `409 MERGE_NOT_ALLOWED` when the duplicate has any store-credit entry (not only a balance) or loyalty-ledger entry. The aliases that pointed at the duplicate are pointed at the target in the same transaction, and a push that is still writing a sale for the duplicate either finishes first or lands on the target. An archived customer takes no new sale (`400`), store-credit charge or loyalty earn or redeem |
-| `CUSTOMER_DUPLICATE` | `KEEP_CLIENT` | Gives the customer the phone if it is free (`409 PHONE_TAKEN` otherwise) |
+| `CUSTOMER_DUPLICATE` | `KEEP_CLIENT` | Gives the customer the phone if it is free (`409 PHONE_TAKEN` otherwise); refused with `RESOLUTION_NOT_ALLOWED` once the conflict was redacted (personal data removed) and the phone was the withheld field |
 | `CUSTOMER_DUPLICATE` | `KEEP_SERVER` | Leaves the customer without the phone |
 
 Any other combination is `422 RESOLUTION_NOT_ALLOWED` and a resolved conflict is `409 CONFLICT_ALREADY_RESOLVED`. Each resolution is audited

@@ -49,4 +49,9 @@ public static class SyncErrors
     /// <summary>A MERGE needs a customer to merge into and the conflict does not point at one.</summary>
     /// <returns>VALIDATION_FAILED.</returns>
     public static Error MergeTargetRequired() => Error.Validation("merge_target_id", "is required: the conflict has no existing customer to merge into", "required");
+
+    /// <summary>KEEP_CLIENT on a redacted conflict whose phone was the withheld field: the phone to keep was removed with the personal data.</summary>
+    /// <returns>RESOLUTION_NOT_ALLOWED.</returns>
+    public static Error RedactedPhoneCannotBeKept() =>
+        Error.From(ErrorCodes.ResolutionNotAllowed, detail: "The personal data of this conflict was redacted, so the phone of the terminal can no longer be kept; use KEEP_SERVER or MERGE");
 }

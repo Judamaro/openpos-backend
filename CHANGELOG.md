@@ -16,7 +16,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   `client_version`) is redacted (set to null, `id` kept, `pii_redacted_at` set) when the customer is anonymized, open or resolved (also the conflicts of the
   customers merged into it, which are the same person), and by a daily job for
   resolved conflicts older than `conflict_pii_retention_days` (new in `GET`/`PATCH /settings/sync`, 90 by default, 7 to 3,650). A redacted conflict still
-  resolves with `KEEP_SERVER` or `KEEP_CLIENT`; a `MERGE` without `merge_target_id` answers `400` on that field (ADR 0017 section 13).
+  resolves with `KEEP_SERVER`; `KEEP_CLIENT` answers `RESOLUTION_NOT_ALLOWED` when the phone of the terminal was the withheld field (the personal data it would
+  set was redacted; nothing is saved), and keeps working when only the e-mail was withheld; a `MERGE` without `merge_target_id` answers `400` on that field
+  (ADR 0017 section 13).
 - A session closed before `closing_cash_method_id` existed is no longer guessed on a late sync. The Cash migration `BackfillClosingCashMethod` (forward-only,
   SQL only) fills the column of the CLOSED sessions that have exactly one CASH-kind row among their stored method totals. When a late sale or movement reaches a
   session that still has it NULL, the document is applied and the expected cash and difference are recomputed as before, but the per-method totals are left

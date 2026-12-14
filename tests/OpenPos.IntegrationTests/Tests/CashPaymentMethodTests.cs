@@ -155,6 +155,28 @@ public sealed class CashPaymentMethodTests(OpenPosFixture fixture) : CashTestBas
     }
 
     [Fact]
+    public async Task A_declared_count_of_a_method_that_became_cash_after_the_check_is_refused()
+    {
+        var admin = await CreateAdminClientAsync();
+        var cashier = await CreateCashierClientAsync();
+        var gift = IdOf(await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "gift", name = "Bono", kind = "VOUCHER" }));
+        var session = IdOf(await OpenAsync(cashier.Client, cashier.RegisterId));
+        Assert.Equal(HttpStatusCode.OK, (await StartClosingAsync(cashier.Client, session)).StatusCode);
+
+        // The declaration checked that the method was not cash; the kind changes before its save takes the lock of the method.
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => WithScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<CashDbContext>();
+            var tracked = await db.CashSessions.SingleAsync(candidate => candidate.Id == session);
+            var declared = tracked.Declare(Guid.CreateVersion7(), DateTimeOffset.UtcNow, 50000m, null, [new OpenPos.Modules.Cash.Domain.MethodCount(gift, 0m)], 50000m, 100000m);
+            Assert.True(declared.IsSuccess);
+            await ExecuteSqlAsync("UPDATE cash.payment_methods SET kind = 'CASH' WHERE id = @id", ("id", gift));
+            await db.SaveChangesAsync();
+        }));
+        Assert.Null(await ScalarAsync<DateTimeOffset?>("SELECT declared_at FROM cash.cash_sessions WHERE id = @id", ("id", session)));
+    }
+
+    [Fact]
     public async Task A_ledger_line_that_carries_a_kind_the_method_no_longer_has_is_refused()
     {
         var admin = await CreateAdminClientAsync();

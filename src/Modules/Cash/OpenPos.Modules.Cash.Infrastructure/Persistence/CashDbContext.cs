@@ -45,7 +45,8 @@ public sealed class CashDbContext(DbContextOptions<CashDbContext> options, Modul
 
     /// <summary>
     /// The lock protocol of the kind of a payment method: every write that makes history of a method (a ledger line, a closing total, the cash method of a
-    /// closing, a declared count) takes its row <c>FOR SHARE</c> here, and a ledger line must carry the kind the method has now. Changing the kind takes the
+    /// closing, a declared count) takes its row <c>FOR SHARE</c> here, a ledger line must carry the kind the method has now, and a declared count must be of a
+    /// method that is not cash, as the declaration checked before the lock. Changing the kind takes the
     /// row <c>FOR UPDATE</c> before it looks for history, so either the change waits for the write and then sees it, or the write waits for the change and
     /// is refused (<see cref="PaymentMethodKindChangedException"/>).
     /// </summary>
@@ -53,6 +54,7 @@ public sealed class CashDbContext(DbContextOptions<CashDbContext> options, Modul
     protected override async Task OnSavingAsync(CancellationToken cancellationToken)
     {
         var expected = new Dictionary<Guid, PaymentKind?>();
+        var notCash = new HashSet<Guid>();
         void Use(Guid? id, PaymentKind? kind)
         {
             if (id is not { } methodId)
@@ -91,6 +93,7 @@ public sealed class CashDbContext(DbContextOptions<CashDbContext> options, Modul
                         foreach (var count in session.DeclaredMethodCounts)
                         {
                             Use(count.MethodId, null);
+                            notCash.Add(count.MethodId);
                         }
                     }
 
@@ -110,7 +113,7 @@ public sealed class CashDbContext(DbContextOptions<CashDbContext> options, Modul
             .ToListAsync(cancellationToken);
         foreach (var method in current)
         {
-            if (expected[method.Id] is { } kind && kind != method.Kind)
+            if ((expected[method.Id] is { } kind && kind != method.Kind) || (notCash.Contains(method.Id) && method.Kind == PaymentKind.Cash))
             {
                 throw new PaymentMethodKindChangedException();
             }

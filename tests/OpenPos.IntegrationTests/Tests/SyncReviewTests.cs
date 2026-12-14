@@ -101,7 +101,7 @@ public sealed class SyncReviewTests(OpenPosFixture fixture) : SyncTestBase(fixtu
     }
 
     [Fact]
-    public async Task A_merge_points_the_aliases_that_ended_at_the_duplicate_to_the_customer_that_stays_and_a_new_customer_with_its_document_ends_there_too()
+    public async Task A_merge_points_the_aliases_that_ended_at_the_duplicate_to_the_customer_that_stays_and_the_archived_duplicate_no_longer_claims_its_document()
     {
         var rig = await NewRigAsync();
         var admin = await CreateAdminClientAsync();
@@ -117,8 +117,10 @@ public sealed class SyncReviewTests(OpenPosFixture fixture) : SyncTestBase(fixtu
         var again = Guid.NewGuid();
         var response = await PushAsync(rig, Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-1)), "customer.created_offline", new { customer = new { id = again, name = "Otra vez", document_type = "CC", document_number = document } }));
         Assert.Equal("APPLIED", StatusOf(response, 0));
-        Assert.Equal(existing, response["results"]![0]!["document_id"]!.GetValue<Guid>());
-        Assert.Equal(existing, await ScalarAsync<Guid>("SELECT server_id FROM sync.sync_id_aliases WHERE client_id = @c", ("c", again)));
+
+        // The archived duplicate cleared its document with the merge, so a new customer that brings it is created, not redirected to the survivor.
+        Assert.Equal(again, response["results"]![0]!["document_id"]!.GetValue<Guid>());
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_id_aliases WHERE client_id = @c", ("c", again)));
     }
 
     // ----- D: the late sync keeps the cash row of the closing -----------------------------------------------------------------

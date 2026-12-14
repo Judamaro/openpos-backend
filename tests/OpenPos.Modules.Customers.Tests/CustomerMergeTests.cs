@@ -152,4 +152,21 @@ public sealed class CustomerMergeTests
         Assert.True(customer.Update(new CustomerPatch(FullName: "Otro"), Now).IsFailure);
         Assert.True(Customer.CreateSystemCustomer(Guid.NewGuid(), "Consumidor final").Archive().IsFailure);
     }
+
+    [Fact]
+    public void Archiving_clears_the_document_phone_and_email_and_the_search_text_but_keeps_the_name()
+    {
+        var customer = Customer.Create(null, Now, CustomerType.Person, "Ana Pérez", "CC", "12345", "+573001112233", "ana@example.com", "Calle 1", null, null, false, null, null, null).Value;
+
+        Assert.True(customer.Archive().IsSuccess);
+
+        Assert.Null(customer.DocumentType);
+        Assert.Null(customer.DocumentNumber);
+        Assert.Null(customer.PhoneE164);
+        Assert.Null(customer.Email);
+        Assert.Equal("Ana Pérez", customer.FullName);
+        Assert.Equal("Calle 1", customer.Address);
+        Assert.Equal(CustomerSearchText.Build("Ana Pérez", null, null, null), customer.SearchText);
+        Assert.Equal("ana perez", customer.SearchText);
+    }
 }

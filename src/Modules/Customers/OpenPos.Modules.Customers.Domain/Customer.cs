@@ -172,7 +172,11 @@ public sealed class Customer : AggregateRoot<Guid>
         return Apply(patch, now);
     }
 
-    /// <summary>Archives the customer after it was merged into another one (OFF-03 RN-4): the data stays, but the customer is no longer found or changed.</summary>
+    /// <summary>
+    /// Archives the customer after it was merged into another one (OFF-03 RN-4): the name and the rest of the data stay, but the customer is no longer found or changed. The
+    /// document, phone and e-mail are cleared: the customer that absorbed it holds the contact that matters, and an archived record that kept them would still be matched by the duplicate lookup
+    /// (and by the unique indexes) and could copy personal data into a new conflict after the survivor was anonymized. The merge is irreversible.
+    /// </summary>
     /// <returns>Success, or SYSTEM_CUSTOMER_IMMUTABLE / INVALID_STATE when the customer cannot be archived.</returns>
     public Result Archive()
     {
@@ -186,6 +190,11 @@ public sealed class Customer : AggregateRoot<Guid>
             return CustomerErrors.ArchivedCustomerImmutable();
         }
 
+        DocumentType = null;
+        DocumentNumber = null;
+        PhoneE164 = null;
+        Email = null;
+        SearchText = CustomerSearchText.Build(FullName, null, null, null);
         Status = CustomerStatus.Archived;
         return Result.Success();
     }

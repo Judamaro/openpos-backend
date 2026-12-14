@@ -394,6 +394,25 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     }
 
     [Fact]
+    public async Task A_merged_duplicate_keeps_no_contact_data_and_its_former_document_is_no_longer_a_duplicate_of_it()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (_, offline, conflict) = await DuplicateAsync(rig, "+573001110007");
+        var document = await ScalarAsync<string>("SELECT document_number FROM customers.customers WHERE id = @id", ("id", offline));
+        Assert.NotNull(document);
+
+        await OkAsync(await ResolveAsync(admin, conflict, Resolution("MERGE", "Es la misma persona")));
+
+        Assert.Equal("ARCHIVED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND (document_type IS NOT NULL OR document_number IS NOT NULL OR phone_e164 IS NOT NULL OR email IS NOT NULL)", ("id", offline)));
+        Assert.Equal("duplicada", await ScalarAsync<string>("SELECT search_text FROM customers.customers WHERE id = @id", ("id", offline)));
+
+        var created = await rig.Cashier.Client.PostAsJsonAsync("/api/v1/customers", new { full_name = "Otra persona", document_type = "CC", document_number = document }, Json);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    }
+
+    [Fact]
     public async Task Anonymizing_the_customer_that_stayed_after_a_merge_redacts_the_conflict_of_the_merged_duplicate()
     {
         var rig = await NewRigAsync();

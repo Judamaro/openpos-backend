@@ -31,6 +31,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   `ICashSessionDirectory` in `Cash.Contracts` (the sessions opened by a user, up to the end of the search period: a sale synced late is still found in a period
   that starts after its session closed). The Sales migration `SyncAppliedSales` is forward-only and
   backfills the column (ADR 0017 section 15).
+- Merging a `CUSTOMER_DUPLICATE` conflict now clears the document, phone and e-mail of the archived duplicate (the name and the rest stay, `search_text` is
+  rebuilt from the name): the customer that absorbed it holds the contact, and an archived record that kept it was still matched by the duplicate lookup and
+  the unique indexes, so a later offline push could create a new `CUSTOMER_DUPLICATE` conflict copying personal data after the survivor was anonymized. The
+  Customers migration `ClearArchivedCustomerContact` (forward-only) does the same for the customers already archived.
 
 ### Upgrade notes
 
@@ -52,6 +56,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   the job logs the number marked only when it is above zero. The process that runs the scheduled jobs must be up. New migration `SalesSyncAppliedFlag` in
   Sync (forward-only): adds `sync_operations.sale_flagged` with its partial index and drops `sync_settings.sales_sync_applied_scanned_until`, which an
   earlier migration of this release (`SalesSyncAppliedScannedUntil`) had added.
+- The `ClearArchivedCustomerContact` migration permanently clears `document_type`, `document_number`, `phone_e164` and `email` of every customer with status
+  `ARCHIVED` and rebuilds its `search_text` from the name (it runs `CREATE EXTENSION IF NOT EXISTS unaccent`, as the Catalog schema already does). It cannot
+  be undone: take a backup first if the contact data of merged duplicates must be kept somewhere.
 
 ## [0.6.0] - 2026-12-14
 

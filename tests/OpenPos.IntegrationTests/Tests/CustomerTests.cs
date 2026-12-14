@@ -554,7 +554,8 @@ public sealed class CustomerTests(OpenPosFixture fixture) : CatalogTestBase(fixt
 
         var anonymizing = admin.PostAsync($"/api/v1/customers/{id}/anonymize", null);
 
-        Assert.NotSame(anonymizing, await Task.WhenAny(anonymizing, Task.Delay(TimeSpan.FromSeconds(1.5))));
+        await WaitForAdvisoryLockWaitersAsync(1);
+        Assert.False(anonymizing.IsCompleted);
         Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM platform.outbox WHERE type = 'customer.anonymized'"));
         await transaction.CommitAsync();
         var response = await anonymizing.WaitAsync(TimeSpan.FromSeconds(30));

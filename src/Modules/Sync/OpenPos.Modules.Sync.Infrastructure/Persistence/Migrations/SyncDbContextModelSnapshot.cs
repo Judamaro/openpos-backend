@@ -201,6 +201,12 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("result");
 
+                    b.Property<bool>("SaleFlagged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasColumnName("sale_flagged")
+                        .HasDefaultValueSql("false");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -228,6 +234,10 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_sync_operations");
+
+                    b.HasIndex("Id")
+                        .HasDatabaseName("ix_sync_operations_sale_unflagged")
+                        .HasFilter("type = 'sale.completed_offline' AND status IN ('APPLIED', 'CONFLICT') AND document_id IS NOT NULL AND NOT sale_flagged");
 
                     b.HasIndex("TerminalId", "ReceivedAt")
                         .HasDatabaseName("ix_sync_operations_terminal_id_received_at");
@@ -257,10 +267,6 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
-
-                    b.Property<DateTimeOffset?>("SalesSyncAppliedScannedUntil")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("sales_sync_applied_scanned_until");
 
                     b.Property<int>("TicketBlockSize")
                         .HasColumnType("integer")

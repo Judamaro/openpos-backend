@@ -20,12 +20,6 @@ public interface ISyncSettingsStore
     /// <param name="expectedVersion">The version from <c>If-Match</c>.</param>
     void SetExpectedVersion(SyncSettings settings, int expectedVersion);
 
-    /// <summary>Advances the high-water mark of the repair of <c>sales.sales.sync_applied</c> (creates the row when it is missing, never moves it backwards); does not change the version.</summary>
-    /// <param name="scannedUntil">The latest <c>received_at</c> seen.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A task that completes when it is stored.</returns>
-    Task AdvanceSalesSyncAppliedScannedUntilAsync(DateTimeOffset scannedUntil, CancellationToken cancellationToken);
-
     /// <summary>Saves the changes.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the changes are saved.</returns>

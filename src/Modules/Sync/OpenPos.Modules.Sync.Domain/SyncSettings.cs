@@ -19,9 +19,6 @@ public sealed class SyncSettings : AuditedRow
     /// <summary>Gets how many days a resolved <c>CUSTOMER_DUPLICATE</c> conflict keeps the personal data it copied (7 to 3,650).</summary>
     public int ConflictPiiRetentionDays { get; private set; } = SyncLimits.DefaultConflictPiiRetentionDays;
 
-    /// <summary>Gets the high-water mark of the repair job of <c>sales.sales.sync_applied</c>: the latest <c>received_at</c> of a sale operation it has seen (ADR 0017 section 15); null before its first run.</summary>
-    public DateTimeOffset? SalesSyncAppliedScannedUntil { get; private set; }
-
     /// <summary>Gets the user that made the last update, if known.</summary>
     public Guid? UpdatedBy { get; private set; }
 

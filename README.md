@@ -319,7 +319,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 
 | Table | Main columns |
 | --- | --- |
-| `sync_operations` | op_id (primary key: the idempotency key of the push), terminal_id, type, document_id, status (`APPLIED`, `CONFLICT`, `REJECTED`), result (`jsonb`, what a repeat answers), client_created_at, received_at |
+| `sync_operations` | op_id (primary key: the idempotency key of the push), terminal_id, type, document_id, status (`APPLIED`, `CONFLICT`, `REJECTED`), result (`jsonb`, what a repeat answers), client_created_at, received_at, sale_flagged (true when the push recorded the sale with `sync_applied`; the repair job looks for the false ones) |
 | `sync_conflicts` | id, op_id, kind, entity_type, entity_id, terminal_id, user_id, client_version and server_version (`jsonb`), status (`OPEN`, `RESOLVED`), resolution, merge_target_id, note, resolved_by, resolved_at, `pii_redacted_at` (when the personal data of `client_version` was removed), version |
 | `sync_id_aliases` | entity_type, client_id, server_id: the id a terminal generated for a customer that was merged into an existing one |
 | `sync_settings` | The single row: `ticket_block_size`, `conflict_pii_retention_days` (90) |

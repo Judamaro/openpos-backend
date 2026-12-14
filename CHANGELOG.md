@@ -42,13 +42,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   a `provisional_ticket_number`, `late_sync` or a `clock_skew_ms`. A pushed sale that has none of them (a ticket from a block, no catalog version, synchronized
   on time and without clock correction) cannot be told apart inside the Sales schema, so until the Sync job `sync.sales-sync-applied-backfill` runs it keeps
   `sync_applied = false` and stays visible to the operator it claims. The job (every 10 minutes) reads `sync.sync_operations` (`sale.completed_offline`,
-  APPLIED or CONFLICT) and marks those sales through the Sales contract `ISaleSyncMarker`. It never finishes: it is an incremental repair with a high-water
-  mark, `sync.sync_settings.sales_sync_applied_scanned_until` (the latest `received_at` it has seen; null before the first run), and each run rereads the
-  operations from 10 minutes before that mark. A sale that an older API instance committed during a rolling upgrade, or after a rollback on the migrated
-  schema, is therefore fixed within minutes. To check, `scanned_until` should be recent (close to the last push) and
-  `SELECT count(*) FROM sales.sales s JOIN sync.sync_operations o ON o.document_id = s.id AND o.type = 'sale.completed_offline' AND o.status IN ('APPLIED', 'CONFLICT') WHERE NOT s.sync_applied`
-  should be 0 once the job has run; it logs the number marked only when it is above zero. The process that runs the scheduled jobs must be up. New
-  migration `SalesSyncAppliedScannedUntil` in Sync (forward-only).
+  APPLIED or CONFLICT, with a document) whose `sale_flagged` is false and marks those sales through the Sales contract `ISaleSyncMarker`, then sets
+  `sale_flagged = true`. It does not depend on time: the push of this version records `sale_flagged = true` in the same transaction that writes the sale
+  with `sync_applied = true`, and an operation inserted by an older API instance (during a rolling upgrade, or after a rollback on the migrated schema) keeps
+  the default `false` whenever it commits, so the next run finds it. The first run covers all the history. To check,
+  `SELECT count(*) FROM sync.sync_operations WHERE type = 'sale.completed_offline' AND status IN ('APPLIED', 'CONFLICT') AND document_id IS NOT NULL AND NOT sale_flagged`
+  should be 0 once the job has run (a partial index serves it), and so should
+  `SELECT count(*) FROM sales.sales s JOIN sync.sync_operations o ON o.document_id = s.id AND o.type = 'sale.completed_offline' AND o.status IN ('APPLIED', 'CONFLICT') WHERE NOT s.sync_applied`;
+  the job logs the number marked only when it is above zero. The process that runs the scheduled jobs must be up. New migration `SalesSyncAppliedFlag` in
+  Sync (forward-only): adds `sync_operations.sale_flagged` with its partial index and drops `sync_settings.sales_sync_applied_scanned_until`, which an
+  earlier migration of this release (`SalesSyncAppliedScannedUntil`) had added.
 
 ## [0.6.0] - 2026-12-14
 

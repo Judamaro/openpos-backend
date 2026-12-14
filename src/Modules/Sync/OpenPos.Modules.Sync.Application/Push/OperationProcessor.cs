@@ -77,7 +77,7 @@ internal sealed class OperationProcessor(
             conflicts.Count > 0 ? conflicts[0].Id : null,
             null);
 
-        store.Add(SyncOperation.Record(operation.OpId, batch.Terminal.TerminalId, operation.Type, applied.Value.DocumentId, result.Status, JsonSerializer.Serialize(result, SyncJson.Options), operation.ClientCreatedAt, batch.Now));
+        store.Add(SyncOperation.Record(operation.OpId, batch.Terminal.TerminalId, operation.Type, applied.Value.DocumentId, result.Status, JsonSerializer.Serialize(result, SyncJson.Options), operation.ClientCreatedAt, batch.Now, saleFlagged: operation.Type == SyncOperationTypes.SaleCompleted));
         foreach (var conflict in conflicts)
         {
             store.Add(conflict);

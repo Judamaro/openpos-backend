@@ -32,9 +32,6 @@ public static class SyncLimits
     /// <summary>Most sale operations the repair of <c>sync_applied</c> hands to Sales at once.</summary>
     public const int SalesBackfillBatchSize = 300;
 
-    /// <summary>How far before its high-water mark the repair of <c>sync_applied</c> looks again, to cover transactions that committed after a later one (commit lag).</summary>
-    public static readonly TimeSpan SalesRepairMargin = TimeSpan.FromMinutes(10);
-
     /// <summary>Most operations a push batch may carry (OFF-02 RN-1).</summary>
     public const int MaxPushOperations = 100;
 

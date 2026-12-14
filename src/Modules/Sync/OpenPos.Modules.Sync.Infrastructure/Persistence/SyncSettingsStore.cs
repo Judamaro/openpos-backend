@@ -29,17 +29,6 @@ internal sealed class SyncSettingsStore(SyncDbContext db, IDbSession session) : 
     }
 
     /// <inheritdoc />
-    public Task AdvanceSalesSyncAppliedScannedUntilAsync(DateTimeOffset scannedUntil, CancellationToken cancellationToken) =>
-        session.ExecuteAsync(
-            """
-            INSERT INTO sync.sync_settings (id, ticket_block_size, conflict_pii_retention_days, sales_sync_applied_scanned_until, created_at, updated_at, version)
-            VALUES (1, 200, 90, @scannedUntil, now(), now(), 1)
-            ON CONFLICT (id) DO UPDATE SET sales_sync_applied_scanned_until = GREATEST(sync.sync_settings.sales_sync_applied_scanned_until, @scannedUntil)
-            """,
-            new { scannedUntil },
-            cancellationToken);
-
-    /// <inheritdoc />
     public void SetExpectedVersion(SyncSettings settings, int expectedVersion) => db.SetExpectedVersion(settings, expectedVersion);
 
     /// <inheritdoc />

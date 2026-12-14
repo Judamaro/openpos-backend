@@ -136,10 +136,22 @@ public sealed class SalesOfflineVisibilityTests(OpenPosFixture fixture) : SyncTe
 
     private Task<bool> SyncAppliedAsync(Guid saleId) => ScalarAsync<bool>("SELECT sync_applied FROM sales.sales WHERE id = @id", ("id", saleId));
 
+    private Task<bool> SaleFlaggedAsync(Guid saleId) => ScalarAsync<bool>("SELECT sale_flagged FROM sync.sync_operations WHERE document_id = @id", ("id", saleId));
+
     [Fact]
-    public async Task TheRepairJob_MarksTheLegacySalesTheFirstTime_LeavesTheOnlineOneAlone_AndSetsTheMark()
+    public async Task ThePush_RecordsTheSaleOperationAsFlagged()
     {
-        await ExecuteSqlAsync("UPDATE sync.sync_settings SET sales_sync_applied_scanned_until = NULL");
+        var rig = await NewRigAsync();
+        var block = await ReserveBlockAsync(rig);
+
+        var saleId = await PushHeuristicFreeSaleAsync(rig, block, 1);
+
+        Assert.True(await SaleFlaggedAsync(saleId));
+    }
+
+    [Fact]
+    public async Task TheRepairJob_MarksTheLegacySalesTheFirstTime_LeavesTheOnlineOneAlone_AndFlagsTheOperations()
+    {
         var rig = await NewRigAsync();
         var block = await ReserveBlockAsync(rig);
         var (other, _, _) = await OtherCashierAsync(rig);
@@ -147,38 +159,32 @@ public sealed class SalesOfflineVisibilityTests(OpenPosFixture fixture) : SyncTe
         var second = await PushHeuristicFreeSaleAsync(rig, block, 2);
         var online = await CompleteAsync(other, await SaleOfAsync(other, rig.Product), CashPayment("3500.0000"));
         await ExecuteSqlAsync("UPDATE sales.sales SET offline_origin = true, client_created_at = now() WHERE id = @id", ("id", IdOf(online)));
+        await ExecuteSqlAsync("UPDATE sync.sync_operations SET sale_flagged = false WHERE document_id IN (@a, @b)", ("a", first), ("b", second));
 
         await RunBackfillJobAsync();
 
         Assert.True(await SyncAppliedAsync(first));
         Assert.True(await SyncAppliedAsync(second));
         Assert.False(await ScalarAsync<bool>("SELECT sync_applied FROM sales.sales WHERE id = @id", ("id", IdOf(online))));
-        Assert.Equal(
-            await ScalarAsync<DateTime>("SELECT max(received_at) FROM sync.sync_operations WHERE type = 'sale.completed_offline'"),
-            await ScalarAsync<DateTime>("SELECT sales_sync_applied_scanned_until FROM sync.sync_settings WHERE id = 1"));
+        Assert.True(await SaleFlaggedAsync(first));
+        Assert.True(await SaleFlaggedAsync(second));
     }
 
     [Fact]
-    public async Task TheRepairJob_KeepsRunning_MarksASaleAnOldWriterLeftUnmarked_AndDoesNotRescanBeforeTheMargin()
+    public async Task TheRepairJob_MarksASaleAnOldWriterLeftUnflagged_NoMatterHowOldItsReceivedAtIs_AndLeavesTheFlaggedOnesAlone()
     {
-        await ExecuteSqlAsync("UPDATE sync.sync_settings SET sales_sync_applied_scanned_until = NULL");
         var rig = await NewRigAsync();
         var block = await ReserveBlockAsync(rig);
-        var beforeWindow = await PushHeuristicFreeSaleAsync(rig, block, 3);
-        await ExecuteSqlAsync("UPDATE sync.sync_operations SET received_at = now() - interval '2 hours' WHERE document_id = @id", ("id", beforeWindow));
-        var inWindow = await PushHeuristicFreeSaleAsync(rig, block, 4);
+        var flagged = await PushHeuristicFreeSaleAsync(rig, block, 3);
         await RunBackfillJobAsync();
-        var mark = await ScalarAsync<DateTime>("SELECT sales_sync_applied_scanned_until FROM sync.sync_settings WHERE id = 1");
-        Assert.True(await SyncAppliedAsync(beforeWindow));
-        Assert.True(await SyncAppliedAsync(inWindow));
+        var oldWriter = await PushHeuristicFreeSaleAsync(rig, block, 4);
+        await ExecuteSqlAsync("UPDATE sync.sync_operations SET sale_flagged = false, received_at = now() - interval '10 years' WHERE document_id = @id", ("id", oldWriter));
+        await ExecuteSqlAsync("UPDATE sales.sales SET sync_applied = false WHERE id = @id", ("id", flagged));
 
-        var late = await PushHeuristicFreeSaleAsync(rig, block, 5);
-        await ExecuteSqlAsync("UPDATE sales.sales SET sync_applied = false WHERE id IN (@a, @b)", ("a", beforeWindow), ("b", inWindow));
         await RunBackfillJobAsync();
 
-        Assert.True(await SyncAppliedAsync(late));
-        Assert.True(await SyncAppliedAsync(inWindow));
-        Assert.False(await SyncAppliedAsync(beforeWindow));
-        Assert.True(await ScalarAsync<DateTime>("SELECT sales_sync_applied_scanned_until FROM sync.sync_settings WHERE id = 1") >= mark);
+        Assert.True(await SyncAppliedAsync(oldWriter));
+        Assert.True(await SaleFlaggedAsync(oldWriter));
+        Assert.False(await SyncAppliedAsync(flagged));
     }
 }

@@ -86,7 +86,8 @@ registered in the API, the worker and the CLI.
     (`cash_sessions.closing_cash_method_id`), and a late sync rewrites that row even if another cash method is the default now (sessions closed before the column existed
     keep the previous way of choosing it).
   - Payment methods: changing the kind of a method is serialized with every write that makes history of it (ledger lines, closing totals, the closing cash method,
-    declared counts), so a kind cannot change under a write in flight; a write that loses that race answers `409 INVALID_STATE` and can be retried. A refund line keeps the kind
+    declared counts), so a kind cannot change under a write in flight; an API write that loses that race answers `409 INVALID_STATE` and can be retried, and an offline
+    operation of the push that loses it gets `REJECTED` with `OPERATION_FAILED` (not stored, so the same `op_id` can be sent again). A refund line keeps the kind
     of the payment it gives back, and the late-sync rewrite of the closing totals checks that its method is still the cash one.
   - Locks: every sale takes the customer row (`FOR UPDATE`), then the coupon, then the stock, online (`complete`, last layaway payment) and offline alike; the offline path used to
     take a weaker customer lock that two concurrent sales of one customer upgraded into a deadlock.

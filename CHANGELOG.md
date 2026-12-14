@@ -59,6 +59,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The `ClearArchivedCustomerContact` migration permanently clears `document_type`, `document_number`, `phone_e164` and `email` of every customer with status
   `ARCHIVED` and rebuilds its `search_text` from the name (it runs `CREATE EXTENSION IF NOT EXISTS unaccent`, as the Catalog schema already does). It cannot
   be undone: take a backup first if the contact data of merged duplicates must be kept somewhere.
+- Do not let API instances of 0.6.x serve `POST /sync/conflicts/{id}/resolve` once the conflict redaction of this version has run (the consumer of the
+  anonymization event or the daily retention job). A 0.6.x instance does not know `pii_redacted_at`: it reads the null phone of a redacted `client_version` as
+  missing and can close a `KEEP_CLIENT` without assigning the phone. During a rolling upgrade, or after a rollback to 0.6.x on the migrated schema, route
+  the conflict resolution only to upgraded instances, or suspend it until every instance runs this version.
 
 ## [0.6.0] - 2026-12-14
 

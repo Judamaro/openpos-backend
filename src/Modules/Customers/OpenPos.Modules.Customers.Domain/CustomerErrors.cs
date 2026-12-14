@@ -25,6 +25,10 @@ public static class CustomerErrors
     /// <returns>SYSTEM_CUSTOMER_IMMUTABLE.</returns>
     public static Error SystemCustomerNotAnonymizable() => Error.From(ErrorCodes.SystemCustomerImmutable, detail: "The system customer cannot be anonymized");
 
+    /// <summary>The contact of the customer changed between the first read and the locks, so the operation did not lock what it needed: the caller retries.</summary>
+    /// <returns>VERSION_MISMATCH (412).</returns>
+    public static Error ContactChangedConcurrently() => Error.From(ErrorCodes.VersionMismatch, detail: "The customer was modified by someone else, retry");
+
     /// <summary>An anonymized customer cannot be edited any more.</summary>
     /// <returns>INVALID_STATE.</returns>
     public static Error AnonymizedCustomerImmutable() => Error.From(ErrorCodes.InvalidState, detail: "An anonymized customer cannot be changed");

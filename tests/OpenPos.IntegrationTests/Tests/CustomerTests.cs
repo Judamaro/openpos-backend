@@ -564,6 +564,32 @@ public sealed class CustomerTests(OpenPosFixture fixture) : CatalogTestBase(fixt
     }
 
     [Fact]
+    public async Task Clearing_the_phone_waits_for_the_lock_of_the_old_phone_held_by_a_concurrent_offline_push()
+    {
+        var admin = await CreateAdminClientAsync();
+        var created = await CreateCustomerAsync(admin, new { full_name = "Ana", phone = "3001112233" });
+        var url = $"/api/v1/customers/{IdOf(created)}";
+        await using var holder = new NpgsqlConnection(Fixture.ConnectionString);
+        await holder.OpenAsync();
+        await using var transaction = await holder.BeginTransactionAsync();
+        await using (var hold = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", holder, transaction))
+        {
+            hold.Parameters.AddWithValue("key", "customers:phone:+573001112233");
+            await hold.ExecuteScalarAsync();
+        }
+
+        var patching = PatchAsync(admin, url, new { phone = (string?)null }, "\"1\"");
+
+        await WaitForAdvisoryLockWaitersAsync(1);
+        Assert.False(patching.IsCompleted);
+        await transaction.CommitAsync();
+        var response = await patching.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null((await ReadAsync(response))["phone_e164"]);
+    }
+
+    [Fact]
     public async Task Anonymizing_a_customer_with_no_contact_does_not_wait_for_the_lock_of_an_unrelated_phone()
     {
         var admin = await CreateAdminClientAsync();

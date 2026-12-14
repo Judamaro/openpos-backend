@@ -186,7 +186,9 @@ internal sealed class CustomerHandlers(
         }
 
         (string? Type, string? Number) target = documentChanged && document.IsSuccess ? document.Value : (customer.DocumentType, customer.DocumentNumber);
-        Result duplicate = await CheckDuplicateAsync(target.Type, target.Number, phone.Value, email.Value, customer.Id, cancellationToken);
+        // The values the customer holds now are locked too, in the same sorted call: a push that locked the old phone and found this customer as its
+        // owner (ADR 0017 §13) must commit before the phone is cleared or replaced, or it would conflict against a contact that is no longer there.
+        Result duplicate = await CheckDuplicateAsync(target.Type, target.Number, phone.Value, email.Value, customer.Id, cancellationToken, ContactLockKeys(customer));
         if (duplicate.IsFailure)
         {
             return duplicate.Error;
@@ -246,9 +248,15 @@ internal sealed class CustomerHandlers(
             return CustomerErrors.NotFound();
         }
 
-        // What was read before the locks may be stale: reload, and lock whatever contact the customer holds now.
+        // What was read before the locks may be stale: reload. Taking more advisory keys now would be out of sorted order and while holding the row (a
+        // push takes the contact keys sorted and then reads the rows), so if the contact changed in between nothing more is locked: the caller retries.
+        IReadOnlyCollection<string> lockedKeys = ContactLockKeys(customer);
         await customers.ReloadAsync(customer, cancellationToken);
-        await customers.LockKeysAsync(ContactLockKeys(customer), cancellationToken);
+        if (!ContactLockKeys(customer).All(lockedKeys.Contains))
+        {
+            unitOfWork.DiscardChanges();
+            return CustomerErrors.ContactChangedConcurrently();
+        }
 
         if (customer.IsAnonymized)
         {
@@ -276,9 +284,10 @@ internal sealed class CustomerHandlers(
         CustomerInputNormalizer.LockKeys(customer.DocumentType, customer.DocumentNumber, customer.PhoneE164, customer.Email?.ToLowerInvariant());
 
     /// <summary>Locks the unique values, then looks for another customer that holds one of them (CLI-01 RN-2 and RN-3).</summary>
-    private async Task<Result> CheckDuplicateAsync(string? documentType, string? documentNumber, string? phone, string? email, Guid? exceptId, CancellationToken cancellationToken)
+    private async Task<Result> CheckDuplicateAsync(string? documentType, string? documentNumber, string? phone, string? email, Guid? exceptId, CancellationToken cancellationToken, IReadOnlyCollection<string>? alsoLock = null)
     {
-        await customers.LockKeysAsync(CustomerInputNormalizer.LockKeys(documentType, documentNumber, phone, email), cancellationToken);
+        // One call for the target values and the extra ones, because the keys are sorted inside it (a single acquisition order for every writer).
+        await customers.LockKeysAsync([.. CustomerInputNormalizer.LockKeys(documentType, documentNumber, phone, email).Union(alsoLock ?? [])], cancellationToken);
         CustomerDuplicate? duplicate = await customers.FindDuplicateAsync(documentType, documentNumber, phone, email, exceptId, cancellationToken);
         return duplicate is null
             ? Result.Success()

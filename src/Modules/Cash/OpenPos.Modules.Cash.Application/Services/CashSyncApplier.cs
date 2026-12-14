@@ -154,32 +154,6 @@ internal sealed class CashSyncApplier(
     }
 
     /// <summary>
-    /// The CASH method of the totals the session was closed with: the method that is configured now may be another one (the first was deactivated, or another
-    /// came first), and the rewrite would then leave the closing row stale and add a second cash row counted at zero. The session records the method it was
-    /// closed with; only sessions closed before that column existed fall back to picking the cash method among the stored totals, and then to the configured one.
-    /// </summary>
-    private async Task<Guid?> ClosedCashMethodAsync(CashSession session, CancellationToken cancellationToken)
-    {
-        if (session.ClosingCashMethodId is { } recorded)
-        {
-            return recorded;
-        }
-
-        var sessionId = session.Id;
-        var stored = await sessions.GetMethodTotalsAsync(sessionId, cancellationToken);
-        if (stored.Count > 0)
-        {
-            var closed = await methods.GetManyAsync(stored.Select(total => total.PaymentMethodId), cancellationToken);
-            if (closed.Where(method => method.Kind == PaymentKind.Cash).OrderBy(method => method.SortOrder).ThenBy(method => method.Code).FirstOrDefault() is { } cash)
-            {
-                return cash.Id;
-            }
-        }
-
-        return (await methods.GetCashMethodAsync(cancellationToken))?.Id;
-    }
-
-    /// <summary>
     /// Writes the pending ledger rows and recomputes the figures of the closed session from the ledger. The vault drop of the closing is left out: the
     /// expected cash stored at closing is the one before it.
     /// </summary>
@@ -196,7 +170,15 @@ internal sealed class CashSyncApplier(
             throw new InvalidOperationException($"The late sync of the session {session.Id} could not be applied: {applied.Error.Code}");
         }
 
-        await sessions.RewriteMethodTotalsAsync(session.Id, await ClosedCashMethodAsync(session, cancellationToken), expected, ExpectedCashCalculator.ByMethod(rows), cancellationToken);
+        // The CASH method of the stored totals is the one the session recorded at closing: the method configured now may be another one, and a rewrite
+        // with it would leave the counted row stale. A session closed before that column existed (and that the backfill could not resolve) is never
+        // guessed: its figures are recomputed, its per-method totals are left as closed and the audit asks for a manual reconciliation (ADR 0017 section 14).
+        var rewritten = session.ClosingCashMethodId is not null;
+        if (session.ClosingCashMethodId is { } cashMethodId)
+        {
+            await sessions.RewriteMethodTotalsAsync(session.Id, cashMethodId, expected, ExpectedCashCalculator.ByMethod(rows), cancellationToken);
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         await audit.RecordAsync(
@@ -205,14 +187,40 @@ internal sealed class CashSyncApplier(
                 "cash_session",
                 session.Id.ToString(),
                 Before: new { expected_cash = expectedBefore, cash_difference = differenceBefore },
-                After: new { expected_cash = expected, cash_difference = session.CashDifference, difference_before_late_sync = session.DifferenceBeforeLateSync, document_type = documentType, document_id = documentId, source = "offline_sync", operator_claimed_by_terminal = userId is not null },
+                After: new { expected_cash = expected, cash_difference = session.CashDifference, difference_before_late_sync = session.DifferenceBeforeLateSync, document_type = documentType, document_id = documentId, method_totals_rewritten = rewritten, source = "offline_sync", operator_claimed_by_terminal = userId is not null },
                 ActorId: userId,
                 TerminalId: terminalId,
                 BranchId: session.BranchId),
             cancellationToken);
+        if (!rewritten)
+        {
+            await RecordUnreconciledAsync(session, documentType, documentId, userId, terminalId, cancellationToken);
+        }
+
         await events.PublishAsync(
             new CashSessionLateSynced(session.Id, session.RegisterId, session.BranchId, documentType, documentId, expected, session.CashDifference!.Value, session.DifferenceBeforeLateSync!.Value),
             session.BranchId,
+            cancellationToken);
+    }
+
+    /// <summary>Audits a late document of a session whose closing cash method is unknown, with the cash methods among its stored totals, for a manual reconciliation.</summary>
+    private async Task RecordUnreconciledAsync(CashSession session, string documentType, Guid documentId, Guid? userId, Guid terminalId, CancellationToken cancellationToken)
+    {
+        var stored = await sessions.GetMethodTotalsAsync(session.Id, cancellationToken);
+        var candidates = (await methods.GetManyAsync(stored.Select(total => total.PaymentMethodId), cancellationToken))
+            .Where(method => method.Kind == PaymentKind.Cash)
+            .Select(method => method.Id)
+            .Order()
+            .ToArray();
+        await audit.RecordAsync(
+            new AuditEntry(
+                "cash.session.late_sync_unreconciled",
+                "cash_session",
+                session.Id.ToString(),
+                After: new { session_id = session.Id, branch_id = session.BranchId, document_type = documentType, document_id = documentId, candidate_cash_method_ids = candidates, source = "offline_sync" },
+                ActorId: userId,
+                TerminalId: terminalId,
+                BranchId: session.BranchId),
             cancellationToken);
     }
 }

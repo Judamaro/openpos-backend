@@ -17,6 +17,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   customers merged into it, which are the same person), and by a daily job for
   resolved conflicts older than `conflict_pii_retention_days` (new in `GET`/`PATCH /settings/sync`, 90 by default, 7 to 3,650). A redacted conflict still
   resolves with `KEEP_SERVER` or `KEEP_CLIENT`; a `MERGE` without `merge_target_id` answers `400` on that field (ADR 0017 section 13).
+- A session closed before `closing_cash_method_id` existed is no longer guessed on a late sync. The Cash migration `BackfillClosingCashMethod` (forward-only,
+  SQL only) fills the column of the CLOSED sessions that have exactly one CASH-kind row among their stored method totals. When a late sale or movement reaches a
+  session that still has it NULL, the document is applied and the expected cash and difference are recomputed as before, but the per-method totals are left
+  as closed and the audit entry `cash.session.late_sync_unreconciled` records the session, branch, document and the candidate cash method ids; the
+  `cash.session.late_sync` audit carries the new `method_totals_rewritten` flag (ADR 0017 section 14).
+
+### Upgrade notes
+
+- After `pos migrate`, reconcile by hand the sessions that audit entries with action `cash.session.late_sync_unreconciled` point to (`entity_id` is the
+  session; `after.candidate_cash_method_ids` lists the CASH methods among its stored totals): their `cash_session_method_totals` still show the closing figures
+  and not the late documents, while `expected_cash` and `cash_difference` of the session are up to date. Such entries appear only for sessions closed before
+  `ClosingCashMethod` whose cash row the backfill could not identify (two or more CASH totals, or none).
 
 ## [0.6.0] - 2026-12-14
 

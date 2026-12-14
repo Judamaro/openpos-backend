@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-14
+
 Phase 2, offline mode and synchronization: terminals keep selling without a connection and the server takes their queue back without duplicates. This is
 the server side only; the client application is not part of this repository.
 
@@ -83,6 +85,12 @@ registered in the API, the worker and the CLI.
   - The offline bundle leaves out the users that are locked at that moment. A cash session now records the cash method its closing totals were written with
     (`cash_sessions.closing_cash_method_id`), and a late sync rewrites that row even if another cash method is the default now (sessions closed before the column existed
     keep the previous way of choosing it).
+  - Payment methods: changing the kind of a method is serialized with every write that makes history of it (ledger lines, closing totals, the closing cash method,
+    declared counts): a kind change waits for those writes and then sees their history. A write that depends on a kind (a ledger line, the closing cash method, a declared
+    count, which must be of a method that is not cash) and loses that race is refused: through the API it answers `409 INVALID_STATE` and can be retried, and an offline
+    operation of the push gets `REJECTED` with `OPERATION_FAILED` (not stored, so the same `op_id` can be sent again). The per-method closing totals only take the lock and
+    do not check the kind at save time. A refund line keeps the kind
+    of the payment it gives back, and the late-sync rewrite of the closing totals checks that its method is still the cash one.
   - Locks: every sale takes the customer row (`FOR UPDATE`), then the coupon, then the stock, online (`complete`, last layaway payment) and offline alike; the offline path used to
     take a weaker customer lock that two concurrent sales of one customer upgraded into a deadlock.
   - Audit: the entries written while an offline operation is applied (`customers.customer.created`, `cash.movement.recorded`, `cash.session.late_sync`) carry the `terminal_id` of the
@@ -421,7 +429,8 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The rate limiter stops writing to the database once a client has used its requests of the minute, and the in-memory store keys its counters by window.
 - A card brand of a payment must be exactly one brand name (`VISA,AMEX` and `1` are rejected).
 
-[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.2.0...v0.3.0

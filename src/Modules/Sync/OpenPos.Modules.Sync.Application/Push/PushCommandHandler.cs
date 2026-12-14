@@ -72,9 +72,23 @@ internal sealed class PushCommandHandler(
         foreach (var (operation, index) in valid.Value.Select((operation, index) => (operation, index)).OrderBy(pair => OperationIds.TimestampMs(pair.operation.OpId)).ThenBy(pair => pair.index))
         {
             // A sale of a customer whose creation failed (retryably) earlier in this batch must wait for the customer: it would otherwise apply as CUSTOMER_MISSING.
-            var outcome = operation.Type == SyncOperationTypes.SaleCompleted && failedCustomers.Count > 0 && ReadId(operation.Payload, "sale", "customer_id") is { } customerId && failedCustomers.Contains(customerId)
-                ? OperationProcessor.Failed(operation.OpId, "The customer of the sale could not be created yet; send the batch again")
-                : await executor.ExecuteAsync(batch, operation, cancellationToken);
+            ExecutionOutcome outcome;
+            if (operation.Type == SyncOperationTypes.SaleCompleted && failedCustomers.Count > 0 && ReadId(operation.Payload, "sale", "customer_id") is { } customerId && failedCustomers.Contains(customerId))
+            {
+                // The executor, which checks the revocation, is skipped: check it here (a plain read, nothing is written) so a revoked terminal still stops the batch (ADR 0017 §12).
+                if (await terminals.GetAsync(batch.Terminal.TerminalId, cancellationToken) is not { IsActive: true })
+                {
+                    revoked = true;
+                    break;
+                }
+
+                outcome = OperationProcessor.Failed(operation.OpId, "The customer of the sale could not be created yet; send the batch again");
+            }
+            else
+            {
+                outcome = await executor.ExecuteAsync(batch, operation, cancellationToken);
+            }
+
             if (outcome.Kind == ExecutionKind.TerminalRevoked)
             {
                 // The terminal was revoked mid-batch: this operation and the rest are not applied; the ones already committed stay.

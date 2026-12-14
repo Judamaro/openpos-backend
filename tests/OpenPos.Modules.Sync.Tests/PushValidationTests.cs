@@ -26,6 +26,7 @@ public sealed class PushValidationTests
         if (directory is null)
         {
             terminals.ResolveByDeviceTokenAsync("token", Arg.Any<CancellationToken>()).Returns(Terminal);
+            terminals.GetAsync(TerminalId, Arg.Any<CancellationToken>()).Returns(Terminal);
         }
 
         var unit = Substitute.For<OpenPos.Application.Abstractions.Persistence.IUnitOfWork>();
@@ -176,6 +177,29 @@ public sealed class PushValidationTests
 
         Assert.Equal(ErrorCodes.Unauthenticated, result.Error.Code);
         Assert.Equal(0, ran);
+    }
+
+    [Fact]
+    public async Task Handle_ASaleDeferredBecauseItsCustomerFailed_StopsTheBatchWhenTheTerminalWasRevokedMeanwhile()
+    {
+        var at = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var customerId = Guid.NewGuid();
+        var customerOp = Guid.CreateVersion7(at);
+        var dependent = Guid.CreateVersion7(at.AddSeconds(1));
+        var directory = Substitute.For<ITerminalDirectory>();
+        directory.ResolveByDeviceTokenAsync("token", Arg.Any<CancellationToken>()).Returns(Terminal);
+        directory.GetAsync(TerminalId, Arg.Any<CancellationToken>()).Returns(Terminal with { Status = TerminalState.Revoked });
+        var ran = new List<Guid>();
+        var executor = new FakeExecutor(operation =>
+        {
+            ran.Add(operation.OpId);
+            return Failed(operation.OpId);
+        });
+
+        var result = await Send(Handler(executor, directory), TerminalId, [Customer(customerOp, customerId), SaleOf(dependent, customerId)]);
+
+        Assert.Equal(ErrorCodes.Unauthenticated, result.Error.Code);
+        Assert.Equal([customerOp], ran);
     }
 
     [Fact]

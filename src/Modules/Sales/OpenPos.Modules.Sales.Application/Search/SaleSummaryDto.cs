@@ -22,6 +22,7 @@ namespace OpenPos.Modules.Sales.Application.Search;
 /// <param name="Balance">What a layaway still has to receive.</param>
 /// <param name="ExpiresAt">When a layaway expires.</param>
 /// <param name="Expired">Whether a PARTIALLY_PAID layaway is past its expiry (it is never cancelled by itself).</param>
+/// <param name="SyncApplied">Whether a terminal pushed the sale (its cashier is then the operator the terminal claimed).</param>
 public sealed record SaleSummaryDto(
     Guid Id,
     string? TicketNumber,
@@ -41,4 +42,5 @@ public sealed record SaleSummaryDto(
     [property: MoneyString] decimal? PaidTotal = null,
     [property: MoneyString] decimal? Balance = null,
     DateTimeOffset? ExpiresAt = null,
-    bool? Expired = null);
+    bool? Expired = null,
+    bool SyncApplied = false);

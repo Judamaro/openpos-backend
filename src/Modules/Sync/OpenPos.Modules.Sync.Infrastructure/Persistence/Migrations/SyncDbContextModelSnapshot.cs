@@ -258,6 +258,10 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<DateTimeOffset?>("SalesSyncAppliedBackfilledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sales_sync_applied_backfilled_at");
+
                     b.Property<int>("TicketBlockSize")
                         .HasColumnType("integer")
                         .HasColumnName("ticket_block_size");

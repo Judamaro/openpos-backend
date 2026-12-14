@@ -149,6 +149,7 @@ public sealed record TaxBreakdownDto(
 /// <param name="TaxBreakdown">The tax breakdown.</param>
 /// <param name="Note">The note.</param>
 /// <param name="OfflineOrigin">The offline origin.</param>
+/// <param name="SyncApplied">Whether the sale was applied by the sync push of a terminal (its cashier is then the operator the terminal claimed).</param>
 /// <param name="ClientCreatedAt">The client created at.</param>
 /// <param name="IssuedAt">The issued at.</param>
 /// <param name="CreatedAt">The created at.</param>
@@ -198,6 +199,7 @@ public sealed record SaleDto(
     IReadOnlyList<TaxBreakdownDto> TaxBreakdown,
     string? Note,
     bool OfflineOrigin,
+    bool SyncApplied,
     DateTimeOffset? ClientCreatedAt,
     DateTimeOffset IssuedAt,
     DateTimeOffset CreatedAt,
@@ -259,6 +261,7 @@ internal static class SaleDtoMapper
         [.. sale.TaxBreakdown.Select(entry => new TaxBreakdownDto(entry.Name, entry.Type, entry.Rate, entry.FiscalCode, entry.TaxableBase, entry.TaxAmount))],
         sale.Note,
         sale.OfflineOrigin,
+        sale.SyncApplied,
         sale.ClientCreatedAt,
         sale.IssuedAt,
         sale.CreatedAt,

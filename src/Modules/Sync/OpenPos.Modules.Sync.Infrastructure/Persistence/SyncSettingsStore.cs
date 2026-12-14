@@ -29,6 +29,17 @@ internal sealed class SyncSettingsStore(SyncDbContext db, IDbSession session) : 
     }
 
     /// <inheritdoc />
+    public Task MarkSalesSyncAppliedBackfilledAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
+        session.ExecuteAsync(
+            """
+            INSERT INTO sync.sync_settings (id, ticket_block_size, conflict_pii_retention_days, sales_sync_applied_backfilled_at, created_at, updated_at, version)
+            VALUES (1, 200, 90, @now, now(), now(), 1)
+            ON CONFLICT (id) DO UPDATE SET sales_sync_applied_backfilled_at = @now
+            """,
+            new { now },
+            cancellationToken);
+
+    /// <inheritdoc />
     public void SetExpectedVersion(SyncSettings settings, int expectedVersion) => db.SetExpectedVersion(settings, expectedVersion);
 
     /// <inheritdoc />

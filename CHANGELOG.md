@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   session that still has it NULL, the document is applied and the expected cash and difference are recomputed as before, but the per-method totals are left
   as closed and the audit entry `cash.session.late_sync_unreconciled` records the session, branch, document and the candidate cash method ids; the
   `cash.session.late_sync` audit carries the new `method_totals_rewritten` flag (ADR 0017 section 14).
+- `GET /sales` no longer lets a terminal put a sale in another cashier's view. A caller without `sales.receipt.reprint` or `reports.sales.read` sees, among the
+  completed and voided sales, the ones he rang up online (`cashier_id`) and the ones a terminal pushed into a cash session that he opened; the operator a pushed
+  sale claims (`cashier_id`, only checked to exist) no longer counts. Parked and layaway sales and the callers with broad visibility are unchanged. New
+  column `sales.sales.sync_applied` (set only by the sync push, exposed as `sync_applied` in the sale and in the search rows) and new contract
+  `ICashSessionDirectory` in `Cash.Contracts` (the sessions opened by a user within a period). The Sales migration `SyncAppliedSales` is forward-only and
+  backfills the column (ADR 0017 section 15).
 
 ### Upgrade notes
 
@@ -29,6 +35,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   session; `after.candidate_cash_method_ids` lists the CASH methods among its stored totals): their `cash_session_method_totals` still show the closing figures
   and not the late documents, while `expected_cash` and `cash_difference` of the session are up to date. Such entries appear only for sessions closed before
   `ClosingCashMethod` whose cash row the backfill could not identify (two or more CASH totals, or none).
+- The `SyncAppliedSales` migration marks the existing sales that only the sync push can have produced: `offline_origin` with a `catalog_snapshot_version`,
+  a `provisional_ticket_number`, `late_sync` or a `clock_skew_ms`. A pushed sale that has none of them (a ticket from a block, no catalog version, synchronized
+  on time and without clock correction) cannot be told apart inside the Sales schema, so until the Sync job `sync.sales-sync-applied-backfill` runs it keeps
+  `sync_applied = false` and stays visible to the operator it claims. The job (every 10 minutes, one-shot) reads `sync.sync_operations` (`sale.completed_offline`,
+  APPLIED or CONFLICT) and marks those sales through the Sales contract `ISaleSyncMarker`; it logs `the backfill of sync_applied is done` and stores
+  `sync.sync_settings.sales_sync_applied_backfilled_at`, after which it does nothing. The residual risk therefore lasts only until that column is not null
+  (the process that runs the scheduled jobs must be up). New migration `SalesSyncAppliedBackfilledAt` in Sync (forward-only).
 
 ## [0.6.0] - 2026-12-14
 

@@ -20,6 +20,12 @@ public interface ISyncSettingsStore
     /// <param name="expectedVersion">The version from <c>If-Match</c>.</param>
     void SetExpectedVersion(SyncSettings settings, int expectedVersion);
 
+    /// <summary>Records that the backfill of <c>sales.sales.sync_applied</c> finished (creates the row when it is missing); does not change the version.</summary>
+    /// <param name="now">The current instant.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when it is stored.</returns>
+    Task MarkSalesSyncAppliedBackfilledAsync(DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>Saves the changes.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the changes are saved.</returns>

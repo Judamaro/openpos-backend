@@ -665,6 +665,10 @@ namespace OpenPos.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("subtotal");
 
+                    b.Property<bool>("SyncApplied")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sync_applied");
+
                     b.Property<decimal>("TaxTotal")
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("tax_total");

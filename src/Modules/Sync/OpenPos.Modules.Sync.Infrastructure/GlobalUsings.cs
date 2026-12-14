@@ -20,6 +20,7 @@ global using OpenPos.Infrastructure;
 global using OpenPos.Infrastructure.Migrations;
 global using OpenPos.Infrastructure.Persistence;
 global using OpenPos.Modules.Customers.Contracts.Events;
+global using OpenPos.Modules.Sales.Contracts;
 global using OpenPos.Modules.Sync.Application.Abstractions;
 global using OpenPos.Modules.Sync.Application.Blocks;
 global using OpenPos.Modules.Sync.Application.Bundle;

@@ -26,7 +26,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   completed and voided sales, the ones he rang up online (`cashier_id`) and the ones a terminal pushed into a cash session that he opened; the operator a pushed
   sale claims (`cashier_id`, only checked to exist) no longer counts. Parked and layaway sales and the callers with broad visibility are unchanged. New
   column `sales.sales.sync_applied` (set only by the sync push, exposed as `sync_applied` in the sale and in the search rows) and new contract
-  `ICashSessionDirectory` in `Cash.Contracts` (the sessions opened by a user within a period). The Sales migration `SyncAppliedSales` is forward-only and
+  `ICashSessionDirectory` in `Cash.Contracts` (the sessions opened by a user, up to the end of the search period: a sale synced late is still found in a period
+  that starts after its session closed). The Sales migration `SyncAppliedSales` is forward-only and
   backfills the column (ADR 0017 section 15).
 
 ### Upgrade notes

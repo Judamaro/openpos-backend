@@ -537,9 +537,20 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
             Assert.True((await sp.GetRequiredService<ICustomerMerge>().MergeAsync(survivor, final)).IsSuccess);
             await transaction.CommitAsync();
         });
-        await ExecuteSqlAsync("UPDATE sync.sync_id_aliases SET server_id = @t WHERE server_id = @s AND entity_type = 'customer'", ("t", final), ("s", survivor));
-        await ExecuteSqlAsync("INSERT INTO sync.sync_id_aliases (entity_type, client_id, server_id, created_at, updated_at, version) VALUES ('customer', @s, @t, now(), now(), 1)", ("s", survivor), ("t", final));
-        // The conflict still names the survivor of the first merge as its target: the job has to follow the alias to the customer that stayed.
+        // The second merge is recorded as a resolved MERGE conflict, as the conflict endpoint would leave it (copied from the first one).
+        await ExecuteSqlAsync(
+            """
+            INSERT INTO sync.sync_conflicts
+            SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'entity_id', @s, 'merge_target_id', @t))).*
+              FROM sync.sync_conflicts c WHERE c.entity_id = @e
+            """,
+            ("s", survivor), ("t", final), ("e", offline));
+
+        // A routing alias of the final customer that points somewhere else (an id reserved by an offline document match) is not a merge: it is not followed.
+        var decoy = IdOf(await OkAsync(await rig.Cashier.Client.PostAsJsonAsync("/api/v1/customers", new { full_name = "Sin relación" }, Json), HttpStatusCode.Created));
+        await ExecuteSqlAsync("INSERT INTO sync.sync_id_aliases (entity_type, client_id, server_id, created_at, updated_at, version) VALUES ('customer', @f, @d, now(), now(), 1)", ("f", final), ("d", decoy));
+
+        // The conflict still names the survivor of the first merge as its target: the job has to follow the merges to the customer that stayed.
         Assert.Equal(survivor, await ScalarAsync<Guid>("SELECT merge_target_id FROM sync.sync_conflicts WHERE entity_id = @e", ("e", offline)));
 
         await RunArchivedContactJobAsync();
@@ -547,6 +558,7 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
         Assert.Equal(document, await ScalarAsync<string>("SELECT document_number FROM customers.customers WHERE id = @id", ("id", final)));
         Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND (document_number IS NOT NULL OR email IS NOT NULL)", ("id", offline)));
         Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND (document_number IS NOT NULL OR email IS NOT NULL)", ("id", survivor)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND document_number IS NOT NULL", ("id", decoy)));
     }
 
     [Fact]

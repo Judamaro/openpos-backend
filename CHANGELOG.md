@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   marker, which counts as unknown (ADR 0017 section 13).
 - `POST /customers/{id}/anonymize` on an `ARCHIVED` (merged) customer answers `409 INVALID_STATE` and says to anonymize the customer it was merged into; an
   anonymized customer stays idempotent. Anonymizing the survivor now anonymizes, through the Sync consumer of `CustomerAnonymized`, the archived customers merged
-  into it (reached through customer aliases and resolved `MERGE` conflicts), with the new contract method `ICustomerMerge.AnonymizeArchivedAsync` (audit
+  into it (reached only through resolved `MERGE` conflicts, chains included, never through routing aliases), with the new contract method `ICustomerMerge.AnonymizeArchivedAsync` (audit
   `customers.customer.anonymized` with `source = merged_into_anonymized`).
 - Resolving a conflict with `MERGE` also points the own alias of the duplicate (`client_id` = duplicate) at the merge target when it pointed at another
   customer, so later pushes with that id reach the customer that stays. `ICustomerMerge.SetPhoneAsync` (used by `KEEP_CLIENT`) now locks the incoming phone
@@ -68,8 +68,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   Sync (forward-only): adds `sync_operations.sale_flagged` with its partial index and drops `sync_settings.sales_sync_applied_scanned_until`, which an
   earlier migration of this release (`SalesSyncAppliedScannedUntil`) had added.
 - The Sync job `sync.archived-contact-release` (every 15 minutes until it completes once) walks the resolved `MERGE` conflicts of `CUSTOMER_DUPLICATE` (with
-  `merge_target_id`; `entity_id` is the duplicate) and, for each archived duplicate that still holds a document, phone or e-mail, follows the customer aliases
-  from the target to the customer that finally stayed (a target merged again later), gives the values it lacks (and nobody else holds) to it and clears them
+  `merge_target_id`; `entity_id` is the duplicate) and, for each archived duplicate that still holds a document, phone or e-mail, follows the resolved `MERGE`
+  conflicts from the target to the customer that finally stayed (a target merged again later; routing aliases are not followed), gives the values it lacks (and nobody else holds) to it and clears them
   from the duplicate, with audit action `customers.customer.archived_contact_released`; a value another customer holds is dropped. When the walk ends
   without failures it sets `sync.sync_settings.archived_contact_released_at` (new column, migration `ArchivedContactRelease`) and later runs do nothing. It
   cannot be undone: take a backup first if the contact data of merged duplicates must be kept as it was. While any 0.6.x instance can still resolve conflicts,

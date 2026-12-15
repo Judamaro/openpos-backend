@@ -12,7 +12,8 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
 {
     /// <summary>
     /// Redacts the open and resolved conflicts of a customer: the one created offline (<c>entity_id</c>), those where it held the phone or the e-mail, and
-    /// those of the customers merged into it (the same person: a MERGE leaves an alias from the duplicate to the customer that stays, chains included).
+    /// those of the customers merged into it (the same person by a recorded decision: the resolved MERGE conflicts, chains included). Routing aliases are not followed: an alias can be
+    /// reserved by an offline document match for an id that later became an unrelated customer, so it does not prove the same person.
     /// </summary>
     /// <param name="customerId">The anonymized customer.</param>
     /// <param name="now">The current instant.</param>
@@ -25,10 +26,10 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
             WITH RECURSIVE person(id, depth) AS (
                 SELECT @customerId::uuid, 0
                 UNION
-                SELECT a.client_id, p.depth + 1
-                  FROM sync.sync_id_aliases a
-                  JOIN person p ON a.server_id = p.id
-                 WHERE a.entity_type = @aliasType AND p.depth < @maxDepth
+                SELECT m.entity_id, p.depth + 1
+                  FROM sync.sync_conflicts m
+                  JOIN person p ON m.merge_target_id = p.id
+                 WHERE m.kind = 'CUSTOMER_DUPLICATE' AND m.status = 'RESOLVED' AND m.resolution = 'MERGE' AND p.depth < @maxDepth
             )
             SELECT c.id FROM sync.sync_conflicts c
             WHERE c.kind = 'CUSTOMER_DUPLICATE' AND c.pii_redacted_at IS NULL
@@ -37,7 +38,7 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
                    OR c.server_version ->> 'phone_customer_id' IN (SELECT id::text FROM person)
                    OR c.server_version ->> 'email_customer_id' IN (SELECT id::text FROM person))
             """,
-            new { customerId, aliasType = SyncIdAlias.CustomerType, maxDepth = SyncLimits.MaxAliasDepth },
+            new { customerId, maxDepth = SyncLimits.MaxAliasDepth },
             cancellationToken)).ToList();
         if (ids.Count == 0)
         {
@@ -51,9 +52,8 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
     }
 
     /// <summary>
-    /// The customers merged into a customer, directly or through a chain: the ids that reach it through customer aliases (the <c>person</c> set of
-    /// <see cref="RedactForCustomerAsync"/>, without the customer itself) and the duplicate of every resolved MERGE conflict whose target is in that set or is the customer.
-    /// Some may never have existed as a customer (an alias of an id the terminal generated): the caller only acts on the archived ones.
+    /// The customers merged into a customer, directly or through a chain of resolved MERGE conflicts (the <c>person</c> set of <see cref="RedactForCustomerAsync"/>,
+    /// without the customer itself). Only recorded merges count, never routing aliases, so an unrelated customer is never selected; the caller only acts on the archived ones.
     /// </summary>
     /// <param name="customerId">The customer that was anonymized.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -64,18 +64,14 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
             WITH RECURSIVE person(id, depth) AS (
                 SELECT @customerId::uuid, 0
                 UNION
-                SELECT a.client_id, p.depth + 1
-                  FROM sync.sync_id_aliases a
-                  JOIN person p ON a.server_id = p.id
-                 WHERE a.entity_type = @aliasType AND p.depth < @maxDepth
+                SELECT m.entity_id, p.depth + 1
+                  FROM sync.sync_conflicts m
+                  JOIN person p ON m.merge_target_id = p.id
+                 WHERE m.kind = 'CUSTOMER_DUPLICATE' AND m.status = 'RESOLVED' AND m.resolution = 'MERGE' AND p.depth < @maxDepth
             )
             SELECT id FROM person WHERE id <> @customerId
-            UNION
-            SELECT c.entity_id FROM sync.sync_conflicts c
-             WHERE c.kind = 'CUSTOMER_DUPLICATE' AND c.resolution = 'MERGE' AND c.entity_id <> @customerId
-               AND c.merge_target_id IN (SELECT id FROM person)
             """,
-            new { customerId, aliasType = SyncIdAlias.CustomerType, maxDepth = SyncLimits.MaxAliasDepth },
+            new { customerId, maxDepth = SyncLimits.MaxAliasDepth },
             cancellationToken)).ToList();
 
     /// <summary>Redacts one batch of the resolved conflicts that were resolved before the cutoff and are not redacted yet.</summary>

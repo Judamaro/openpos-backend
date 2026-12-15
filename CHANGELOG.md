@@ -50,7 +50,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   create a new `CUSTOMER_DUPLICATE` conflict copying personal data after the survivor was anonymized. The merge takes the contact advisory locks of the
   duplicate before its rows and answers `VERSION_MISMATCH` (retry) if the contact changed in between. New contract method
   `ICustomerMerge.ReleaseArchivedContactAsync` and one-shot Sync job `sync.archived-contact-release` do the same for the customers merged before this version. The job also anonymizes the archived duplicates whose final survivor was anonymized before this version
-  (nothing else would erase them: the anonymize endpoint refuses archived customers), even when they hold no contact.
+  (nothing else would erase them: the anonymize endpoint refuses archived customers), even when they hold no contact, and redacts the `CUSTOMER_DUPLICATE`
+  conflicts of the customers anonymized before this version, whose redaction never ran (it is triggered by the anonymization event, which 0.6.x does not consume,
+  and the daily retention job only handles resolved conflicts), so their open conflicts do not keep the copied personal data forever. Chains of merges are
+  followed until their end, with no hop limit (a cycle or a fork leaves the record untouched and the job unmarked).
 
 ### Upgrade notes
 
@@ -75,7 +78,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The Sync job `sync.archived-contact-release` (every 15 minutes until it completes once) walks the resolved `MERGE` conflicts of `CUSTOMER_DUPLICATE` (with
   `merge_target_id`; `entity_id` is the duplicate) and, for each archived duplicate that still holds a document, phone or e-mail, follows the resolved `MERGE`
   conflicts from the target to the customer that finally stayed (a target merged again later; chains of any length, recorded merges only, routing aliases are
-  not followed; a cycle, a fork or a broken chain leaves the record untouched and the job unmarked, with a warning in the log). When that customer was
+  not followed; there is no hop limit, and a cycle or a fork leaves the record untouched and the job unmarked, with a warning in the log). Before marking
+  its completion the job also redacts, in a transaction per customer, the conflicts of the customers anonymized before this version (it walks the customers
+  referenced by the `CUSTOMER_DUPLICATE` conflicts not redacted yet and redacts for the anonymized ones); an exception leaves the run unmarked. When that customer was
   anonymized before this version the duplicate is anonymized (audit `customers.customer.anonymized` with `source = merged_into_anonymized`); otherwise the
   values it lacks (and nobody else holds) are given to it and cleared from the duplicate (audit `customers.customer.archived_contact_released`), and a value
   another customer holds is dropped. When the walk ends
@@ -92,8 +97,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   missing and can close a `KEEP_CLIENT` without assigning the phone. During a rolling upgrade, or after a rollback to 0.6.x on the migrated schema, route
   the conflict resolution only to upgraded instances, or suspend it until every instance runs this version. Routing `POST /customers/{id}/anonymize`
   to upgraded API instances is not enough: the redaction and the cascade run in the Worker from the outbox, and a 0.6.x Worker dispatches `CustomerAnonymized`
-  without them (the event is then consumed and lost for the cleanup). Suspend `POST /customers/{id}/anonymize` until every 0.6.x API and Worker has stopped,
-  during an upgrade and during a rollback alike. Before a 0.6.x Worker starts (rollback), stop the anonymization requests, wait for the ones in flight to finish and let the upgraded Workers dispatch every pending `customer.anonymized` outbox event (`SELECT count(*) FROM platform.outbox WHERE type = 'customer.anonymized' AND dispatched_at IS NULL` must be 0), so no such event is left for an older Worker to consume.
+  without them (the event is then consumed and lost for the cleanup). Switch between 0.6.x and this version, in either direction, in this order: (a) stop new
+  `POST /customers/{id}/anonymize` requests; (b) wait for the ones in flight to finish; (c) check that
+  `SELECT count(*) FROM platform.outbox WHERE type = 'customer.anonymized' AND dispatched_at IS NULL` is 0 with only upgraded Workers running (upgrade: stop every
+  0.6.x Worker first and let an upgraded Worker dispatch the pending events; rollback: let the upgraded Workers drain before any 0.6.x Worker starts);
+  (d) only then switch the Workers and resume the requests. No 0.6.x Worker may run after an anonymization of this version commits.
 
 ## [0.6.0] - 2026-12-14
 

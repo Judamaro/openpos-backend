@@ -1820,8 +1820,13 @@ accepts, by kind:
 Once the redaction of this version has run (`pii_redacted_at`), do not let 0.6.x instances serve the resolution: they read the null phone of a redacted
 `client_version` as missing and can close a `KEEP_CLIENT` without assigning it. During a rolling upgrade or after a rollback, route it only to upgraded
 instances, or suspend it until all of them run this version. Routing `POST /customers/{id}/anonymize` to upgraded API instances is not enough: the redaction and the cascade
-run in the Worker from the outbox, and a 0.6.x Worker dispatches `CustomerAnonymized` without them (the event is then consumed and lost for the cleanup), so suspend
-it until every 0.6.x API and Worker has stopped, during an upgrade and during a rollback alike. Before a 0.6.x Worker starts (rollback), stop the anonymization requests, wait for the ones in flight to finish and let the upgraded Workers dispatch every pending `customer.anonymized` outbox event (`SELECT count(*) FROM platform.outbox WHERE type = 'customer.anonymized' AND dispatched_at IS NULL` must be 0), so no such event is left for an older Worker to consume. Anonymizing an archived
+run in the Worker from the outbox, and a 0.6.x Worker dispatches `CustomerAnonymized` without them (the event is then consumed and lost for the cleanup). Switch
+between 0.6.x and this version, in either direction, in this order: (a) stop new `POST /customers/{id}/anonymize` requests; (b) wait for the ones in flight to finish;
+(c) check that `SELECT count(*) FROM platform.outbox WHERE type = 'customer.anonymized' AND dispatched_at IS NULL` is 0 with only upgraded Workers running (upgrade: stop
+every 0.6.x Worker first and let an upgraded Worker dispatch the pending events; rollback: let the upgraded Workers drain before any 0.6.x Worker starts); (d) only then
+switch the Workers and resume the requests. No 0.6.x Worker may run after an anonymization of this version commits. The one-shot job `sync.archived-contact-release` also
+redacts the conflicts of the customers anonymized before this version, whose redaction never ran, and follows chains of merges until their end (no hop limit; a cycle or a
+fork leaves the record untouched and the job unmarked). Anonymizing an archived
 customer is `409 INVALID_STATE` in this version (anonymize the customer it was merged into: the archived duplicates are anonymized with it). A merge also points
 the own alias of the duplicate at the target.
 

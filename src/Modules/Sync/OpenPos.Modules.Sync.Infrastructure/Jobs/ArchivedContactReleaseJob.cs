@@ -3,20 +3,33 @@
 namespace OpenPos.Modules.Sync.Infrastructure.Jobs;
 
 /// <summary>
-/// One-shot repair for the customers merged before a merge handed the contact of the duplicate over. Its source of truth is the resolved merges: it walks the
+/// One-shot repair for what 0.6.x left behind. It does two things before it marks its completion. First, the customers merged before a merge handed the contact of the duplicate over. Its source of truth is the resolved merges: it walks the
 /// <c>CUSTOMER_DUPLICATE</c> conflicts resolved as <c>MERGE</c> with a target (<c>entity_id</c> is the duplicate) in keyset batches by conflict id. For each one, in a transaction
-/// of its own, it finds the customer that finally stayed (the target may itself have been merged since: the resolved MERGE conflicts are followed, never the routing aliases, one hop at a time, with a visited set and the safety bound
-/// <see cref="SyncLimits.MaxMergeChainLength"/>) and asks Customers to move the document, phone and e-mail of the archived duplicate to it and clear them from the duplicate.
+/// of its own, it finds the customer that finally stayed (the target may itself have been merged since: the resolved MERGE conflicts are followed, never the routing aliases, one hop at a time, with a visited set and no hop limit: every hop adds a new id, so a cycle is always detected and the walk always ends) and asks Customers to move the document, phone and e-mail of the archived duplicate to it and clear them from the duplicate.
 /// Once Customers has locked both rows the destination is resolved again: a concurrent merge of the destination either committed before (its MERGE conflict is resolved, so the work is
-/// redone against the new survivor) or waits behind those locks. The contract is idempotent, so an interrupted run only repeats work. When the walk reaches the end it sets
-/// <c>sync_settings.archived_contact_released_at</c> and later runs do nothing; a failure leaves the run unmarked.
-/// A cycle or a broken chain (more than one outgoing merge, or a chain over the bound) is corrupted data: the record is left untouched, the run unmarked and a warning logged.
+/// redone against the new survivor) or waits behind those locks. The contract is idempotent, so an interrupted run only repeats work.
+/// Second, the redaction backfill: customers anonymized under 0.6.x never had the personal data copied in the <c>client_version</c> of their <c>CUSTOMER_DUPLICATE</c> conflicts redacted
+/// (the redaction is triggered by the anonymization event, which 0.6.x does not consume, and the retention job only handles resolved conflicts), so their open conflicts would keep it forever.
+/// It walks, in keyset batches, the distinct customer ids that the conflicts not redacted yet reference (<c>entity_id</c>, <c>merge_target_id</c>, the phone and e-mail owners of <c>server_version</c>),
+/// asks Customers which are anonymized and runs <see cref="ConflictPiiRedactor.RedactForCustomerAsync"/> for each one in a transaction of its own (idempotent).
+/// When both walks reach the end it sets <c>sync_settings.archived_contact_released_at</c> and later runs do nothing; a failure (an exception included) leaves the run unmarked.
+/// A cycle or a broken chain (more than one outgoing merge) is corrupted data: the record is left untouched, the run unmarked and a warning logged.
 /// </summary>
 /// <param name="session">The shared database session.</param>
 /// <param name="unitOfWork">The unit of work (one transaction per customer).</param>
 /// <param name="merge">The Customers contract that moves the contact.</param>
+/// <param name="customers">The Customers contract that tells which customers are anonymized.</param>
+/// <param name="redactor">The redaction of the personal data of conflicts.</param>
+/// <param name="clock">The clock.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class ArchivedContactReleaseJob(IDbSession session, IUnitOfWork unitOfWork, ICustomerMerge merge, ILogger<ArchivedContactReleaseJob> logger) : IScheduledJob
+internal sealed class ArchivedContactReleaseJob(
+    IDbSession session,
+    IUnitOfWork unitOfWork,
+    ICustomerMerge merge,
+    ICustomerDirectory customers,
+    ConflictPiiRedactor redactor,
+    IClock clock,
+    ILogger<ArchivedContactReleaseJob> logger) : IScheduledJob
 {
     /// <inheritdoc />
     public string Name => "sync.archived-contact-release";
@@ -69,9 +82,13 @@ internal sealed class ArchivedContactReleaseJob(IDbSession session, IUnitOfWork 
             afterId = batch[^1].ConflictId;
         }
 
-        if (failed > 0)
+        var redactionFailed = await RedactLegacyAsync(cancellationToken);
+        if (failed > 0 || redactionFailed > 0)
         {
-            logger.LogWarning("The release of the contact of archived customers left {Failed} merge(s) for the next run", failed);
+            logger.LogWarning(
+                "The release of the contact of archived customers left {Failed} merge(s) and the redaction of conflicts of anonymized customers left {RedactionFailed} customer(s) for the next run",
+                failed,
+                redactionFailed);
             return;
         }
 
@@ -84,6 +101,74 @@ internal sealed class ArchivedContactReleaseJob(IDbSession session, IUnitOfWork 
             new { blockSize = SyncLimits.DefaultTicketBlockSize, retentionDays = SyncLimits.DefaultConflictPiiRetentionDays },
             cancellationToken);
         logger.LogInformation("Released the contact of the archived customers of {Scanned} merge(s)", scanned);
+    }
+
+    /// <summary>
+    /// Redacts the conflicts of the customers anonymized before the redaction existed. Walks, in keyset batches, the distinct customer ids that the conflicts not redacted yet reference
+    /// (a malformed id in <c>server_version</c> is ignored) and redacts for the anonymized ones, each in its own transaction.
+    /// </summary>
+    /// <returns>How many customers failed (their conflicts stay unredacted and the run unmarked).</returns>
+    private async Task<int> RedactLegacyAsync(CancellationToken cancellationToken)
+    {
+        const string uuidPattern = "'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'";
+        var afterId = Guid.Empty;
+        var failed = 0;
+        var redacted = 0;
+        while (true)
+        {
+            // CASE guarantees the cast only runs for text that is a uuid.
+            var ids = (await session.QueryAsync<Guid>(
+                $"""
+                SELECT DISTINCT ref.id
+                  FROM sync.sync_conflicts c
+                 CROSS JOIN LATERAL (VALUES
+                        (c.entity_id),
+                        (c.merge_target_id),
+                        (CASE WHEN c.server_version ->> 'phone_customer_id' ~ {uuidPattern} THEN (c.server_version ->> 'phone_customer_id')::uuid END),
+                        (CASE WHEN c.server_version ->> 'email_customer_id' ~ {uuidPattern} THEN (c.server_version ->> 'email_customer_id')::uuid END)) AS ref(id)
+                 WHERE c.kind = 'CUSTOMER_DUPLICATE' AND c.pii_redacted_at IS NULL AND ref.id IS NOT NULL AND ref.id > @afterId
+                 ORDER BY ref.id
+                 LIMIT @take
+                """,
+                new { afterId, take = SyncLimits.ArchivedContactBatchSize },
+                cancellationToken)).ToList();
+            if (ids.Count == 0)
+            {
+                break;
+            }
+
+            // Read inside a transaction: the Customers context has no live one after the previous commit and would try to reuse the completed transaction.
+            IReadOnlyDictionary<Guid, CustomerSummary> found;
+            await using (var lookup = await unitOfWork.BeginAsync(cancellationToken: cancellationToken))
+            {
+                found = await customers.GetManyAsync(ids, cancellationToken);
+                await lookup.CommitAsync(cancellationToken);
+            }
+
+            foreach (var id in ids.Where(id => found.TryGetValue(id, out var customer) && customer.IsAnonymized))
+            {
+                try
+                {
+                    await using var transaction = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
+                    redacted += await redactor.RedactForCustomerAsync(id, clock.UtcNow, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failed++;
+                    logger.LogError(exception, "The redaction of the conflicts of anonymized customer {CustomerId} failed: left for the next run", id);
+                }
+            }
+
+            afterId = ids[^1];
+        }
+
+        if (redacted > 0)
+        {
+            logger.LogInformation("Redacted {Redacted} conflict(s) of customers anonymized before the redaction existed", redacted);
+        }
+
+        return failed;
     }
 
     /// <summary>Releases the contact of one archived duplicate to the customer that finally stayed, in its own transaction (retried when that customer changes under the locks).</summary>
@@ -124,13 +209,14 @@ internal sealed class ArchivedContactReleaseJob(IDbSession session, IUnitOfWork 
     /// <summary>
     /// The customer a merge target finally is: follows the resolved MERGE conflicts (a target that was itself merged later) one hop at a time until the id has no outgoing merge.
     /// Routing aliases are not followed: one can be reserved by an offline document match for an id that later became an unrelated customer. A customer is merged at most once, so more
-    /// than one outgoing merge, a cycle or a chain over <see cref="SyncLimits.MaxMergeChainLength"/> is corrupted data and yields <c>null</c> (logged), never a guess.
+    /// than one outgoing merge or a cycle is corrupted data and yields <c>null</c> (logged), never a guess. There is no hop limit: every hop adds a new id to the visited set, so a cycle is detected
+    /// and the walk always ends.
     /// </summary>
     private async Task<Guid?> SurvivorAsync(MergeRow merged, CancellationToken cancellationToken)
     {
         var current = merged.TargetId;
         var visited = new HashSet<Guid> { merged.DuplicateId, current };
-        for (var hop = 0; hop < SyncLimits.MaxMergeChainLength; hop++)
+        while (true)
         {
             var next = (await session.QueryAsync<Guid>(
                 """
@@ -146,14 +232,12 @@ internal sealed class ArchivedContactReleaseJob(IDbSession session, IUnitOfWork 
 
             if (next.Count > 1 || !visited.Add(next[0]))
             {
-                break;
+                logger.LogWarning("The chain of recorded merges of conflict {ConflictId} has a cycle or a fork: its archived customer is left untouched", merged.ConflictId);
+                return null;
             }
 
             current = next[0];
         }
-
-        logger.LogWarning("The chain of recorded merges of conflict {ConflictId} has a cycle, a fork or is over {Max} hops: its archived customer is left untouched", merged.ConflictId, SyncLimits.MaxMergeChainLength);
-        return null;
     }
 
     private sealed record MergeRow(Guid ConflictId, Guid DuplicateId, Guid TargetId);

@@ -661,6 +661,30 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     }
 
     [Fact]
+    public async Task The_one_shot_job_redacts_the_open_conflicts_of_customers_anonymized_under_0_6_x_and_leaves_the_others_intact()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (owner, offlineByOwner, byOwner) = await DuplicateAsync(rig, "+573001110041");
+        var (_, offlineByEntity, byEntity) = await DuplicateAsync(rig, "+573001110042");
+        var (_, _, unrelated) = await DuplicateAsync(rig, "+573001110043");
+
+        // Anonymized as 0.6.x did: the customer changes, no event is consumed, so no conflict was redacted. The job must not need the event.
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ANONYMIZED', anonymized_at = now() WHERE id = ANY(@ids)", ("ids", new[] { owner, offlineByEntity }));
+        AssertIntact(await ConflictAsync(admin, byOwner));
+        AssertIntact(await ConflictAsync(admin, byEntity));
+        await ExecuteSqlAsync("UPDATE sync.sync_settings SET archived_contact_released_at = NULL");
+
+        await RunArchivedContactJobAsync();
+
+        AssertRedacted(await ConflictAsync(admin, byOwner), offlineByOwner);
+        AssertRedacted(await ConflictAsync(admin, byEntity), offlineByEntity);
+        AssertIntact(await ConflictAsync(admin, unrelated));
+        Assert.Equal("OPEN", (await ConflictAsync(admin, byOwner))["status"]!.GetValue<string>());
+        Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_settings WHERE archived_contact_released_at IS NOT NULL"));
+    }
+
+    [Fact]
     public async Task The_one_shot_job_anonymizes_a_legacy_archived_duplicate_whose_survivor_was_already_anonymized()
     {
         var rig = await NewRigAsync();

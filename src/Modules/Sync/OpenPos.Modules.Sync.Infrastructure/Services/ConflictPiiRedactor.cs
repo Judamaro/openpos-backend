@@ -12,7 +12,9 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
 {
     /// <summary>
     /// Redacts the open and resolved conflicts of a customer: the one created offline (<c>entity_id</c>), those where it held the phone or the e-mail, and
-    /// those of the customers merged into it (the same person by a recorded decision: the resolved MERGE conflicts, chains included). Routing aliases are not followed: an alias can be
+    /// those of the customers merged into it (the same person by a recorded decision: the resolved MERGE conflicts, chains of any length). The walk has no depth limit
+    /// (a survivor can be merged again and again) and still ends on corrupted data: <c>UNION</c> discards the ids already reached, so a cycle adds no new row. The status of the customers on the way
+    /// (anonymized, archived) does not stop it. Routing aliases are not followed: an alias can be
     /// reserved by an offline document match for an id that later became an unrelated customer, so it does not prove the same person.
     /// </summary>
     /// <param name="customerId">The anonymized customer.</param>
@@ -23,13 +25,13 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
     {
         var ids = (await session.QueryAsync<Guid>(
             """
-            WITH RECURSIVE person(id, depth) AS (
-                SELECT @customerId::uuid, 0
+            WITH RECURSIVE person(id) AS (
+                SELECT @customerId::uuid
                 UNION
-                SELECT m.entity_id, p.depth + 1
+                SELECT m.entity_id
                   FROM sync.sync_conflicts m
                   JOIN person p ON m.merge_target_id = p.id
-                 WHERE m.kind = 'CUSTOMER_DUPLICATE' AND m.status = 'RESOLVED' AND m.resolution = 'MERGE' AND p.depth < @maxDepth
+                 WHERE m.kind = 'CUSTOMER_DUPLICATE' AND m.status = 'RESOLVED' AND m.resolution = 'MERGE'
             )
             SELECT c.id FROM sync.sync_conflicts c
             WHERE c.kind = 'CUSTOMER_DUPLICATE' AND c.pii_redacted_at IS NULL
@@ -38,7 +40,7 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
                    OR c.server_version ->> 'phone_customer_id' IN (SELECT id::text FROM person)
                    OR c.server_version ->> 'email_customer_id' IN (SELECT id::text FROM person))
             """,
-            new { customerId, maxDepth = SyncLimits.MaxAliasDepth },
+            new { customerId },
             cancellationToken)).ToList();
         if (ids.Count == 0)
         {
@@ -53,7 +55,7 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
 
     /// <summary>
     /// The customers merged into a customer, directly or through a chain of resolved MERGE conflicts (the <c>person</c> set of <see cref="RedactForCustomerAsync"/>,
-    /// without the customer itself). Only recorded merges count, never routing aliases, so an unrelated customer is never selected; the caller only acts on the archived ones.
+    /// without the customer itself), with no depth limit: <c>UNION</c> over the id alone ends a cycle. Only recorded merges count, never routing aliases, so an unrelated customer is never selected; the caller only acts on the archived ones.
     /// </summary>
     /// <param name="customerId">The customer that was anonymized.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -61,17 +63,17 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
     public async Task<IReadOnlyList<Guid>> MergedIntoAsync(Guid customerId, CancellationToken cancellationToken) =>
         (await session.QueryAsync<Guid>(
             """
-            WITH RECURSIVE person(id, depth) AS (
-                SELECT @customerId::uuid, 0
+            WITH RECURSIVE person(id) AS (
+                SELECT @customerId::uuid
                 UNION
-                SELECT m.entity_id, p.depth + 1
+                SELECT m.entity_id
                   FROM sync.sync_conflicts m
                   JOIN person p ON m.merge_target_id = p.id
-                 WHERE m.kind = 'CUSTOMER_DUPLICATE' AND m.status = 'RESOLVED' AND m.resolution = 'MERGE' AND p.depth < @maxDepth
+                 WHERE m.kind = 'CUSTOMER_DUPLICATE' AND m.status = 'RESOLVED' AND m.resolution = 'MERGE'
             )
             SELECT id FROM person WHERE id <> @customerId
             """,
-            new { customerId, maxDepth = SyncLimits.MaxAliasDepth },
+            new { customerId },
             cancellationToken)).ToList();
 
     /// <summary>Redacts one batch of the resolved conflicts that were resolved before the cutoff and are not redacted yet.</summary>

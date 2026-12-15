@@ -1819,8 +1819,9 @@ accepts, by kind:
 
 Once the redaction of this version has run (`pii_redacted_at`), do not let 0.6.x instances serve the resolution: they read the null phone of a redacted
 `client_version` as missing and can close a `KEEP_CLIENT` without assigning it. During a rolling upgrade or after a rollback, route it only to upgraded
-instances, or suspend it until all of them run this version. The same goes for `POST /customers/{id}/anonymize`: a 0.6.x instance anonymizes an archived
-(merged) customer and does not cascade, so route it only to upgraded instances, or suspend it until all of them run this version. Anonymizing an archived
+instances, or suspend it until all of them run this version. Routing `POST /customers/{id}/anonymize` to upgraded API instances is not enough: the redaction and the cascade
+run in the Worker from the outbox, and a 0.6.x Worker dispatches `CustomerAnonymized` without them (the event is then consumed and lost for the cleanup), so suspend
+it until every 0.6.x API and Worker has stopped, during an upgrade and during a rollback alike. Anonymizing an archived
 customer is `409 INVALID_STATE` in this version (anonymize the customer it was merged into: the archived duplicates are anonymized with it). A merge also points
 the own alias of the duplicate at the target.
 

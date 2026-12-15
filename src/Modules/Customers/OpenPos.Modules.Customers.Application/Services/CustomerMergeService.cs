@@ -132,7 +132,7 @@ internal sealed class CustomerMergeService(
         // The caller may run many releases on one context and roll some back: a tracked copy can show a contact already cleared in a transaction that
         // did not commit, so the decision is taken on the row as stored.
         await customers.ReloadAsync(duplicate, cancellationToken);
-        if (!duplicate.IsArchived || !HoldsContact(duplicate))
+        if (!duplicate.IsArchived)
         {
             return Result.Success();
         }
@@ -152,7 +152,26 @@ internal sealed class CustomerMergeService(
             return CustomerErrors.ContactChangedConcurrently();
         }
 
-        if (!duplicate.IsArchived || !HoldsContact(duplicate))
+        if (!duplicate.IsArchived)
+        {
+            return Result.Success();
+        }
+
+        // The target is judged on its row under the locks: a tracked copy from an earlier customer of the same context may be stale.
+        Customer? target = targetId == duplicateId ? null : await customers.GetAsync(targetId, cancellationToken);
+        if (target is not null)
+        {
+            await customers.ReloadAsync(target, cancellationToken);
+        }
+
+        // A survivor anonymized before the cascade existed (0.6.x) never erased the archived duplicate, and nothing else will: the anonymize endpoint refuses archived
+        // customers. It is erased here even when it holds no contact.
+        if (target is { IsAnonymized: true })
+        {
+            return await AnonymizeLockedArchivedAsync(duplicate, cancellationToken);
+        }
+
+        if (!HoldsContact(duplicate))
         {
             return Result.Success();
         }
@@ -166,14 +185,7 @@ internal sealed class CustomerMergeService(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // A target that cannot receive a merge (missing, system, anonymized, archived) just leaves the duplicate cleared.
-        Customer? target = targetId == duplicateId ? null : await customers.GetAsync(targetId, cancellationToken);
-        if (target is not null)
-        {
-            // Under the row locks taken above; a tracked copy from an earlier customer of the same context may be stale.
-            await customers.ReloadAsync(target, cancellationToken);
-        }
-
+        // A target that cannot receive a merge (missing, system, archived) just leaves the duplicate cleared.
         IReadOnlyList<string> movedFields = [];
         if (target is not null && !target.IsSystem && !target.IsAnonymized && !target.IsArchived)
         {
@@ -314,6 +326,12 @@ internal sealed class CustomerMergeService(
             return Result.Success();
         }
 
+        return await AnonymizeLockedArchivedAsync(customer, cancellationToken);
+    }
+
+    /// <summary>Anonymizes an archived customer whose locks are held and whose row was reloaded: saves, audits it as <c>merged_into_anonymized</c> and publishes <see cref="CustomerAnonymized"/>.</summary>
+    private async Task<Result> AnonymizeLockedArchivedAsync(Customer customer, CancellationToken cancellationToken)
+    {
         Result anonymized = customer.Anonymize(DateTimeOffset.UtcNow);
         if (anonymized.IsFailure)
         {
@@ -322,9 +340,9 @@ internal sealed class CustomerMergeService(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(
-            new AuditEntry("customers.customer.anonymized", "customer", customerId.ToString(), After: new { source = "merged_into_anonymized" }),
+            new AuditEntry("customers.customer.anonymized", "customer", customer.Id.ToString(), After: new { source = "merged_into_anonymized" }),
             cancellationToken);
-        await events.PublishAsync(new CustomerAnonymized(customerId), cancellationToken: cancellationToken);
+        await events.PublishAsync(new CustomerAnonymized(customer.Id), cancellationToken: cancellationToken);
         return Result.Success();
     }
 }

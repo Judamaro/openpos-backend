@@ -12,13 +12,14 @@ public sealed class CustomerMergeTests
     private readonly ILoyaltyRepository loyalty = Substitute.For<ILoyaltyRepository>();
     private readonly ICustomersUnitOfWork unitOfWork = Substitute.For<ICustomersUnitOfWork>();
     private readonly ISaleCustomerReassignment sales = Substitute.For<ISaleCustomerReassignment>();
+    private readonly IAuditLog audit = Substitute.For<IAuditLog>();
     private readonly IEventBus events = Substitute.For<IEventBus>();
     private readonly CustomerMergeService service;
 
     public CustomerMergeTests()
     {
         sales.ReassignAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(3);
-        service = new CustomerMergeService(customers, credit, loyalty, unitOfWork, sales, Substitute.For<IAuditLog>(), events);
+        service = new CustomerMergeService(customers, credit, loyalty, unitOfWork, sales, audit, events);
     }
 
     private Customer Stored(string name = "Ana", string? phone = null)
@@ -258,16 +259,47 @@ public sealed class CustomerMergeTests
         var active = StoredWithContact("Activo", null, "+573001112233", null);
         var archived = StoredWithContact("Archivado", null, "+573004445566", null);
         MarkArchivedKeepingContact(archived);
-        var anonymizedTarget = Stored();
-        anonymizedTarget.Anonymize(Now);
+        var archivedTarget = Stored();
+        archivedTarget.Archive();
 
         Assert.True((await service.ReleaseArchivedContactAsync(active.Id, Guid.NewGuid())).IsSuccess);
         Assert.True((await service.ReleaseArchivedContactAsync(Guid.NewGuid(), Guid.NewGuid())).IsSuccess);
         Assert.Equal("+573001112233", active.PhoneE164);
-        Assert.True((await service.ReleaseArchivedContactAsync(archived.Id, anonymizedTarget.Id)).IsSuccess);
+        Assert.True((await service.ReleaseArchivedContactAsync(archived.Id, archivedTarget.Id)).IsSuccess);
 
         Assert.Null(archived.PhoneE164);
-        Assert.Null(anonymizedTarget.PhoneE164);
+        Assert.Equal(CustomerStatus.Archived, archived.Status);
+        Assert.Null(archivedTarget.PhoneE164);
+    }
+
+    [Fact]
+    public async Task Releasing_anonymizes_an_archived_duplicate_without_contact_when_its_target_was_anonymized_and_audits_it()
+    {
+        var duplicate = StoredWithContact("Ana Pérez", null, null, null);
+        duplicate.Archive();
+        var target = Stored();
+        target.Anonymize(Now);
+
+        Assert.True((await service.ReleaseArchivedContactAsync(duplicate.Id, target.Id)).IsSuccess);
+
+        Assert.Equal(CustomerStatus.Anonymized, duplicate.Status);
+        Assert.Equal(Customer.AnonymizedName, duplicate.FullName);
+        await audit.Received(1).RecordAsync(Arg.Is<AuditEntry>(entry => entry.Action == "customers.customer.anonymized" && entry.EntityId == duplicate.Id.ToString()), Arg.Any<CancellationToken>());
+        await events.Received(1).PublishAsync(Arg.Is<OpenPos.Modules.Customers.Contracts.Events.CustomerAnonymized>(e => e.CustomerId == duplicate.Id), cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Releasing_an_archived_duplicate_without_contact_does_nothing_when_its_target_is_not_anonymized()
+    {
+        var duplicate = StoredWithContact("Ana Pérez", null, null, null);
+        duplicate.Archive();
+        var target = Stored();
+
+        Assert.True((await service.ReleaseArchivedContactAsync(duplicate.Id, target.Id)).IsSuccess);
+
+        Assert.Equal(CustomerStatus.Archived, duplicate.Status);
+        await unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await events.DidNotReceive().PublishAsync(Arg.Any<OpenPos.Modules.Customers.Contracts.Events.CustomerAnonymized>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

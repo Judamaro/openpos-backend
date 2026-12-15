@@ -561,6 +561,104 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
         Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND document_number IS NOT NULL", ("id", decoy)));
     }
 
+    private async Task<Guid> NewCustomerAsync(Rig rig, string name) =>
+        IdOf(await OkAsync(await rig.Cashier.Client.PostAsJsonAsync("/api/v1/customers", new { full_name = name }, Json), HttpStatusCode.Created));
+
+    /// <summary>Records a resolved MERGE conflict of <paramref name="from"/> into <paramref name="into"/>, copied from the one of <paramref name="template"/> as the conflict endpoint would leave it.</summary>
+    private Task RecordMergeAsync(Guid from, Guid into, Guid template) => ExecuteSqlAsync(
+        """
+        INSERT INTO sync.sync_conflicts
+        SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'entity_id', @s, 'merge_target_id', @t))).*
+          FROM sync.sync_conflicts c WHERE c.entity_id = @e
+        """,
+        ("s", from), ("t", into), ("e", template));
+
+    [Fact]
+    public async Task The_one_shot_job_follows_a_chain_of_more_than_eight_merges_to_the_real_final_survivor()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (survivor, offline, _, document, _) = await ArchivedWithContactAsync(rig, admin, "+573001110031");
+        var previous = survivor;
+        var chain = new List<Guid>();
+        for (var i = 0; i < 10; i++)
+        {
+            var next = await NewCustomerAsync(rig, $"Eslabon {i}");
+            await RecordMergeAsync(previous, next, offline);
+            chain.Add(next);
+            previous = next;
+        }
+
+        await RunArchivedContactJobAsync();
+
+        Assert.Equal(document, await ScalarAsync<string>("SELECT document_number FROM customers.customers WHERE id = @id", ("id", chain[^1])));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = ANY(@ids) AND document_number IS NOT NULL", ("ids", chain.Take(9).Append(offline).ToArray())));
+        Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_settings WHERE archived_contact_released_at IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task The_one_shot_job_leaves_the_archive_untouched_and_unmarked_when_the_recorded_merges_form_a_cycle()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (survivor, offline, _, document, email) = await ArchivedWithContactAsync(rig, admin, "+573001110032");
+        var other = await NewCustomerAsync(rig, "Otro");
+        await RecordMergeAsync(survivor, other, offline);
+        await RecordMergeAsync(other, survivor, offline);
+
+        await RunArchivedContactJobAsync();
+
+        Assert.Equal(document, await ScalarAsync<string>("SELECT document_number FROM customers.customers WHERE id = @id", ("id", offline)));
+        Assert.Equal(email, await ScalarAsync<string>("SELECT email FROM customers.customers WHERE id = @id", ("id", offline)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = ANY(@ids) AND document_number IS NOT NULL", ("ids", new[] { survivor, other })));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_settings WHERE archived_contact_released_at IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task Anonymizing_a_survivor_reaches_an_archived_customer_more_than_eight_merges_away_through_an_anonymized_intermediate()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (existing, offline, conflict) = await DuplicateAsync(rig, "+573001110033");
+        await OkAsync(await ResolveAsync(admin, conflict, Resolution("MERGE", "Es la misma persona")));
+        var chain = new List<Guid> { existing };
+        for (var i = 0; i < 10; i++)
+        {
+            var next = await NewCustomerAsync(rig, $"Eslabon {i}");
+            await RecordMergeAsync(chain[^1], next, offline);
+            chain.Add(next);
+        }
+
+        // Everything but the final survivor is archived (the survivor of the real merge was merged again, as the recorded conflicts say), and one intermediate was anonymized earlier (by hand, as an old instance could have left it).
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ARCHIVED' WHERE id = ANY(@ids)", ("ids", chain.Take(10).ToArray()));
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ANONYMIZED', anonymized_at = now() WHERE id = @id", ("id", chain[5]));
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/customers/{chain[^1]}/anonymize", null)).StatusCode);
+        for (var i = 0; i < 4; i++)
+        {
+            await ProcessOutboxAsync();
+        }
+
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = ANY(@ids) AND status <> 'ANONYMIZED'", ("ids", chain.Append(offline).ToArray())));
+    }
+
+    [Fact]
+    public async Task The_one_shot_job_anonymizes_a_legacy_archived_duplicate_whose_survivor_was_already_anonymized()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (survivor, offline, _, _, _) = await ArchivedWithContactAsync(rig, admin, "+573001110034");
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ANONYMIZED', anonymized_at = now() WHERE id = @id", ("id", survivor));
+
+        await RunArchivedContactJobAsync();
+        await ProcessOutboxAsync();
+
+        Assert.Equal("ANONYMIZED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
+        Assert.Equal("Cliente anonimizado", await ScalarAsync<string>("SELECT full_name FROM customers.customers WHERE id = @id", ("id", offline)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND (document_number IS NOT NULL OR email IS NOT NULL OR phone_e164 IS NOT NULL)", ("id", offline)));
+        Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_settings WHERE archived_contact_released_at IS NOT NULL"));
+    }
+
     [Fact]
     public async Task Anonymizing_the_customer_that_stayed_after_a_merge_redacts_the_conflict_of_the_merged_duplicate()
     {

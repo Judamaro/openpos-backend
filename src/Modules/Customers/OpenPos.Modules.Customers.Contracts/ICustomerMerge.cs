@@ -22,7 +22,9 @@ public interface ICustomerMerge
     /// <summary>
     /// The same move-then-clear as a merge, for a duplicate that was archived before the merge handed its contact over: its document, phone and e-mail go to the target
     /// where the target lacks them and nobody else holds the value, and are cleared from the duplicate. Idempotent: nothing happens when the duplicate does not exist, is not
-    /// archived or holds no contact; when the target cannot receive a merge (missing, system, anonymized, archived) the duplicate is only cleared.
+    /// archived, or holds no contact (and its target is not anonymized); when the target cannot receive a merge (missing, system, archived) the duplicate is only cleared.
+    /// When the target is anonymized (the survivor was anonymized before the cascade existed, so nothing erased the archived duplicate) the duplicate is anonymized instead, even
+    /// without contact: audited as <c>customers.customer.anonymized</c> with <c>source = merged_into_anonymized</c> and published as <c>CustomerAnonymized</c>. The target row is locked in every path.
     /// </summary>
     /// <param name="duplicateId">The archived duplicate.</param>
     /// <param name="targetId">The customer it was merged into.</param>

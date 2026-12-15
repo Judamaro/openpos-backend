@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   marker, which counts as unknown (ADR 0017 section 13).
 - `POST /customers/{id}/anonymize` on an `ARCHIVED` (merged) customer answers `409 INVALID_STATE` and says to anonymize the customer it was merged into; an
   anonymized customer stays idempotent. Anonymizing the survivor now anonymizes, through the Sync consumer of `CustomerAnonymized`, the archived customers merged
-  into it (reached only through resolved `MERGE` conflicts, chains included, never through routing aliases), with the new contract method `ICustomerMerge.AnonymizeArchivedAsync` (audit
+  into it (reached only through resolved `MERGE` conflicts, chains of any length with no depth limit, never through routing aliases), with the new contract method `ICustomerMerge.AnonymizeArchivedAsync` (audit
   `customers.customer.anonymized` with `source = merged_into_anonymized`).
 - Resolving a conflict with `MERGE` also points the own alias of the duplicate (`client_id` = duplicate) at the merge target when it pointed at another
   customer, so later pushes with that id reach the customer that stays. `ICustomerMerge.SetPhoneAsync` (used by `KEEP_CLIENT`) now locks the incoming phone
@@ -45,7 +45,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   rebuilt from the name): an archived record that kept them was still matched by the duplicate lookup and the unique indexes, so a later offline push could
   create a new `CUSTOMER_DUPLICATE` conflict copying personal data after the survivor was anonymized. The merge takes the contact advisory locks of the
   duplicate before its rows and answers `VERSION_MISMATCH` (retry) if the contact changed in between. New contract method
-  `ICustomerMerge.ReleaseArchivedContactAsync` and one-shot Sync job `sync.archived-contact-release` do the same for the customers merged before this version.
+  `ICustomerMerge.ReleaseArchivedContactAsync` and one-shot Sync job `sync.archived-contact-release` do the same for the customers merged before this version. The job also anonymizes the archived duplicates whose final survivor was anonymized before this version
+  (nothing else would erase them: the anonymize endpoint refuses archived customers), even when they hold no contact.
 
 ### Upgrade notes
 
@@ -69,8 +70,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   earlier migration of this release (`SalesSyncAppliedScannedUntil`) had added.
 - The Sync job `sync.archived-contact-release` (every 15 minutes until it completes once) walks the resolved `MERGE` conflicts of `CUSTOMER_DUPLICATE` (with
   `merge_target_id`; `entity_id` is the duplicate) and, for each archived duplicate that still holds a document, phone or e-mail, follows the resolved `MERGE`
-  conflicts from the target to the customer that finally stayed (a target merged again later; routing aliases are not followed), gives the values it lacks (and nobody else holds) to it and clears them
-  from the duplicate, with audit action `customers.customer.archived_contact_released`; a value another customer holds is dropped. When the walk ends
+  conflicts from the target to the customer that finally stayed (a target merged again later; routing aliases are not followed), (chains of any length, recorded merges only; a cycle, a fork or a broken chain leaves the record untouched and the job unmarked, with a warning in the log)
+  gives the values it lacks (and nobody else holds) to it and clears them
+  from the duplicate (or anonymizes the duplicate when that customer was anonymized before this version), with audit action `customers.customer.archived_contact_released`; a value another customer holds is dropped. When the walk ends
   without failures it sets `sync.sync_settings.archived_contact_released_at` (new column, migration `ArchivedContactRelease`) and later runs do nothing. It
   cannot be undone: take a backup first if the contact data of merged duplicates must be kept as it was. While any 0.6.x instance can still resolve conflicts,
   its merges leave the contact on the archived record, so route `POST /sync/conflicts/{id}/resolve` only to upgraded instances before the job completes. After a
@@ -80,8 +82,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Do not let API instances of 0.6.x serve `POST /sync/conflicts/{id}/resolve` once the conflict redaction of this version has run (the consumer of the
   anonymization event or the daily retention job). A 0.6.x instance does not know `pii_redacted_at`: it reads the null phone of a redacted `client_version` as
   missing and can close a `KEEP_CLIENT` without assigning the phone. During a rolling upgrade, or after a rollback to 0.6.x on the migrated schema, route
-  the conflict resolution only to upgraded instances, or suspend it until every instance runs this version. Do the same with `POST /customers/{id}/anonymize`: a
-  0.6.x instance anonymizes an archived (merged) customer, which this version refuses, and does not cascade to the archived duplicates of the customer.
+  the conflict resolution only to upgraded instances, or suspend it until every instance runs this version. Routing `POST /customers/{id}/anonymize`
+  to upgraded API instances is not enough: the redaction and the cascade run in the Worker from the outbox, and a 0.6.x Worker dispatches `CustomerAnonymized`
+  without them (the event is then consumed and lost for the cleanup). Suspend `POST /customers/{id}/anonymize` until every 0.6.x API and Worker has stopped,
+  during an upgrade and during a rollback alike.
 
 ## [0.6.0] - 2026-12-14
 

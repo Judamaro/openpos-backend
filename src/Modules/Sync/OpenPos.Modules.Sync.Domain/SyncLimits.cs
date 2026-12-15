@@ -17,6 +17,15 @@ public static class SyncLimits
     /// <summary>Most hops followed along a chain of id aliases (a customer merged into one that was merged again).</summary>
     public const int MaxAliasDepth = 8;
 
+    /// <summary>
+    /// Safety bound on the hops of a chain of recorded merges that the archived-contact release walks (a survivor merged again and again). Real chains are far shorter: reaching it means
+    /// corrupted data, and the release leaves the record untouched.
+    /// </summary>
+    public const int MaxMergeChainLength = 1000;
+
+    /// <summary>Most attempts the archived-contact release makes for one merge when the customer that finally stayed changes under the locks.</summary>
+    public const int ArchivedContactReleaseAttempts = 8;
+
     /// <summary>Default days a resolved conflict keeps the personal data it copied (ADR 0017 section 13).</summary>
     public const int DefaultConflictPiiRetentionDays = 90;
 

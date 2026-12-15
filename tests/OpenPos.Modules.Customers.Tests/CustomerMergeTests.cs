@@ -12,12 +12,13 @@ public sealed class CustomerMergeTests
     private readonly ILoyaltyRepository loyalty = Substitute.For<ILoyaltyRepository>();
     private readonly ICustomersUnitOfWork unitOfWork = Substitute.For<ICustomersUnitOfWork>();
     private readonly ISaleCustomerReassignment sales = Substitute.For<ISaleCustomerReassignment>();
+    private readonly IEventBus events = Substitute.For<IEventBus>();
     private readonly CustomerMergeService service;
 
     public CustomerMergeTests()
     {
         sales.ReassignAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(3);
-        service = new CustomerMergeService(customers, credit, loyalty, unitOfWork, sales, Substitute.For<IAuditLog>(), Substitute.For<IEventBus>());
+        service = new CustomerMergeService(customers, credit, loyalty, unitOfWork, sales, Substitute.For<IAuditLog>(), events);
     }
 
     private Customer Stored(string name = "Ana", string? phone = null)
@@ -168,5 +169,104 @@ public sealed class CustomerMergeTests
         Assert.Equal("Calle 1", customer.Address);
         Assert.Equal(CustomerSearchText.Build("Ana Pérez", null, null, null), customer.SearchText);
         Assert.Equal("ana perez", customer.SearchText);
+    }
+
+    private Customer StoredWithContact(string name, string? documentNumber, string? phone, string? email)
+    {
+        var customer = Customer.Create(null, Now, CustomerType.Person, name, documentNumber is null ? null : "CC", documentNumber, phone, email, null, null, null, false, null, null, null).Value;
+        customers.GetAsync(customer.Id, Arg.Any<CancellationToken>()).Returns(customer);
+        return customer;
+    }
+
+    /// <summary>A customer merged before Archive cleared the contact: archived and still holding it.</summary>
+    private static void MarkArchivedKeepingContact(Customer customer) =>
+        typeof(Customer).GetProperty(nameof(Customer.Status))!.SetValue(customer, CustomerStatus.Archived);
+
+    [Fact]
+    public async Task A_merge_moves_the_document_phone_and_email_the_target_lacks_and_clears_the_duplicate_first()
+    {
+        var duplicate = StoredWithContact("Duplicado", "777", "+573001112233", "dup@example.com");
+        var target = StoredWithContact("Existente", null, null, null);
+        var saved = new List<(string? DuplicatePhone, string? TargetPhone)>();
+        unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            saved.Add((duplicate.PhoneE164, target.PhoneE164));
+            return Task.CompletedTask;
+        });
+
+        var result = await service.MergeAsync(duplicate.Id, target.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(("CC", "777", "+573001112233", "dup@example.com"), (target.DocumentType, target.DocumentNumber, target.PhoneE164, target.Email));
+        Assert.Equal((null, null, null, null), (duplicate.DocumentType, duplicate.DocumentNumber, duplicate.PhoneE164, duplicate.Email));
+        Assert.Equal("duplicado", duplicate.SearchText);
+        Assert.Contains("777", target.SearchText, StringComparison.Ordinal);
+        Assert.Equal([(null, null), (null, "+573001112233")], saved);
+        await events.Received(1).PublishAsync(Arg.Is<OpenPos.Modules.Customers.Contracts.Events.CustomerUpdated>(e => e.CustomerId == target.Id && e.ChangedFields.SequenceEqual(new[] { "merged", "document_type", "document_number", "phone", "email" })), cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_merge_keeps_what_the_target_has_and_does_not_move_a_value_another_customer_holds()
+    {
+        var duplicate = StoredWithContact("Duplicado", "777", "+573001112233", "dup@example.com");
+        var target = StoredWithContact("Existente", null, "+573009990000", null);
+        customers.FindDuplicateAsync(null, null, null, "dup@example.com", target.Id, Arg.Any<CancellationToken>()).Returns(new CustomerDuplicate(Guid.NewGuid(), "email"));
+
+        var result = await service.MergeAsync(duplicate.Id, target.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(("777", "+573009990000", null), (target.DocumentNumber, target.PhoneE164, target.Email));
+        Assert.Equal((null, null, null), (duplicate.DocumentNumber, duplicate.PhoneE164, duplicate.Email));
+    }
+
+    [Fact]
+    public async Task A_contact_that_changed_between_the_read_and_the_locks_is_retried_without_merging()
+    {
+        var duplicate = StoredWithContact("Duplicado", null, null, null);
+        var target = StoredWithContact("Existente", null, null, null);
+        customers.ReloadAsync(duplicate, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            duplicate.Update(new CustomerPatch(PhoneE164: Patchable<string?>.Of("+573001112233")), Now);
+            return Task.CompletedTask;
+        });
+
+        var result = await service.MergeAsync(duplicate.Id, target.Id);
+
+        Assert.Equal(ErrorCodes.VersionMismatch, result.Error.Code);
+        Assert.Equal(CustomerStatus.Active, duplicate.Status);
+        unitOfWork.Received(1).DiscardChanges();
+    }
+
+    [Fact]
+    public async Task Releasing_an_archived_duplicate_moves_its_contact_to_the_target_and_is_idempotent()
+    {
+        var duplicate = StoredWithContact("Duplicado", "777", "+573001112233", null);
+        var target = StoredWithContact("Existente", null, null, null);
+        MarkArchivedKeepingContact(duplicate);
+
+        Assert.True((await service.ReleaseArchivedContactAsync(duplicate.Id, target.Id)).IsSuccess);
+        Assert.True((await service.ReleaseArchivedContactAsync(duplicate.Id, target.Id)).IsSuccess);
+
+        Assert.Equal(("777", "+573001112233"), (target.DocumentNumber, target.PhoneE164));
+        Assert.Equal((null, null), (duplicate.DocumentNumber, duplicate.PhoneE164));
+        await unitOfWork.Received(2).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Releasing_ignores_an_active_or_missing_duplicate_and_only_clears_when_the_target_cannot_receive()
+    {
+        var active = StoredWithContact("Activo", null, "+573001112233", null);
+        var archived = StoredWithContact("Archivado", null, "+573004445566", null);
+        MarkArchivedKeepingContact(archived);
+        var anonymizedTarget = Stored();
+        anonymizedTarget.Anonymize(Now);
+
+        Assert.True((await service.ReleaseArchivedContactAsync(active.Id, Guid.NewGuid())).IsSuccess);
+        Assert.True((await service.ReleaseArchivedContactAsync(Guid.NewGuid(), Guid.NewGuid())).IsSuccess);
+        Assert.Equal("+573001112233", active.PhoneE164);
+        Assert.True((await service.ReleaseArchivedContactAsync(archived.Id, anonymizedTarget.Id)).IsSuccess);
+
+        Assert.Null(archived.PhoneE164);
+        Assert.Null(anonymizedTarget.PhoneE164);
     }
 }

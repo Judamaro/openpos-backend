@@ -254,6 +254,10 @@ namespace OpenPos.Modules.Sync.Infrastructure.Persistence.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("ArchivedContactReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_contact_released_at");
+
                     b.Property<int>("ConflictPiiRetentionDays")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")

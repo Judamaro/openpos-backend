@@ -394,11 +394,11 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     }
 
     [Fact]
-    public async Task A_merged_duplicate_keeps_no_contact_data_and_its_former_document_is_no_longer_a_duplicate_of_it()
+    public async Task A_merge_moves_the_document_of_the_duplicate_to_the_survivor_and_the_archived_row_keeps_no_contact()
     {
         var rig = await NewRigAsync();
         var admin = await CreateAdminClientAsync();
-        var (_, offline, conflict) = await DuplicateAsync(rig, "+573001110007");
+        var (existing, offline, conflict) = await DuplicateAsync(rig, "+573001110007");
         var document = await ScalarAsync<string>("SELECT document_number FROM customers.customers WHERE id = @id", ("id", offline));
         Assert.NotNull(document);
 
@@ -407,9 +407,34 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
         Assert.Equal("ARCHIVED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
         Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND (document_type IS NOT NULL OR document_number IS NOT NULL OR phone_e164 IS NOT NULL OR email IS NOT NULL)", ("id", offline)));
         Assert.Equal("duplicada", await ScalarAsync<string>("SELECT search_text FROM customers.customers WHERE id = @id", ("id", offline)));
+        Assert.Equal(document, await ScalarAsync<string>("SELECT document_number FROM customers.customers WHERE id = @id", ("id", existing)));
+        Assert.Equal("+573001110007", await ScalarAsync<string>("SELECT phone_e164 FROM customers.customers WHERE id = @id", ("id", existing)));
+        Assert.Contains(document, await ScalarAsync<string>("SELECT search_text FROM customers.customers WHERE id = @id", ("id", existing)), StringComparison.Ordinal);
 
+        // The document now belongs to the survivor, so a new customer with it is a duplicate of the survivor, never of the archived row.
         var created = await rig.Cashier.Client.PostAsJsonAsync("/api/v1/customers", new { full_name = "Otra persona", document_type = "CC", document_number = document }, Json);
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, created.StatusCode);
+        Assert.Equal(existing, (await created.Content.ReadFromJsonAsync<JsonNode>())!["existing_id"]!.GetValue<Guid>());
+    }
+
+    [Fact]
+    public async Task The_one_shot_job_moves_the_contact_of_customers_archived_before_the_merge_did_it_and_marks_its_completion()
+    {
+        var rig = await NewRigAsync();
+        var (existing, offline, _) = await DuplicateAsync(rig, "+573001110008");
+        var document = await ScalarAsync<string>("SELECT document_number FROM customers.customers WHERE id = @id", ("id", offline));
+        var own = $"propio-{Guid.NewGuid():N}@example.com";
+        await ExecuteSqlAsync("UPDATE customers.customers SET email = @e WHERE id = @id", ("e", own), ("id", existing));
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ARCHIVED', email = @e WHERE id = @id", ("e", $"duplicado-{Guid.NewGuid():N}@example.com"), ("id", offline));
+        await ExecuteSqlAsync("INSERT INTO sync.sync_id_aliases (entity_type, client_id, server_id, created_at, updated_at, version) VALUES ('customer', @c, @s, now(), now(), 1) ON CONFLICT DO NOTHING", ("c", offline), ("s", existing));
+
+        await WithScopeAsync(sp => sp.GetServices<IScheduledJob>().Single(job => job.Name == "sync.archived-contact-release").ExecuteAsync(CancellationToken.None));
+
+        Assert.Equal(document, await ScalarAsync<string>("SELECT document_number FROM customers.customers WHERE id = @id", ("id", existing)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND (document_type IS NOT NULL OR document_number IS NOT NULL OR phone_e164 IS NOT NULL OR email IS NOT NULL)", ("id", offline)));
+        Assert.Equal(own, await ScalarAsync<string>("SELECT email FROM customers.customers WHERE id = @id", ("id", existing)));
+        Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_settings WHERE archived_contact_released_at IS NOT NULL"));
+        Assert.Equal(1, await AuditCountAsync("customers.customer.archived_contact_released"));
     }
 
     [Fact]

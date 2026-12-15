@@ -6,7 +6,7 @@ namespace OpenPos.Modules.Customers.Contracts;
 public interface ICustomerMerge
 {
     /// <summary>
-    /// Merges the duplicate into the target: its sales go to the target and the duplicate is archived. The duplicate cannot have any store-credit entry or any loyalty-ledger entry
+    /// Merges the duplicate into the target: its sales go to the target, the document, phone and e-mail that the target lacks (and nobody else holds) move to it, and the duplicate is archived without contact. The duplicate cannot have any store-credit entry or any loyalty-ledger entry
     /// ledger entry (MERGE_NOT_ALLOWED); it is locked <c>FOR UPDATE</c> first, so an offline sale in flight for it settles before its sales are moved; the target must be an existing, active, non-system customer (MERGE_NOT_ALLOWED), and not the duplicate itself.
     /// </summary>
     /// <param name="duplicateId">The customer created offline.</param>
@@ -18,6 +18,17 @@ public interface ICustomerMerge
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, NOT_FOUND when the duplicate does not exist, MERGE_NOT_ALLOWED, or VALIDATION_FAILED on <c>merge_target_id</c> when the target no longer holds the contact.</returns>
     Task<Result> MergeAsync(Guid duplicateId, Guid targetId, MergeContact? requiredContact = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The same move-then-clear as a merge, for a duplicate that was archived before the merge handed its contact over: its document, phone and e-mail go to the target
+    /// where the target lacks them and nobody else holds the value, and are cleared from the duplicate. Idempotent: nothing happens when the duplicate does not exist, is not
+    /// archived or holds no contact; when the target cannot receive a merge (missing, system, anonymized, archived) the duplicate is only cleared.
+    /// </summary>
+    /// <param name="duplicateId">The archived duplicate.</param>
+    /// <param name="targetId">The customer it was merged into.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or VERSION_MISMATCH when the contact of the duplicate changed under the locks (retry).</returns>
+    Task<Result> ReleaseArchivedContactAsync(Guid duplicateId, Guid targetId, CancellationToken cancellationToken = default);
 
     /// <summary>Gives the phone the terminal typed to the customer created offline, if nobody has it now.</summary>
     /// <param name="customerId">The customer created offline.</param>

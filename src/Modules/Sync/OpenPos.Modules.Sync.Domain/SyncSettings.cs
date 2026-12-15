@@ -19,6 +19,9 @@ public sealed class SyncSettings : AuditedRow
     /// <summary>Gets how many days a resolved <c>CUSTOMER_DUPLICATE</c> conflict keeps the personal data it copied (7 to 3,650).</summary>
     public int ConflictPiiRetentionDays { get; private set; } = SyncLimits.DefaultConflictPiiRetentionDays;
 
+    /// <summary>Gets when the one-shot job that moves the contact of the customers merged before the merge did it finished (<c>null</c> while it has not run to the end). Not exposed by the settings API.</summary>
+    public DateTimeOffset? ArchivedContactReleasedAt { get; private set; }
+
     /// <summary>Gets the user that made the last update, if known.</summary>
     public Guid? UpdatedBy { get; private set; }
 

@@ -32,6 +32,9 @@ public static class SyncLimits
     /// <summary>Most sale operations the repair of <c>sync_applied</c> hands to Sales at once.</summary>
     public const int SalesBackfillBatchSize = 300;
 
+    /// <summary>Most aliases the one-shot release of archived customers contact walks per batch (each customer in its own transaction).</summary>
+    public const int ArchivedContactBatchSize = 200;
+
     /// <summary>Most operations a push batch may carry (OFF-02 RN-1).</summary>
     public const int MaxPushOperations = 100;
 

@@ -30,6 +30,7 @@ public sealed class SyncModuleInstaller : IModuleInstaller
         services.AddHandlersFromAssembly(typeof(SyncModuleInstaller).Assembly);
         services.AddScheduledJob<ConflictPiiRetentionJob>();
         services.AddScheduledJob<SalesSyncAppliedBackfillJob>();
+        services.AddScheduledJob<ArchivedContactReleaseJob>();
         services.AddScoped<OperationProcessor>();
         services.AddScoped<IBatchLock, BatchLock>();
         services.AddSingleton<PushGate>();

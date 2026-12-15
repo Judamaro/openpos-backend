@@ -77,6 +77,17 @@ internal sealed class ConflictHandlers(
         var target = command.MergeTargetId;
         MergeContact? requiredContact = null;
         var resolution = command.Resolution?.Trim().ToUpperInvariant();
+
+        // A MERGE declares that both customers are the same person: it moves the document, phone and e-mail of the duplicate to the target, and a later
+        // anonymization of the target erases the duplicate through that recorded merge. A target the caller chose is not checked against the conflict
+        // (the default one is: it must still hold the colliding phone or e-mail), so choosing one is a customer edit and needs customers.update as well.
+        // Only an open conflict: a resolved one answers CONFLICT_ALREADY_RESOLVED from Resolve.
+        if (conflict.Status == SyncConflict.Open && resolution == SyncResolutions.Merge && conflict.Kind == SyncConflictKinds.CustomerDuplicate
+            && target is not null && !actor.Permissions.Contains(PermissionCodes.CustomersUpdate))
+        {
+            return Error.From(ErrorCodes.Forbidden, detail: PermissionCodes.CustomersUpdate);
+        }
+
         if (resolution == SyncResolutions.Merge && conflict.Kind == SyncConflictKinds.CustomerDuplicate && target is null)
         {
             // The default is the customer that held the phone or the e-mail when the conflict was raised: it may have changed or been merged since, so the

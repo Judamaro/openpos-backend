@@ -187,6 +187,24 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     // ----- resolve: CUSTOMER_DUPLICATE (RN-4) ---------------------------------------------------------------------------------
 
     [Fact]
+    public async Task A_merge_into_a_target_the_caller_chose_needs_customers_update_and_the_default_target_does_not()
+    {
+        var rig = await NewRigAsync();
+        var resolverOnly = CreateAuthenticatedClient(PermissionCodes.SyncConflictsResolve);
+        var (existing, offline, conflict) = await DuplicateAsync(rig, "+573001110031");
+
+        // Choosing the target moves the contact of the duplicate to a customer nobody matched: a customer edit.
+        var chosen = await ResolveAsync(resolverOnly, conflict, Resolution("MERGE", "Es la misma persona", existing));
+        Assert.Equal(HttpStatusCode.Forbidden, chosen.StatusCode);
+        Assert.Equal("OPEN", await ScalarAsync<string>("SELECT status FROM sync.sync_conflicts WHERE id = @id", ("id", conflict)));
+        Assert.Equal("ACTIVE", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
+
+        // The default target is checked against the conflict (it still holds the colliding phone), so the resolve permission is enough.
+        await OkAsync(await ResolveAsync(resolverOnly, conflict, Resolution("MERGE", "Es la misma persona")));
+        Assert.Equal("ARCHIVED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
+    }
+
+    [Fact]
     public async Task A_merge_moves_the_sales_to_the_existing_customer_archives_the_duplicate_and_a_later_push_resolves_through_the_alias()
     {
         var rig = await NewRigAsync();

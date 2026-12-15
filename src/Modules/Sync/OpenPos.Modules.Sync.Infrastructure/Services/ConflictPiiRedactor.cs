@@ -50,6 +50,34 @@ internal sealed class ConflictPiiRedactor(SyncDbContext db, IDbSession session)
         return changed;
     }
 
+    /// <summary>
+    /// The customers merged into a customer, directly or through a chain: the ids that reach it through customer aliases (the <c>person</c> set of
+    /// <see cref="RedactForCustomerAsync"/>, without the customer itself) and the duplicate of every resolved MERGE conflict whose target is in that set or is the customer.
+    /// Some may never have existed as a customer (an alias of an id the terminal generated): the caller only acts on the archived ones.
+    /// </summary>
+    /// <param name="customerId">The customer that was anonymized.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The ids of the customers merged into it.</returns>
+    public async Task<IReadOnlyList<Guid>> MergedIntoAsync(Guid customerId, CancellationToken cancellationToken) =>
+        (await session.QueryAsync<Guid>(
+            """
+            WITH RECURSIVE person(id, depth) AS (
+                SELECT @customerId::uuid, 0
+                UNION
+                SELECT a.client_id, p.depth + 1
+                  FROM sync.sync_id_aliases a
+                  JOIN person p ON a.server_id = p.id
+                 WHERE a.entity_type = @aliasType AND p.depth < @maxDepth
+            )
+            SELECT id FROM person WHERE id <> @customerId
+            UNION
+            SELECT c.entity_id FROM sync.sync_conflicts c
+             WHERE c.kind = 'CUSTOMER_DUPLICATE' AND c.resolution = 'MERGE' AND c.entity_id <> @customerId
+               AND c.merge_target_id IN (SELECT id FROM person)
+            """,
+            new { customerId, aliasType = SyncIdAlias.CustomerType, maxDepth = SyncLimits.MaxAliasDepth },
+            cancellationToken)).ToList();
+
     /// <summary>Redacts one batch of the resolved conflicts that were resolved before the cutoff and are not redacted yet.</summary>
     /// <param name="resolvedBefore">The cutoff: resolved before this instant.</param>
     /// <param name="batchSize">Most conflicts to take.</param>

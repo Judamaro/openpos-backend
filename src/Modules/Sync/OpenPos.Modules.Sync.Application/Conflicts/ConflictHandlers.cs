@@ -89,10 +89,11 @@ internal sealed class ConflictHandlers(
             }
         }
 
-        if (conflict.Status == SyncConflict.Open && resolution == SyncResolutions.KeepClient && conflict.Kind == SyncConflictKinds.CustomerDuplicate && conflict.PiiRedactedAt is not null && WithheldPhone(conflict.ServerVersion))
+        if (conflict.Status == SyncConflict.Open && resolution == SyncResolutions.KeepClient && conflict.Kind == SyncConflictKinds.CustomerDuplicate && conflict.PiiRedactedAt is not null && (WithheldPhone(conflict.ServerVersion) || !HadNoPhone(conflict.ClientVersion)))
         {
             // Only an open conflict: a resolved one answers CONFLICT_ALREADY_RESOLVED from Resolve.
-            // The phone to give the customer was part of the personal data that was redacted: closing the conflict as KEEP_CLIENT would claim something that did not happen.
+            // The phone to give the customer was part of the personal data that was redacted (withheld at creation, or sent by the terminal and removed since):
+            // closing the conflict as KEEP_CLIENT would claim something that did not happen. Only a marker that says the terminal sent none lets it through.
             return SyncErrors.RedactedPhoneCannotBeKept();
         }
 
@@ -153,6 +154,13 @@ internal sealed class ConflictHandlers(
             && fields.EnumerateArray().Any(field => field.ValueKind == JsonValueKind.String && field.GetString() == "phone");
     }
 
+    /// <summary>Whether the redaction recorded that the terminal sent no phone (<c>had_phone</c> is explicitly false); a conflict without the marker is unknown, not "no".</summary>
+    private static bool HadNoPhone(string clientVersion)
+    {
+        using var document = JsonDocument.Parse(clientVersion);
+        return document.RootElement.TryGetProperty(ConflictRedaction.HadPhoneMarker, out var value) && value.ValueKind == JsonValueKind.False;
+    }
+
     private static MergeContact ContactOf(string clientVersion)
     {
         using var document = JsonDocument.Parse(clientVersion);
@@ -179,8 +187,10 @@ internal sealed class ConflictHandlers(
                 }
 
                 // Later pushes that still carry the id the terminal generated reach the customer that stays (OFF-02 RN-10), and so do the ids that already
-                // pointed at the duplicate: they would otherwise end on an archived customer.
+                // pointed at the duplicate: they would otherwise end on an archived customer. The alias of the duplicate itself may already point at another
+                // customer (a push that matched it earlier): it follows the merge too.
                 await store.RepointAliasesAsync(SyncIdAlias.CustomerType, conflict.EntityId, target, cancellationToken);
+                await store.PointAliasAsync(SyncIdAlias.CustomerType, conflict.EntityId, target, cancellationToken);
                 if (await store.ResolveAliasAsync(SyncIdAlias.CustomerType, conflict.EntityId, cancellationToken) is null)
                 {
                     store.Add(SyncIdAlias.Create(SyncIdAlias.CustomerType, conflict.EntityId, target));

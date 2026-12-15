@@ -1814,12 +1814,15 @@ accepts, by kind:
 | --- | --- | --- |
 | `TOTALS_MISMATCH`, `COUPON_OVERUSE`, `CUSTOMER_MISSING` | `KEEP_CLIENT`, `DISCARD` | Only closes the conflict with the note: the sale is already applied, and any correction is a normal void or adjustment |
 | `CUSTOMER_DUPLICATE` | `MERGE` | Moves the sales of the customer created offline to `merge_target_id` (by default the existing one), leaves an alias and archives the duplicate (status `ARCHIVED`); `409 MERGE_NOT_ALLOWED` when the duplicate has any store-credit entry (not only a balance) or loyalty-ledger entry. The aliases that pointed at the duplicate are pointed at the target in the same transaction, and a push that is still writing a sale for the duplicate either finishes first or lands on the target. An archived customer takes no new sale (`400`), store-credit charge or loyalty earn or redeem |
-| `CUSTOMER_DUPLICATE` | `KEEP_CLIENT` | Gives the customer the phone if it is free (`409 PHONE_TAKEN` otherwise); refused with `RESOLUTION_NOT_ALLOWED` once the conflict was redacted (personal data removed) and the phone was the withheld field |
+| `CUSTOMER_DUPLICATE` | `KEEP_CLIENT` | Gives the customer the phone if it is free (`409 PHONE_TAKEN` otherwise); refused with `RESOLUTION_NOT_ALLOWED` once the conflict was redacted (personal data removed) when the phone was the withheld field or when the redaction did not record that the terminal sent none (`had_phone` in `client_version`) |
 | `CUSTOMER_DUPLICATE` | `KEEP_SERVER` | Leaves the customer without the phone |
 
 Once the redaction of this version has run (`pii_redacted_at`), do not let 0.6.x instances serve the resolution: they read the null phone of a redacted
 `client_version` as missing and can close a `KEEP_CLIENT` without assigning it. During a rolling upgrade or after a rollback, route it only to upgraded
-instances, or suspend it until all of them run this version.
+instances, or suspend it until all of them run this version. The same goes for `POST /customers/{id}/anonymize`: a 0.6.x instance anonymizes an archived
+(merged) customer and does not cascade, so route it only to upgraded instances, or suspend it until all of them run this version. Anonymizing an archived
+customer is `409 INVALID_STATE` in this version (anonymize the customer it was merged into: the archived duplicates are anonymized with it). A merge also points
+the own alias of the duplicate at the target.
 
 Any other combination is `422 RESOLUTION_NOT_ALLOWED` and a resolved conflict is `409 CONFLICT_ALREADY_RESOLVED`. Each resolution is audited
 (`sync.conflict.resolved`, with before and after) and published as `sync.conflict_resolved`; a new conflict publishes `sync.conflict_detected`.

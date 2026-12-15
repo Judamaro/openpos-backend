@@ -263,6 +263,12 @@ internal sealed class CustomerHandlers(
             return CustomerDto.From(customer);
         }
 
+        // The person is the customer it was merged into: anonymizing that one anonymizes this record (ADR 0017 section 13).
+        if (customer.IsArchived)
+        {
+            return CustomerErrors.ArchivedCustomerNotAnonymizable();
+        }
+
         if (await credit.GetBalanceAsync(customer.Id, cancellationToken) is var balance and not 0m)
         {
             return CustomerErrors.CreditBalanceOutstanding(balance);

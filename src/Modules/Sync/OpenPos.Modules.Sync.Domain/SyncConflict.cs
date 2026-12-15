@@ -164,7 +164,13 @@ public static class ConflictRedaction
     /// <summary>The fields of <c>client_version</c> of a CUSTOMER_DUPLICATE conflict that are personal data.</summary>
     public static readonly IReadOnlyList<string> PersonalFields = ["name", "document_type", "document_number", "phone", "email"];
 
-    /// <summary>Sets the personal fields to null and keeps the rest (the shape and the id) as it was.</summary>
+    /// <summary>The non-personal marker the redaction leaves in <c>client_version</c>: whether the terminal sent a phone (the field itself is gone).</summary>
+    public const string HadPhoneMarker = "had_phone";
+
+    /// <summary>
+    /// Sets the personal fields to null and keeps the rest (the shape and the id) as it was. It adds <see cref="HadPhoneMarker"/> with whether the phone was non-empty,
+    /// so that KEEP_CLIENT, which re-assigns that phone, can tell afterwards whether it would have anything to assign.
+    /// </summary>
     /// <param name="clientVersion">The JSON of <c>client_version</c>.</param>
     /// <returns>The redacted JSON; anything that is not a JSON object comes back unchanged.</returns>
     public static string RedactClientVersion(string clientVersion)
@@ -174,6 +180,8 @@ public static class ConflictRedaction
             return clientVersion;
         }
 
+        root[HadPhoneMarker] = root["phone"] is System.Text.Json.Nodes.JsonValue { } phone
+            && phone.TryGetValue<string>(out var number) && !string.IsNullOrEmpty(number);
         foreach (var field in PersonalFields)
         {
             if (root.ContainsKey(field))

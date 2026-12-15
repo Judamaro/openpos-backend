@@ -37,6 +37,10 @@ public static class CustomerErrors
     /// <returns>INVALID_STATE.</returns>
     public static Error ArchivedCustomerImmutable() => Error.From(ErrorCodes.InvalidState, detail: "An archived or anonymized customer cannot be changed or merged");
 
+    /// <summary>An archived customer cannot be anonymized by itself: the person is the customer it was merged into.</summary>
+    /// <returns>INVALID_STATE.</returns>
+    public static Error ArchivedCustomerNotAnonymizable() => Error.From(ErrorCodes.InvalidState, detail: "The customer was merged into another one: anonymize the customer it was merged into, which anonymizes this one too");
+
     /// <summary>The duplicate holds store credit or loyalty points, so it cannot be merged (OFF-03 RN-4).</summary>
     /// <returns>MERGE_NOT_ALLOWED.</returns>
     public static Error MergeNotAllowed(string detail) => Error.From(ErrorCodes.MergeNotAllowed, detail: detail);

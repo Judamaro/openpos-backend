@@ -30,11 +30,21 @@ public interface ICustomerMerge
     /// <returns>Success, or VERSION_MISMATCH when the contact of the duplicate changed under the locks (retry).</returns>
     Task<Result> ReleaseArchivedContactAsync(Guid duplicateId, Guid targetId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Anonymizes a customer that was merged into one that has been anonymized (ADR 0017 section 13): the archived record keeps the name and the rest of the personal data
+    /// that the merge did not clear, so it follows the survivor. Only an ARCHIVED customer is touched (nothing happens for a missing, active or already anonymized one), so it is
+    /// idempotent; it takes the standard lock order, audits the change and publishes <c>CustomerAnonymized</c>.
+    /// </summary>
+    /// <param name="customerId">The archived customer.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or VERSION_MISMATCH when the contact changed under the locks (retry).</returns>
+    Task<Result> AnonymizeArchivedAsync(Guid customerId, CancellationToken cancellationToken = default);
+
     /// <summary>Gives the phone the terminal typed to the customer created offline, if nobody has it now.</summary>
     /// <param name="customerId">The customer created offline.</param>
     /// <param name="phoneE164">The phone in E.164.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Success, NOT_FOUND, or PHONE_TAKEN when another customer holds the phone.</returns>
+    /// <returns>Success, NOT_FOUND, PHONE_TAKEN when another customer holds the phone, or VERSION_MISMATCH when the contact of the customer changed under the locks (retry).</returns>
     Task<Result> SetPhoneAsync(Guid customerId, string phoneE164, CancellationToken cancellationToken = default);
 }
 

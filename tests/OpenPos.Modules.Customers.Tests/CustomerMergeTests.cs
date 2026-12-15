@@ -269,4 +269,78 @@ public sealed class CustomerMergeTests
         Assert.Null(archived.PhoneE164);
         Assert.Null(anonymizedTarget.PhoneE164);
     }
+
+    [Fact]
+    public async Task Setting_the_phone_locks_the_incoming_phone_and_the_current_contact_in_one_call_before_the_reload()
+    {
+        var customer = StoredWithContact("Ana", "777", "+573009990000", "ana@example.com");
+        IReadOnlyCollection<string>? locked = null;
+        await customers.LockKeysAsync(Arg.Do<IReadOnlyCollection<string>>(keys => locked = keys), Arg.Any<CancellationToken>());
+
+        var result = await service.SetPhoneAsync(customer.Id, "+573001112233");
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(locked);
+        Assert.Contains(CustomerInputNormalizer.LockKeys(null, null, "+573001112233", null).Single(), locked);
+        Assert.All(CustomerInputNormalizer.LockKeys("CC", "777", "+573009990000", "ana@example.com"), key => Assert.Contains(key, locked));
+        Received.InOrder(() =>
+        {
+            customers.LockKeysAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+            customers.ReloadAsync(customer, Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task Setting_the_phone_of_a_customer_whose_contact_changed_under_the_locks_is_retried_without_saving()
+    {
+        var customer = Stored();
+        customers.ReloadAsync(customer, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            customer.Update(new CustomerPatch(Email: Patchable<string?>.Of("nuevo@example.com")), Now);
+            return Task.CompletedTask;
+        });
+
+        var result = await service.SetPhoneAsync(customer.Id, "+573001112233");
+
+        Assert.Equal(ErrorCodes.VersionMismatch, result.Error.Code);
+        unitOfWork.Received(1).DiscardChanges();
+        await unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_merge_judges_the_target_after_reloading_it_under_the_locks()
+    {
+        var duplicate = Stored();
+        var target = Stored();
+        customers.ReloadAsync(target, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            target.Archive();
+            return Task.CompletedTask;
+        });
+
+        var result = await service.MergeAsync(duplicate.Id, target.Id);
+
+        Assert.Equal(ErrorCodes.MergeNotAllowed, result.Error.Code);
+        Assert.Equal(CustomerStatus.Active, duplicate.Status);
+    }
+
+    [Fact]
+    public async Task Anonymizing_an_archived_customer_erases_it_audits_the_source_and_publishes_the_event_and_ignores_any_other()
+    {
+        var archived = StoredWithContact("Ana Pérez", null, null, null);
+        archived.Archive();
+        var active = Stored();
+        credit.LockAccountAsync(archived.Id, Arg.Any<CancellationToken>()).Returns(new CreditAccount(archived.Id, false, false, false, 0m, 0m, true));
+
+        Assert.True((await service.AnonymizeArchivedAsync(archived.Id)).IsSuccess);
+        Assert.True((await service.AnonymizeArchivedAsync(archived.Id)).IsSuccess);
+        Assert.True((await service.AnonymizeArchivedAsync(active.Id)).IsSuccess);
+        Assert.True((await service.AnonymizeArchivedAsync(Guid.NewGuid())).IsSuccess);
+
+        Assert.Equal(CustomerStatus.Anonymized, archived.Status);
+        Assert.Equal(Customer.AnonymizedName, archived.FullName);
+        Assert.Equal(CustomerStatus.Active, active.Status);
+        await unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await events.Received(1).PublishAsync(Arg.Is<OpenPos.Modules.Customers.Contracts.Events.CustomerAnonymized>(e => e.CustomerId == archived.Id), cancellationToken: Arg.Any<CancellationToken>());
+    }
 }

@@ -62,6 +62,13 @@ internal sealed class CustomerMergeService(
 
         var duplicate = unlocked;
         var target = await customers.GetAsync(targetId, cancellationToken);
+
+        // The target may be a tracked entity read earlier in this context (the repair job reuses one): its status and contact are judged as they are under the locks.
+        if (target is not null)
+        {
+            await customers.ReloadAsync(target, cancellationToken);
+        }
+
         if (target is null || target.IsSystem || target.IsAnonymized || target.IsArchived)
         {
             return CustomerErrors.MergeNotAllowed("The customer to merge into does not exist or cannot receive a merge");
@@ -117,7 +124,15 @@ internal sealed class CustomerMergeService(
     public async Task<Result> ReleaseArchivedContactAsync(Guid duplicateId, Guid targetId, CancellationToken cancellationToken = default)
     {
         Customer? duplicate = await customers.GetAsync(duplicateId, cancellationToken);
-        if (duplicate is null || !duplicate.IsArchived || !HoldsContact(duplicate))
+        if (duplicate is null)
+        {
+            return Result.Success();
+        }
+
+        // The caller may run many releases on one context and roll some back: a tracked copy can show a contact already cleared in a transaction that
+        // did not commit, so the decision is taken on the row as stored.
+        await customers.ReloadAsync(duplicate, cancellationToken);
+        if (!duplicate.IsArchived || !HoldsContact(duplicate))
         {
             return Result.Success();
         }
@@ -153,6 +168,12 @@ internal sealed class CustomerMergeService(
 
         // A target that cannot receive a merge (missing, system, anonymized, archived) just leaves the duplicate cleared.
         Customer? target = targetId == duplicateId ? null : await customers.GetAsync(targetId, cancellationToken);
+        if (target is not null)
+        {
+            // Under the row locks taken above; a tracked copy from an earlier customer of the same context may be stale.
+            await customers.ReloadAsync(target, cancellationToken);
+        }
+
         IReadOnlyList<string> movedFields = [];
         if (target is not null && !target.IsSystem && !target.IsAnonymized && !target.IsArchived)
         {
@@ -223,11 +244,23 @@ internal sealed class CustomerMergeService(
     /// <inheritdoc />
     public async Task<Result> SetPhoneAsync(Guid customerId, string phoneE164, CancellationToken cancellationToken = default)
     {
-        await customers.LockKeysAsync(CustomerInputNormalizer.LockKeys(null, null, phoneE164, null), cancellationToken);
         var customer = await customers.GetAsync(customerId, cancellationToken);
         if (customer is null)
         {
             return CustomerErrors.NotFound();
+        }
+
+        // The phone that comes in and the contact the customer holds now (the phone may be replaced), in one sorted call like UpdateCustomerCommand: a push that
+        // locked the old phone and found this customer as its owner must commit before the phone is replaced.
+        IReadOnlyCollection<string> lockedKeys = [.. CustomerInputNormalizer.LockKeys(null, null, phoneE164, null).Union(ContactLockKeys(customer))];
+        await customers.LockKeysAsync(lockedKeys, cancellationToken);
+
+        // What was read before the locks may be stale: reload. More advisory keys cannot be taken now (out of order), so a contact that changed in between is a retry.
+        await customers.ReloadAsync(customer, cancellationToken);
+        if (!ContactLockKeys(customer).All(lockedKeys.Contains))
+        {
+            unitOfWork.DiscardChanges();
+            return CustomerErrors.ContactChangedConcurrently();
         }
 
         if (await customers.FindDuplicateAsync(null, null, phoneE164, null, customerId, cancellationToken) is { } owner)
@@ -249,6 +282,49 @@ internal sealed class CustomerMergeService(
             await events.PublishAsync(new CustomerUpdated(customerId, changed.Value), cancellationToken: cancellationToken);
         }
 
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> AnonymizeArchivedAsync(Guid customerId, CancellationToken cancellationToken = default)
+    {
+        Customer? customer = await customers.GetAsync(customerId, cancellationToken);
+        if (customer is null || !customer.IsArchived)
+        {
+            return Result.Success();
+        }
+
+        // Standard lock order: the advisory keys of the contact (an archived customer normally holds none), then the row, then a reload.
+        IReadOnlyCollection<string> lockedKeys = ContactLockKeys(customer);
+        await customers.LockKeysAsync(lockedKeys, cancellationToken);
+        if (await credit.LockAccountAsync(customerId, cancellationToken) is null)
+        {
+            return Result.Success();
+        }
+
+        await customers.ReloadAsync(customer, cancellationToken);
+        if (!ContactLockKeys(customer).All(lockedKeys.Contains))
+        {
+            unitOfWork.DiscardChanges();
+            return CustomerErrors.ContactChangedConcurrently();
+        }
+
+        if (!customer.IsArchived)
+        {
+            return Result.Success();
+        }
+
+        Result anonymized = customer.Anonymize(DateTimeOffset.UtcNow);
+        if (anonymized.IsFailure)
+        {
+            return anonymized.Error;
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(
+            new AuditEntry("customers.customer.anonymized", "customer", customerId.ToString(), After: new { source = "merged_into_anonymized" }),
+            cancellationToken);
+        await events.PublishAsync(new CustomerAnonymized(customerId), cancellationToken: cancellationToken);
         return Result.Success();
     }
 }

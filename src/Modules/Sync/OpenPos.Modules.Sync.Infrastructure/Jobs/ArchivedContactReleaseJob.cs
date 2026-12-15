@@ -3,10 +3,13 @@
 namespace OpenPos.Modules.Sync.Infrastructure.Jobs;
 
 /// <summary>
-/// One-shot repair for the customers merged before a merge handed the contact of the duplicate over: walks the customer aliases (<c>sync.sync_id_aliases</c>,
-/// whose <c>server_id</c> is already the customer that stayed, because a merge repoints them; every merge leaves one) in keyset batches and asks Customers to move the
-/// document, phone and e-mail of each archived duplicate to it and clear them from the duplicate. Each customer runs in its own transaction and the contract is
-/// idempotent, so an interrupted run only repeats work. When the walk reaches the end it sets <c>sync_settings.archived_contact_released_at</c> and later runs do nothing.
+/// One-shot repair for the customers merged before a merge handed the contact of the duplicate over. Its source of truth is the resolved merges: it walks the
+/// <c>CUSTOMER_DUPLICATE</c> conflicts resolved as <c>MERGE</c> with a target (<c>entity_id</c> is the duplicate) in keyset batches by conflict id. For each one, in a transaction
+/// of its own, it finds the customer that finally stayed (the target may itself have been merged since: the customer aliases are followed, at most
+/// <see cref="SyncLimits.MaxAliasDepth"/> hops) and asks Customers to move the document, phone and e-mail of the archived duplicate to it and clear them from the duplicate.
+/// Once Customers has locked both rows the destination is resolved again: a concurrent merge of the destination either committed before (the alias moved, so the work is
+/// redone against the new survivor) or waits behind those locks. The contract is idempotent, so an interrupted run only repeats work. When the walk reaches the end it sets
+/// <c>sync_settings.archived_contact_released_at</c> and later runs do nothing; a failure leaves the run unmarked.
 /// </summary>
 /// <param name="session">The shared database session.</param>
 /// <param name="unitOfWork">The unit of work (one transaction per customer).</param>
@@ -37,44 +40,37 @@ internal sealed class ArchivedContactReleaseJob(IDbSession session, IUnitOfWork 
         var failed = 0;
         while (true)
         {
-            var batch = (await session.QueryAsync<AliasRow>(
+            var batch = (await session.QueryAsync<MergeRow>(
                 """
-                SELECT client_id AS ClientId, server_id AS ServerId
-                  FROM sync.sync_id_aliases
-                 WHERE entity_type = @type AND client_id > @afterId AND client_id <> server_id
-                 ORDER BY client_id
+                SELECT id AS ConflictId, entity_id AS DuplicateId, merge_target_id AS TargetId
+                  FROM sync.sync_conflicts
+                 WHERE kind = 'CUSTOMER_DUPLICATE' AND resolution = 'MERGE' AND merge_target_id IS NOT NULL AND id > @afterId
+                 ORDER BY id
                  LIMIT @take
                 """,
-                new { type = SyncIdAlias.CustomerType, afterId, take = SyncLimits.ArchivedContactBatchSize },
+                new { afterId, take = SyncLimits.ArchivedContactBatchSize },
                 cancellationToken)).ToList();
             if (batch.Count == 0)
             {
                 break;
             }
 
-            foreach (var alias in batch)
+            foreach (var merged in batch)
             {
-                await using var transaction = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
-                var released = await merge.ReleaseArchivedContactAsync(alias.ClientId, alias.ServerId, cancellationToken);
-                if (released.IsSuccess)
+                if (!await ReleaseAsync(merged, cancellationToken))
                 {
-                    await transaction.CommitAsync(cancellationToken);
-                }
-                else
-                {
-                    // Retryable (the contact changed under the locks): the transaction rolls back and the run is left unmarked so the next one tries again.
+                    // Retryable (the contact changed under the locks, or the survivor kept moving): the run is left unmarked so the next one tries again.
                     failed++;
-                    await transaction.RollbackAsync(cancellationToken);
                 }
             }
 
             scanned += batch.Count;
-            afterId = batch[^1].ClientId;
+            afterId = batch[^1].ConflictId;
         }
 
         if (failed > 0)
         {
-            logger.LogWarning("The release of the contact of archived customers left {Failed} alias(es) for the next run", failed);
+            logger.LogWarning("The release of the contact of archived customers left {Failed} merge(s) for the next run", failed);
             return;
         }
 
@@ -86,8 +82,54 @@ internal sealed class ArchivedContactReleaseJob(IDbSession session, IUnitOfWork 
             """,
             new { blockSize = SyncLimits.DefaultTicketBlockSize, retentionDays = SyncLimits.DefaultConflictPiiRetentionDays },
             cancellationToken);
-        logger.LogInformation("Released the contact of the archived customers behind {Scanned} alias(es)", scanned);
+        logger.LogInformation("Released the contact of the archived customers of {Scanned} merge(s)", scanned);
     }
 
-    private sealed record AliasRow(Guid ClientId, Guid ServerId);
+    /// <summary>Releases the contact of one archived duplicate to the customer that finally stayed, in its own transaction (retried when that customer changes under the locks).</summary>
+    private async Task<bool> ReleaseAsync(MergeRow merged, CancellationToken cancellationToken)
+    {
+        var destination = await SurvivorAsync(merged.TargetId, cancellationToken);
+        for (var attempt = 0; attempt < SyncLimits.MaxAliasDepth; attempt++)
+        {
+            await using var transaction = await unitOfWork.BeginAsync(cancellationToken: cancellationToken);
+            var released = await merge.ReleaseArchivedContactAsync(merged.DuplicateId, destination, cancellationToken);
+            if (released.IsFailure)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+
+            // The rows are locked now: a merge of the destination that committed meanwhile has moved the alias, one that has not waits behind the locks.
+            var current = await SurvivorAsync(merged.TargetId, cancellationToken);
+            if (current == destination)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return true;
+            }
+
+            await transaction.RollbackAsync(cancellationToken);
+            destination = current;
+        }
+
+        return false;
+    }
+
+    /// <summary>The customer a merge target finally is: follows the customer aliases (client id to server id) from it, at most <see cref="SyncLimits.MaxAliasDepth"/> hops.</summary>
+    private async Task<Guid> SurvivorAsync(Guid targetId, CancellationToken cancellationToken) =>
+        (await session.QueryAsync<Guid>(
+            """
+            WITH RECURSIVE chain(id, depth) AS (
+                SELECT @targetId::uuid, 0
+                UNION ALL
+                SELECT a.server_id, c.depth + 1
+                  FROM sync.sync_id_aliases a
+                  JOIN chain c ON a.client_id = c.id
+                 WHERE a.entity_type = @aliasType AND a.client_id <> a.server_id AND c.depth < @maxDepth
+            )
+            SELECT id FROM chain ORDER BY depth DESC LIMIT 1
+            """,
+            new { targetId, aliasType = SyncIdAlias.CustomerType, maxDepth = SyncLimits.MaxAliasDepth },
+            cancellationToken)).Single();
+
+    private sealed record MergeRow(Guid ConflictId, Guid DuplicateId, Guid TargetId);
 }

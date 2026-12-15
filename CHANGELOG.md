@@ -16,9 +16,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   `client_version`) is redacted (set to null, `id` kept, `pii_redacted_at` set) when the customer is anonymized, open or resolved (also the conflicts of the
   customers merged into it, which are the same person), and by a daily job for
   resolved conflicts older than `conflict_pii_retention_days` (new in `GET`/`PATCH /settings/sync`, 90 by default, 7 to 3,650). A redacted conflict still
-  resolves with `KEEP_SERVER`; `KEEP_CLIENT` answers `RESOLUTION_NOT_ALLOWED` when the phone of the terminal was the withheld field (the personal data it would
-  set was redacted; nothing is saved), and keeps working when only the e-mail was withheld; a `MERGE` without `merge_target_id` answers `400` on that field
-  (ADR 0017 section 13).
+  resolves with `KEEP_SERVER`; a `MERGE` without `merge_target_id` answers `400` on that field. `KEEP_CLIENT` on an open, redacted conflict answers
+  `RESOLUTION_NOT_ALLOWED` (nothing is saved) when the phone of the terminal was the withheld field or when the redaction did not record that the terminal
+  sent none: redacting now adds the non-personal marker `had_phone` (true or false) to `client_version`, and a conflict redacted before this version has no
+  marker, which counts as unknown (ADR 0017 section 13).
+- `POST /customers/{id}/anonymize` on an `ARCHIVED` (merged) customer answers `409 INVALID_STATE` and says to anonymize the customer it was merged into; an
+  anonymized customer stays idempotent. Anonymizing the survivor now anonymizes, through the Sync consumer of `CustomerAnonymized`, the archived customers merged
+  into it (reached through customer aliases and resolved `MERGE` conflicts), with the new contract method `ICustomerMerge.AnonymizeArchivedAsync` (audit
+  `customers.customer.anonymized` with `source = merged_into_anonymized`).
+- Resolving a conflict with `MERGE` also points the own alias of the duplicate (`client_id` = duplicate) at the merge target when it pointed at another
+  customer, so later pushes with that id reach the customer that stays. `ICustomerMerge.SetPhoneAsync` (used by `KEEP_CLIENT`) now locks the incoming phone
+  and the contact the customer holds, reloads it under the locks and answers `VERSION_MISMATCH` (retry) if the contact changed; the merge and the release
+  reload the target under the row locks too.
 - A session closed before `closing_cash_method_id` existed is no longer guessed on a late sync. The Cash migration `BackfillClosingCashMethod` (forward-only,
   SQL only) fills the column of the CLOSED sessions that have exactly one CASH-kind row among their stored method totals. When a late sale or movement reaches a
   session that still has it NULL, the document is applied and the expected cash and difference are recomputed as before, but the per-method totals are left
@@ -58,17 +67,21 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   the job logs the number marked only when it is above zero. The process that runs the scheduled jobs must be up. New migration `SalesSyncAppliedFlag` in
   Sync (forward-only): adds `sync_operations.sale_flagged` with its partial index and drops `sync_settings.sales_sync_applied_scanned_until`, which an
   earlier migration of this release (`SalesSyncAppliedScannedUntil`) had added.
-- The Sync job `sync.archived-contact-release` (every 15 minutes until it completes once) walks the customer aliases redirected by a merge and, for each
-  archived duplicate that still holds a document, phone or e-mail, gives the values the surviving customer lacks (and nobody else holds) to it and clears
-  them from the duplicate, with audit action `customers.customer.archived_contact_released`; a value another customer holds is dropped. When the walk ends
+- The Sync job `sync.archived-contact-release` (every 15 minutes until it completes once) walks the resolved `MERGE` conflicts of `CUSTOMER_DUPLICATE` (with
+  `merge_target_id`; `entity_id` is the duplicate) and, for each archived duplicate that still holds a document, phone or e-mail, follows the customer aliases
+  from the target to the customer that finally stayed (a target merged again later), gives the values it lacks (and nobody else holds) to it and clears them
+  from the duplicate, with audit action `customers.customer.archived_contact_released`; a value another customer holds is dropped. When the walk ends
   without failures it sets `sync.sync_settings.archived_contact_released_at` (new column, migration `ArchivedContactRelease`) and later runs do nothing. It
-  cannot be undone: take a backup first if the contact data of merged duplicates must be kept as it was. To check,
+  cannot be undone: take a backup first if the contact data of merged duplicates must be kept as it was. While any 0.6.x instance can still resolve conflicts,
+  its merges leave the contact on the archived record, so route `POST /sync/conflicts/{id}/resolve` only to upgraded instances before the job completes. After a
+  rollback to 0.6.x and a later upgrade, rerun it with `UPDATE sync.sync_settings SET archived_contact_released_at = NULL WHERE id = 1;`. To check,
   `SELECT count(*) FROM customers.customers WHERE status = 'ARCHIVED' AND (document_number IS NOT NULL OR phone_e164 IS NOT NULL OR email IS NOT NULL)`
   should be 0 once the column is set.
 - Do not let API instances of 0.6.x serve `POST /sync/conflicts/{id}/resolve` once the conflict redaction of this version has run (the consumer of the
   anonymization event or the daily retention job). A 0.6.x instance does not know `pii_redacted_at`: it reads the null phone of a redacted `client_version` as
   missing and can close a `KEEP_CLIENT` without assigning the phone. During a rolling upgrade, or after a rollback to 0.6.x on the migrated schema, route
-  the conflict resolution only to upgraded instances, or suspend it until every instance runs this version.
+  the conflict resolution only to upgraded instances, or suspend it until every instance runs this version. Do the same with `POST /customers/{id}/anonymize`: a
+  0.6.x instance anonymizes an archived (merged) customer, which this version refuses, and does not cascade to the archived duplicates of the customer.
 
 ## [0.6.0] - 2026-12-14
 

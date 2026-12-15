@@ -23,6 +23,18 @@ public sealed class ConflictRedactionTests
     }
 
     [Fact]
+    public void RedactClientVersion_RecordsWhetherThereWasAPhone_AndNothingElseThatIsPersonal()
+    {
+        var withPhone = System.Text.Json.Nodes.JsonNode.Parse(ConflictRedaction.RedactClientVersion(Duplicate))!.AsObject();
+        var emptyPhone = System.Text.Json.Nodes.JsonNode.Parse(ConflictRedaction.RedactClientVersion("""{"id":"x","phone":""}"""))!.AsObject();
+        var noPhone = System.Text.Json.Nodes.JsonNode.Parse(ConflictRedaction.RedactClientVersion("""{"id":"x","email":"a@x.co"}"""))!.AsObject();
+
+        Assert.True(withPhone[ConflictRedaction.HadPhoneMarker]!.GetValue<bool>());
+        Assert.False(emptyPhone[ConflictRedaction.HadPhoneMarker]!.GetValue<bool>());
+        Assert.False(noPhone[ConflictRedaction.HadPhoneMarker]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void RedactClientVersion_AbsentFields_AreNotAdded()
     {
         var json = System.Text.Json.Nodes.JsonNode.Parse(ConflictRedaction.RedactClientVersion("""{"id":"x","name":"Ana"}"""))!.AsObject();

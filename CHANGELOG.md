@@ -104,6 +104,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   An event that used up `Outbox__MaxAttempts` is never picked again, so the count cannot reach 0 by waiting: with only upgraded Workers running, read its
   `last_error`, fix the cause, requeue it with `UPDATE platform.outbox SET attempts = 0, next_attempt_at = NULL WHERE type = 'customer.anonymized' AND dispatched_at IS NULL`
   (the redaction and the cascade are idempotent) and check the count again; do not switch while it is not 0; (d) only then switch the Workers and resume the requests. No 0.6.x Worker may run after an anonymization of this version commits.
+  After a rollback, 0.6.x accepts `POST /customers/{id}/anonymize` on an archived (merged) customer again, but the document, phone or e-mail that a merge or the release job moved no longer sit on that row: they stay on the survivor, still active. Before serving an erasure request for a merged customer under 0.6.x, look up its `customers.customer.merged` and `customers.customer.archived_contact_released` entries in `platform.audit_log` (`entity_id` = the archived id; `after` holds `merged_into` and `moved_fields`), then anonymize the survivor if it is the same person, or, for a wrong merge, remove only those fields from it with `PATCH /customers/{survivor}`.
 
 ## [0.6.0] - 2026-12-14
 

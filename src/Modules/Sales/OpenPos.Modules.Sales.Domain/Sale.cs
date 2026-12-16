@@ -128,6 +128,12 @@ public sealed class Sale : AggregateRoot<Guid>
     /// <summary>Gets the offline origin.</summary>
     public bool OfflineOrigin { get; private set; }
 
+    /// <summary>
+    /// Gets a value indicating whether the sale was applied by the sync push of a terminal (<see cref="CreateOffline"/>), whose <see cref="CashierId"/> is only the operator the
+    /// terminal claimed. <see cref="OfflineOrigin"/> cannot tell: the online API accepts it too (ADR 0017 §15).
+    /// </summary>
+    public bool SyncApplied { get; private set; }
+
     /// <summary>Gets the client created at.</summary>
     public DateTimeOffset? ClientCreatedAt { get; private set; }
 
@@ -321,6 +327,7 @@ public sealed class Sale : AggregateRoot<Guid>
             RoundingModeSnapshot = header.RoundingMode,
             PricesIncludeTaxSnapshot = header.PricesIncludeTax,
             OfflineOrigin = true,
+            SyncApplied = true,
             ClientCreatedAt = header.ClientCreatedAt,
             CatalogSnapshotVersion = data.CatalogSnapshotVersion,
             IssuedAt = data.IssuedAt,

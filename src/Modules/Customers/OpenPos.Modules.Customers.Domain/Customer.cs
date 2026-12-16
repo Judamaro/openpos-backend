@@ -172,7 +172,11 @@ public sealed class Customer : AggregateRoot<Guid>
         return Apply(patch, now);
     }
 
-    /// <summary>Archives the customer after it was merged into another one (OFF-03 RN-4): the data stays, but the customer is no longer found or changed.</summary>
+    /// <summary>
+    /// Archives the customer after it was merged into another one (OFF-03 RN-4): the name and the rest of the data stay, but the customer is no longer found or changed. The
+    /// document, phone and e-mail are cleared (the merge gives them to the customer that absorbed it first, when it lacks them): an archived record that kept them would still be matched by the duplicate lookup
+    /// (and by the unique indexes) and could copy personal data into a new conflict after the survivor was anonymized. The merge is irreversible.
+    /// </summary>
     /// <returns>Success, or SYSTEM_CUSTOMER_IMMUTABLE / INVALID_STATE when the customer cannot be archived.</returns>
     public Result Archive()
     {
@@ -186,8 +190,31 @@ public sealed class Customer : AggregateRoot<Guid>
             return CustomerErrors.ArchivedCustomerImmutable();
         }
 
+        ClearContact();
         Status = CustomerStatus.Archived;
         return Result.Success();
+    }
+
+    /// <summary>Clears the document, phone and e-mail of a customer that was archived before <see cref="Archive"/> did it (the contact was already given to the customer that absorbed it, if it could take it).</summary>
+    /// <returns>Success, or MERGE_NOT_ALLOWED when the customer is not archived.</returns>
+    public Result ReleaseArchivedContact()
+    {
+        if (!IsArchived)
+        {
+            return CustomerErrors.MergeNotAllowed("Only a merged (archived) customer releases its contact");
+        }
+
+        ClearContact();
+        return Result.Success();
+    }
+
+    private void ClearContact()
+    {
+        DocumentType = null;
+        DocumentNumber = null;
+        PhoneE164 = null;
+        Email = null;
+        SearchText = CustomerSearchText.Build(FullName, null, null, null);
     }
 
     /// <summary>Erases the personal data (CLI-01 RN-6). The id stays so that the sales keep their link.</summary>

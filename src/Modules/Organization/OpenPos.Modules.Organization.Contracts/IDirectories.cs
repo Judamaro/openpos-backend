@@ -46,6 +46,15 @@ public interface ITerminalDirectory
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The terminal, or null when unknown.</returns>
     Task<TerminalInfo?> GetAsync(Guid terminalId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes the row of the terminal <c>FOR SHARE</c> in the transaction of the current session, so a revocation (which updates that row) waits for the caller's
+    /// transaction, and returns whether the terminal is still active.
+    /// </summary>
+    /// <param name="terminalId">Identifier of the terminal.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the terminal exists and is not revoked.</returns>
+    Task<bool> LockActiveAsync(Guid terminalId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A branch as other modules see it.</summary>

@@ -118,6 +118,13 @@ internal sealed class RegisterHandlers(
     /// <inheritdoc />
     public async Task<Result<RegisterDto>> Handle(DeactivateRegisterCommand command, CancellationToken cancellationToken)
     {
+        // Lock order (ADR 0017 section 12): the register-terminals advisory lock, then the terminal rows, then the register row. The terminal rows go before
+        // the register row, as in a push operation (terminal FOR SHARE, then the ticket number under the register FOR UPDATE); the opposite order deadlocks.
+        // Pairing takes the advisory lock first too, so no terminal can appear between the scan of the terminals and their revocation: one paired before
+        // is locked and revoked here, one paired after finds the register inactive.
+        await registers.LockTerminalsAsync(command.Id, cancellationToken);
+        await terminals.LockActiveOfRegisterAsync(command.Id, cancellationToken);
+
         // Serializes with the opening of a cash session on the register: the opener takes FOR SHARE on the same row, so either the
         // probe below sees its session or the opener sees the register inactive.
         await registers.LockAsync(command.Id, cancellationToken);

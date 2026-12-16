@@ -491,6 +491,40 @@ public sealed class OfflineSupportTests(OpenPosFixture fixture) : ApiTestBase(fi
     }
 
     [Fact]
+    public async Task SyncSettings_ConflictPiiRetentionDays_DefaultsTo90_AndIsUpdatedWithoutTouchingTheBlockSize()
+    {
+        await CompleteSetupAsync();
+        var admin = await CreateAdminClientAsync();
+        var read = await admin.GetAsync("/api/v1/settings/sync");
+
+        var ok = await WithIfMatchAsync(admin, HttpMethod.Patch, "/api/v1/settings/sync", read.Headers.ETag!.Tag, new { conflict_pii_retention_days = 30 });
+
+        Assert.Equal(90, (await ReadAsync(read))["conflict_pii_retention_days"]!.GetValue<int>());
+        Assert.True(HttpStatusCode.OK == ok.StatusCode, await ok.Content.ReadAsStringAsync());
+        var current = await ReadAsync(await admin.GetAsync("/api/v1/settings/sync"));
+        Assert.Equal(30, current["conflict_pii_retention_days"]!.GetValue<int>());
+        Assert.Equal(200, current["ticket_block_size"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(3651)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task SyncSettings_ARetentionOutOfRange_IsRejectedAndNothingIsStored(int days)
+    {
+        await CompleteSetupAsync();
+        var admin = await CreateAdminClientAsync();
+
+        var response = await WithIfMatchAsync(admin, HttpMethod.Patch, "/api/v1/settings/sync", "\"0\"", new { conflict_pii_retention_days = days });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", await CodeOf(response));
+        Assert.Contains("conflict_pii_retention_days", await response.Content.ReadAsStringAsync());
+        Assert.Equal(90, (await ReadAsync(await admin.GetAsync("/api/v1/settings/sync")))["conflict_pii_retention_days"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task SyncSettings_NeedTheBranchesPermission()
     {
         await CompleteSetupAsync();

@@ -15,7 +15,7 @@ internal sealed class SyncConflictQueries(IDbSession session) : ISyncConflictQue
     private const string Sql =
         """
         SELECT id, op_id, kind, entity_type, entity_id, terminal_id, user_id, client_version::text AS client_version, server_version::text AS server_version,
-               status, resolution, merge_target_id, note, resolved_by, resolved_at, created_at, version
+               status, resolution, merge_target_id, note, resolved_by, resolved_at, created_at, pii_redacted_at, version
         FROM sync.sync_conflicts
         """;
 
@@ -81,6 +81,7 @@ internal sealed class SyncConflictQueries(IDbSession session) : ISyncConflictQue
             row.ResolvedBy,
             row.ResolvedAt is { } resolvedAt ? Utc(resolvedAt) : null,
             createdAt,
+            row.PiiRedactedAt is { } redactedAt ? Utc(redactedAt) : null,
             row.Status == SyncConflict.Open && now - createdAt > SyncLimits.ConflictOverdue,
             row.Version);
     }
@@ -119,6 +120,8 @@ internal sealed class SyncConflictQueries(IDbSession session) : ISyncConflictQue
         public DateTime? ResolvedAt { get; set; }
 
         public DateTime CreatedAt { get; set; }
+
+        public DateTime? PiiRedactedAt { get; set; }
 
         public int Version { get; set; }
     }

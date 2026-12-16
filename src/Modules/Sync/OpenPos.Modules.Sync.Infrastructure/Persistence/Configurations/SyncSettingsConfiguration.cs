@@ -14,8 +14,10 @@ internal sealed class SyncSettingsConfiguration : IEntityTypeConfiguration<SyncS
             {
                 table.HasCheckConstraint("ck_sync_settings_single_row", "id = 1");
                 table.HasCheckConstraint("ck_sync_settings_ticket_block_size", "ticket_block_size >= 10 AND ticket_block_size <= 10000");
+                table.HasCheckConstraint("ck_sync_settings_conflict_pii_retention_days", "conflict_pii_retention_days >= 7 AND conflict_pii_retention_days <= 3650");
             });
         builder.HasKey(settings => settings.Id);
         builder.Property(settings => settings.Id).ValueGeneratedNever();
+        builder.Property(settings => settings.ConflictPiiRetentionDays).HasDefaultValue(SyncLimits.DefaultConflictPiiRetentionDays);
     }
 }

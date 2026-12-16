@@ -65,7 +65,7 @@ public abstract class SyncTestBase(OpenPosFixture fixture) : MarketingTestBase(f
         };
     }
 
-    protected static object SaleDoc(Rig rig, Guid saleId, string ticket, object[] lines, decimal total, Guid? blockId = null, Guid? customerId = null, string? couponCode = null, object? documentDiscount = null, decimal subtotal = -1m, decimal tax = 0m, decimal discount = 0m, string? method = null, string? snapshot = "v1")
+    protected static object SaleDoc(Rig rig, Guid saleId, string ticket, object[] lines, decimal total, Guid? blockId = null, Guid? customerId = null, string? couponCode = null, object? documentDiscount = null, decimal subtotal = -1m, decimal tax = 0m, decimal discount = 0m, string? method = null, string? snapshot = "v1", Guid? cashierId = null)
     {
         var payment = new { id = Guid.NewGuid(), method_id = method is null ? PaymentMethodIds.Cash : Guid.Parse(method), amount = M(total), tendered = M(total), reference = (string?)null };
         return new
@@ -74,7 +74,7 @@ public abstract class SyncTestBase(OpenPosFixture fixture) : MarketingTestBase(f
             {
                 id = saleId,
                 cash_session_id = rig.SessionId,
-                cashier_id = rig.Cashier.User.Id,
+                cashier_id = cashierId ?? rig.Cashier.User.Id,
                 customer_id = customerId,
                 ticket_number = ticket,
                 ticket_block_id = blockId,

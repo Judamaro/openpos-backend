@@ -28,6 +28,12 @@ public sealed class SyncOperation : AuditedRow
     /// <summary>Gets the result returned to the terminal, as JSON.</summary>
     public string Result { get; private set; } = "{}";
 
+    /// <summary>
+    /// Gets whether this server recorded the operation knowing that Sales wrote its sale with <c>sync_applied</c> set (same transaction). Rows an older
+    /// writer inserted stay false, which is what the repair of <c>sync_applied</c> looks for.
+    /// </summary>
+    public bool SaleFlagged { get; private set; }
+
     /// <summary>Gets when the terminal created the operation.</summary>
     public DateTimeOffset ClientCreatedAt { get; private set; }
 
@@ -43,8 +49,9 @@ public sealed class SyncOperation : AuditedRow
     /// <param name="result">The result as JSON.</param>
     /// <param name="clientCreatedAt">When the terminal created it.</param>
     /// <param name="receivedAt">When the server processed it.</param>
+    /// <param name="saleFlagged">True when the sale it applied was written with <c>sync_applied</c> in the same transaction.</param>
     /// <returns>The record.</returns>
-    public static SyncOperation Record(Guid id, Guid terminalId, string type, Guid? documentId, string status, string result, DateTimeOffset clientCreatedAt, DateTimeOffset receivedAt) =>
+    public static SyncOperation Record(Guid id, Guid terminalId, string type, Guid? documentId, string status, string result, DateTimeOffset clientCreatedAt, DateTimeOffset receivedAt, bool saleFlagged = false) =>
         new()
         {
             Id = id,
@@ -55,6 +62,7 @@ public sealed class SyncOperation : AuditedRow
             Result = result,
             ClientCreatedAt = clientCreatedAt,
             ReceivedAt = receivedAt,
+            SaleFlagged = saleFlagged,
         };
 }
 

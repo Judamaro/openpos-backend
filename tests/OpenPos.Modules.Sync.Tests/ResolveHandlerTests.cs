@@ -12,6 +12,7 @@ public sealed class ResolveHandlerTests
     private readonly IAuditLog audit = Substitute.For<IAuditLog>();
     private readonly OpenPos.Application.Abstractions.Events.IEventBus events = Substitute.For<OpenPos.Application.Abstractions.Events.IEventBus>();
     private readonly ConflictHandlers handler;
+    private readonly HashSet<string> permissions = [PermissionCodes.SyncConflictsResolve, PermissionCodes.CustomersUpdate];
 
     public ResolveHandlerTests()
     {
@@ -19,6 +20,7 @@ public sealed class ResolveHandlerTests
         clock.UtcNow.Returns(Now);
         var actor = Substitute.For<ICurrentActor>();
         actor.UserId.Returns(Guid.NewGuid());
+        actor.Permissions.Returns(permissions);
         merge.MergeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<MergeContact?>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
         merge.SetPhoneAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
         handler = new ConflictHandlers(store, Substitute.For<ISyncConflictQueries>(), merge, actor, audit, events, clock);
@@ -85,6 +87,47 @@ public sealed class ResolveHandlerTests
 
         await merge.Received(1).MergeAsync(conflict.EntityId, other, null, Arg.Any<CancellationToken>());
         Assert.Equal(other, conflict.MergeTargetId);
+    }
+
+    [Fact]
+    public async Task A_merge_into_a_target_the_caller_chose_is_forbidden_without_customers_update()
+    {
+        permissions.Remove(PermissionCodes.CustomersUpdate);
+        var conflict = Duplicate(Guid.NewGuid(), Guid.NewGuid());
+
+        var result = await Resolve(conflict, SyncResolutions.Merge, Guid.NewGuid());
+
+        Assert.Equal(ErrorCodes.Forbidden, result.Error.Code);
+        Assert.Equal(SyncConflict.Open, conflict.Status);
+        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default, default, default);
+    }
+
+    [Fact]
+    public async Task A_merge_into_the_default_target_is_forbidden_without_customers_update()
+    {
+        permissions.Remove(PermissionCodes.CustomersUpdate);
+        var conflict = Duplicate(Guid.NewGuid(), Guid.NewGuid());
+
+        var result = await Resolve(conflict, SyncResolutions.Merge);
+
+        Assert.Equal(ErrorCodes.Forbidden, result.Error.Code);
+        Assert.Equal(SyncConflict.Open, conflict.Status);
+        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default, default, default);
+    }
+
+    [Fact]
+    public async Task A_merge_leaves_an_alias_of_the_duplicate_id_that_points_at_another_customer_as_it_is()
+    {
+        var existing = Guid.NewGuid();
+        var created = Guid.NewGuid();
+        var matchedByDocument = Guid.NewGuid();
+        var conflict = Duplicate(existing, created);
+        store.ResolveAliasAsync(SyncIdAlias.CustomerType, created, Arg.Any<CancellationToken>()).Returns(matchedByDocument);
+
+        Assert.True((await Resolve(conflict, SyncResolutions.Merge)).IsSuccess);
+
+        await store.Received(1).RepointAliasesAsync(SyncIdAlias.CustomerType, created, existing, Arg.Any<CancellationToken>());
+        store.DidNotReceive().Add(Arg.Any<SyncIdAlias>());
     }
 
     [Fact]

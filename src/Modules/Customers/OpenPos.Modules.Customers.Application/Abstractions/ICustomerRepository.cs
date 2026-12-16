@@ -15,6 +15,12 @@ public interface ICustomerRepository
     /// <returns>The customer, or <c>null</c> when it does not exist.</returns>
     Task<Customer?> GetAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>Re-reads a tracked customer from the database, discarding what the context holds (used after taking locks).</summary>
+    /// <param name="customer">The tracked customer.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the entity is current.</returns>
+    Task ReloadAsync(Customer customer, CancellationToken cancellationToken);
+
     /// <summary>Whether a customer with the id exists.</summary>
     /// <param name="id">The customer id.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

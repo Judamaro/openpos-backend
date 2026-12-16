@@ -603,6 +603,128 @@ public sealed class SyncReviewTests(OpenPosFixture fixture) : SyncTestBase(fixtu
         Assert.Equal(0m, await ScalarAsync<decimal>("SELECT expected_amount FROM cash.cash_session_method_totals WHERE session_id = @s AND payment_method_id <> @m", ("s", rig.SessionId), ("m", PaymentMethodIds.Cash)));
     }
 
+    // ----- ADR 0017 section 14: sessions closed before closing_cash_method_id ------------------------------------------------------
+
+    private async Task<Guid> AddSecondCashMethodTotalAsync(Guid sessionId)
+    {
+        var admin = await CreateAdminClientAsync();
+        await CreatedAsync(admin, "/api/v1/payment-methods", new { code = "cash-gbp", name = "Efectivo GBP", kind = "CASH" });
+        var id = await ScalarAsync<Guid>("SELECT id FROM cash.payment_methods WHERE code = 'cash-gbp'");
+        await ExecuteSqlAsync(
+            "INSERT INTO cash.cash_session_method_totals (session_id, payment_method_id, expected_amount, counted_amount, difference) VALUES (@s, @m, 7, 5, -2)",
+            ("s", sessionId),
+            ("m", id));
+        return id;
+    }
+
+    private async Task AssertUnreconciledAsync(Rig rig, Guid[] candidates, string documentType)
+    {
+        var response = await PushAsync(rig, SimpleSaleOp(rig, OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-4)), "OFF-14-1"));
+        Assert.Equal("APPLIED", StatusOf(response, 0));
+        var session = await GetSessionAsync(await CreateAdminClientAsync(), rig.SessionId);
+        Assert.Equal(103500m, Dec(session["expected_cash"]));
+        Assert.Equal(-3500m, Dec(session["cash_difference"]));
+        Assert.Equal(1, await AuditCountAsync("cash.session.late_sync"));
+        Assert.Equal("false", await ScalarAsync<string>("SELECT after->>'method_totals_rewritten' FROM platform.audit_log WHERE action = 'cash.session.late_sync'"));
+        var json = JsonNode.Parse(await ScalarAsync<string>("SELECT after::text FROM platform.audit_log WHERE action = 'cash.session.late_sync_unreconciled' AND entity_id = @id", ("id", rig.SessionId.ToString())) ?? throw new InvalidOperationException("no audit entry"))!;
+        Assert.Equal(rig.SessionId, json["session_id"]!.GetValue<Guid>());
+        Assert.Equal(documentType, json["document_type"]!.GetValue<string>());
+        Assert.Equal(candidates.Order().ToArray(), json["candidate_cash_method_ids"]!.AsArray().Select(node => node!.GetValue<Guid>()).Order().ToArray());
+        Assert.NotEqual(Guid.Empty, json["document_id"]!.GetValue<Guid>());
+        Assert.NotEqual(Guid.Empty, json["branch_id"]!.GetValue<Guid>());
+    }
+
+    [Fact]
+    public async Task The_backfill_fills_a_legacy_closed_session_with_one_cash_total_and_a_late_sale_then_rewrites_that_row()
+    {
+        var rig = await NewRigAsync();
+        await CloseSessionAsync(rig.Cashier.Client, rig.SessionId, Fondo);
+        await ExecuteSqlAsync("UPDATE cash.cash_sessions SET closing_cash_method_id = NULL WHERE id = @id", ("id", rig.SessionId));
+
+        await ExecuteSqlAsync(ClosingCashMethodBackfill.Sql);
+        await ExecuteSqlAsync(ClosingCashMethodBackfill.Sql);
+
+        Assert.Equal(PaymentMethodIds.Cash, await ScalarAsync<Guid>("SELECT closing_cash_method_id FROM cash.cash_sessions WHERE id = @id", ("id", rig.SessionId)));
+        var response = await PushAsync(rig, SimpleSaleOp(rig, OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-4)), "OFF-14-0"));
+        Assert.Equal("APPLIED", StatusOf(response, 0));
+        Assert.Equal(103500m, await ScalarAsync<decimal>("SELECT expected_amount FROM cash.cash_session_method_totals WHERE session_id = @s AND payment_method_id = @m", ("s", rig.SessionId), ("m", PaymentMethodIds.Cash)));
+        Assert.Equal("true", await ScalarAsync<string>("SELECT after->>'method_totals_rewritten' FROM platform.audit_log WHERE action = 'cash.session.late_sync'"));
+        Assert.Equal(0, await AuditCountAsync("cash.session.late_sync_unreconciled"));
+    }
+
+    [Fact]
+    public async Task The_backfill_leaves_a_legacy_session_with_two_cash_totals_untouched()
+    {
+        var rig = await NewRigAsync();
+        await CloseSessionAsync(rig.Cashier.Client, rig.SessionId, Fondo);
+        await AddSecondCashMethodTotalAsync(rig.SessionId);
+        await ExecuteSqlAsync("UPDATE cash.cash_sessions SET closing_cash_method_id = NULL WHERE id = @id", ("id", rig.SessionId));
+
+        await ExecuteSqlAsync(ClosingCashMethodBackfill.Sql);
+
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions WHERE closing_cash_method_id IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task The_backfill_leaves_a_legacy_session_without_totals_and_an_open_session_untouched()
+    {
+        var rig = await NewRigAsync();
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions WHERE closing_cash_method_id IS NOT NULL"));
+        await ExecuteSqlAsync(ClosingCashMethodBackfill.Sql);
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions WHERE closing_cash_method_id IS NOT NULL"));
+
+        await CloseSessionAsync(rig.Cashier.Client, rig.SessionId, Fondo);
+        await ExecuteSqlAsync("DELETE FROM cash.cash_session_method_totals WHERE session_id = @id", ("id", rig.SessionId));
+        await ExecuteSqlAsync("UPDATE cash.cash_sessions SET closing_cash_method_id = NULL WHERE id = @id", ("id", rig.SessionId));
+        await ExecuteSqlAsync(ClosingCashMethodBackfill.Sql);
+
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM cash.cash_sessions WHERE closing_cash_method_id IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task A_late_sale_on_a_legacy_session_with_two_cash_totals_recomputes_the_cash_but_leaves_every_total_and_audits_the_candidates()
+    {
+        var rig = await NewRigAsync();
+        await CloseSessionAsync(rig.Cashier.Client, rig.SessionId, Fondo);
+        var second = await AddSecondCashMethodTotalAsync(rig.SessionId);
+        await ExecuteSqlAsync("UPDATE cash.cash_sessions SET closing_cash_method_id = NULL WHERE id = @id", ("id", rig.SessionId));
+        var before = await ScalarAsync<string>("SELECT string_agg(payment_method_id || ':' || expected_amount || ':' || counted_amount || ':' || difference, ',' ORDER BY payment_method_id) FROM cash.cash_session_method_totals WHERE session_id = @s", ("s", rig.SessionId));
+
+        await AssertUnreconciledAsync(rig, [PaymentMethodIds.Cash, second], "SALE");
+
+        Assert.Equal(before, await ScalarAsync<string>("SELECT string_agg(payment_method_id || ':' || expected_amount || ':' || counted_amount || ':' || difference, ',' ORDER BY payment_method_id) FROM cash.cash_session_method_totals WHERE session_id = @s", ("s", rig.SessionId)));
+        Assert.Equal(1, await OutboxCountAsync("cash.session_late_synced"));
+    }
+
+    [Fact]
+    public async Task A_late_sale_on_a_legacy_session_without_totals_recomputes_the_cash_and_audits_it_as_unreconciled_with_no_candidates()
+    {
+        var rig = await NewRigAsync();
+        await CloseSessionAsync(rig.Cashier.Client, rig.SessionId, Fondo);
+        await ExecuteSqlAsync("DELETE FROM cash.cash_session_method_totals WHERE session_id = @s", ("s", rig.SessionId));
+        await ExecuteSqlAsync("UPDATE cash.cash_sessions SET closing_cash_method_id = NULL WHERE id = @id", ("id", rig.SessionId));
+
+        await AssertUnreconciledAsync(rig, [], "SALE");
+
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM cash.cash_session_method_totals WHERE session_id = @s", ("s", rig.SessionId)));
+    }
+
+    [Fact]
+    public async Task A_late_movement_on_a_legacy_session_is_applied_and_audited_as_unreconciled_with_its_document()
+    {
+        var rig = await NewRigAsync();
+        await CloseSessionAsync(rig.Cashier.Client, rig.SessionId, Fondo);
+        await ExecuteSqlAsync("UPDATE cash.cash_sessions SET closing_cash_method_id = NULL WHERE id = @id", ("id", rig.SessionId));
+        var movement = Op(OpIdAt(DateTimeOffset.UtcNow.AddMinutes(-4)), "cash.movement_offline", new { movement = new { id = Guid.NewGuid(), cash_session_id = rig.SessionId, type = "CASH_OUT", amount = M(1000), reason = "VAULT_DROP", note = "tarde" } });
+
+        var response = await PushAsync(rig, movement);
+
+        Assert.Equal("APPLIED", StatusOf(response, 0));
+        Assert.Equal(99000m, Dec((await GetSessionAsync(await CreateAdminClientAsync(), rig.SessionId))["expected_cash"]));
+        Assert.Equal("CASH_MOVEMENT", await ScalarAsync<string>("SELECT after->>'document_type' FROM platform.audit_log WHERE action = 'cash.session.late_sync_unreconciled'"));
+        Assert.Equal(PaymentMethodIds.Cash.ToString(), await ScalarAsync<string>("SELECT after->'candidate_cash_method_ids'->>0 FROM platform.audit_log WHERE action = 'cash.session.late_sync_unreconciled'"));
+    }
+
     private async Task<(JsonNode Page, string Next)> PullFromAsync(Rig rig, string? cursor)
     {
         var url = cursor is null ? "/api/v1/sync/pull" : $"/api/v1/sync/pull?since={Uri.EscapeDataString(cursor)}";

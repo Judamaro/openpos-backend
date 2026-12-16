@@ -77,15 +77,35 @@ internal sealed class ConflictHandlers(
         var target = command.MergeTargetId;
         MergeContact? requiredContact = null;
         var resolution = command.Resolution?.Trim().ToUpperInvariant();
+
+        // A MERGE declares that both customers are the same person: it moves the document, phone and e-mail of the duplicate to the target, and a later
+        // anonymization of the target erases the duplicate through that recorded merge. Neither target proves it is the same person: a chosen one is not
+        // checked against the conflict, and the default one only holds a phone or an e-mail that the terminal typed. So every MERGE is a customer edit and
+        // needs customers.update as well, whichever target it takes. Only an open conflict: a resolved one answers CONFLICT_ALREADY_RESOLVED from Resolve.
+        if (conflict.Status == SyncConflict.Open && resolution == SyncResolutions.Merge && conflict.Kind == SyncConflictKinds.CustomerDuplicate
+            && !actor.Permissions.Contains(PermissionCodes.CustomersUpdate))
+        {
+            return Error.From(ErrorCodes.Forbidden, detail: PermissionCodes.CustomersUpdate);
+        }
+
         if (resolution == SyncResolutions.Merge && conflict.Kind == SyncConflictKinds.CustomerDuplicate && target is null)
         {
             // The default is the customer that held the phone or the e-mail when the conflict was raised: it may have changed or been merged since, so the
             // merge checks it still holds them under its row locks. A target the caller chose is taken as it is.
-            target = ExistingCustomerOf(conflict.ServerVersion);
+            // A redacted conflict no longer holds the phone or the e-mail to check it against, so there is no default: the caller must name the target.
+            target = conflict.PiiRedactedAt is null ? ExistingCustomerOf(conflict.ServerVersion) : null;
             if (target is not null)
             {
                 requiredContact = ContactOf(conflict.ClientVersion);
             }
+        }
+
+        if (conflict.Status == SyncConflict.Open && resolution == SyncResolutions.KeepClient && conflict.Kind == SyncConflictKinds.CustomerDuplicate && conflict.PiiRedactedAt is not null && (WithheldPhone(conflict.ServerVersion) || !HadNoPhone(conflict.ClientVersion)))
+        {
+            // Only an open conflict: a resolved one answers CONFLICT_ALREADY_RESOLVED from Resolve.
+            // The phone to give the customer was part of the personal data that was redacted (withheld at creation, or sent by the terminal and removed since):
+            // closing the conflict as KEEP_CLIENT would claim something that did not happen. Only a marker that says the terminal sent none lets it through.
+            return SyncErrors.RedactedPhoneCannotBeKept();
         }
 
         var resolved = conflict.Resolve(command.Resolution, target, command.Note, actor.UserId, now);
@@ -136,6 +156,22 @@ internal sealed class ConflictHandlers(
         return null;
     }
 
+    /// <summary>Whether the phone of the terminal was left out of the customer because another customer held it (<c>created_without</c> lists it).</summary>
+    private static bool WithheldPhone(string serverVersion)
+    {
+        using var document = JsonDocument.Parse(serverVersion);
+        return document.RootElement.TryGetProperty("created_without", out var fields)
+            && fields.ValueKind == JsonValueKind.Array
+            && fields.EnumerateArray().Any(field => field.ValueKind == JsonValueKind.String && field.GetString() == "phone");
+    }
+
+    /// <summary>Whether the redaction recorded that the terminal sent no phone (<c>had_phone</c> is explicitly false); a conflict without the marker is unknown, not "no".</summary>
+    private static bool HadNoPhone(string clientVersion)
+    {
+        using var document = JsonDocument.Parse(clientVersion);
+        return document.RootElement.TryGetProperty(ConflictRedaction.HadPhoneMarker, out var value) && value.ValueKind == JsonValueKind.False;
+    }
+
     private static MergeContact ContactOf(string clientVersion)
     {
         using var document = JsonDocument.Parse(clientVersion);
@@ -162,7 +198,8 @@ internal sealed class ConflictHandlers(
                 }
 
                 // Later pushes that still carry the id the terminal generated reach the customer that stays (OFF-02 RN-10), and so do the ids that already
-                // pointed at the duplicate: they would otherwise end on an archived customer.
+                // pointed at the duplicate: they would otherwise end on an archived customer. An alias of the duplicate's id that already points at another
+                // customer (an offline document match) is left as it is: the merge says nothing about that customer, and pushes with the id already went there.
                 await store.RepointAliasesAsync(SyncIdAlias.CustomerType, conflict.EntityId, target, cancellationToken);
                 if (await store.ResolveAliasAsync(SyncIdAlias.CustomerType, conflict.EntityId, cancellationToken) is null)
                 {

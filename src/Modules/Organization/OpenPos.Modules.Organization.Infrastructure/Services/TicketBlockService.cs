@@ -17,7 +17,7 @@ internal sealed class TicketBlockService(IDbSession session, OrganizationDbConte
         }
 
         var terminal = await session.QuerySingleOrDefaultAsync<TerminalRow>(
-            "SELECT register_id, status FROM organization.terminals WHERE id = @terminalId",
+            "SELECT register_id, status FROM organization.terminals WHERE id = @terminalId FOR SHARE",
             new { terminalId },
             cancellationToken);
         if (terminal is null)
@@ -30,6 +30,7 @@ internal sealed class TicketBlockService(IDbSession session, OrganizationDbConte
             return TerminalErrors.Revoked();
         }
 
+        // Lock order: the terminal row (above, FOR SHARE) before the register row.
         // The same row lock as the sale numbering: online and offline numbers cannot overlap, and two terminals of a register queue here.
         var register = await session.QuerySingleOrDefaultAsync<RegisterRow>(
             "SELECT ticket_prefix, next_ticket_number FROM organization.registers WHERE id = @registerId FOR UPDATE",

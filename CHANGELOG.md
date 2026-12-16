@@ -7,6 +7,106 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- Revoking a terminal (or deactivating its register) also stops a push batch that was already admitted: every operation checks the terminal under a row
+  lock before it applies, so the operations still pending are neither applied nor recorded and the push answers `401`; those already applied stay. The
+  revocation waits at most for the operation in flight, never for the batch (ADR 0017 section 12).
+- The personal data that a `CUSTOMER_DUPLICATE` conflict copies from the terminal (`name`, `document_type`, `document_number`, `phone`, `email` of
+  `client_version`) is redacted (set to null, `id` kept, `pii_redacted_at` set) when the customer is anonymized, open or resolved (also the conflicts of the
+  customers merged into it, which are the same person), and by a daily job for
+  resolved conflicts older than `conflict_pii_retention_days` (new in `GET`/`PATCH /settings/sync`, 90 by default, 7 to 3,650). A redacted conflict still
+  resolves with `KEEP_SERVER`; a `MERGE` without `merge_target_id` answers `400` on that field. `KEEP_CLIENT` on an open, redacted conflict answers
+  `RESOLUTION_NOT_ALLOWED` (nothing is saved) when the phone of the terminal was the withheld field or when the redaction did not record that the terminal
+  sent none: redacting now adds the non-personal marker `had_phone` (true or false) to `client_version`, and a conflict redacted before this version has no
+  marker, which counts as unknown (ADR 0017 section 13).
+- `POST /customers/{id}/anonymize` on an `ARCHIVED` (merged) customer answers `409 INVALID_STATE` and says to anonymize the customer it was merged into; an
+  anonymized customer stays idempotent. Anonymizing the survivor now anonymizes, through the Sync consumer of `CustomerAnonymized`, the archived customers merged
+  into it (reached only through resolved `MERGE` conflicts, chains of any length with no depth limit, never through routing aliases), with the new contract method `ICustomerMerge.AnonymizeArchivedAsync` (audit
+  `customers.customer.anonymized` with `source = merged_into_anonymized`).
+- A `MERGE` declares that both customers are the same person: it moves the contact of the duplicate to the target and a later anonymization of the target
+  erases the duplicate through it. Every `MERGE` therefore also needs `customers.update` (`403 FORBIDDEN` otherwise), with a `merge_target_id` chosen by the
+  caller or the default target: that one only holds a phone or e-mail the terminal typed, which does not prove it is the same person. Merges recorded before this version are taken as
+  they are.
+- Resolving a conflict with `MERGE` leaves an alias of the duplicate's id that already points at another customer (an offline document match) as it is:
+  the merge says nothing about that customer, and pushes with the id already went there. `ICustomerMerge.SetPhoneAsync` (used by `KEEP_CLIENT`) now locks the incoming phone
+  and the contact the customer holds, reloads it under the locks and answers `VERSION_MISMATCH` (retry) if the contact changed; the merge and the release
+  reload the target under the row locks too.
+- A session closed before `closing_cash_method_id` existed is no longer guessed on a late sync. The Cash migration `BackfillClosingCashMethod` (forward-only,
+  SQL only) fills the column of the CLOSED sessions that have exactly one CASH-kind row among their stored method totals. When a late sale or movement reaches a
+  session that still has it NULL, the document is applied and the expected cash and difference are recomputed as before, but the per-method totals are left
+  as closed and the audit entry `cash.session.late_sync_unreconciled` records the session, branch, document and the candidate cash method ids; the
+  `cash.session.late_sync` audit carries the new `method_totals_rewritten` flag (ADR 0017 section 14).
+- `GET /sales` no longer lets a terminal put a sale in another cashier's view. A caller without `sales.receipt.reprint` or `reports.sales.read` sees, among the
+  completed and voided sales, the ones he rang up online (`cashier_id`) and the ones a terminal pushed into a cash session that he opened; the operator a pushed
+  sale claims (`cashier_id`, only checked to exist) no longer counts. Parked and layaway sales and the callers with broad visibility are unchanged. New
+  column `sales.sales.sync_applied` (set only by the sync push, exposed as `sync_applied` in the sale and in the search rows) and new contract
+  `ICashSessionDirectory` in `Cash.Contracts` (the sessions opened by a user, up to the end of the search period: a sale synced late is still found in a period
+  that starts after its session closed). The Sales migration `SyncAppliedSales` is forward-only and
+  backfills the column (ADR 0017 section 15).
+- Merging a `CUSTOMER_DUPLICATE` conflict now moves the document (type and number together), phone and e-mail of the duplicate to the customer that stays
+  where it lacks them and no other customer holds the value, and clears them from the archived duplicate (the name and the rest stay, `search_text` is
+  rebuilt from the name): an archived record that kept them was still matched by the duplicate lookup and the unique indexes, so a later offline push could
+  create a new `CUSTOMER_DUPLICATE` conflict copying personal data after the survivor was anonymized. The merge takes the contact advisory locks of the
+  duplicate before its rows and answers `VERSION_MISMATCH` (retry) if the contact changed in between. New contract method
+  `ICustomerMerge.ReleaseArchivedContactAsync` and one-shot Sync job `sync.archived-contact-release` do the same for the customers merged before this version. The job also anonymizes the archived duplicates whose final survivor, or any customer on the chain to it (an archived intermediate that 0.6.x let anonymize), was anonymized before this version
+  (nothing else would erase them: the anonymize endpoint refuses archived customers), even when they hold no contact, and redacts the `CUSTOMER_DUPLICATE`
+  conflicts of the customers anonymized before this version, whose redaction never ran (it is triggered by the anonymization event, which 0.6.x does not consume,
+  and the daily retention job only handles resolved conflicts), so their open conflicts do not keep the copied personal data forever. Chains of merges are
+  followed until their end, with no hop limit (a cycle or a fork leaves the record untouched and the job unmarked).
+
+### Upgrade notes
+
+- After `pos migrate`, reconcile by hand the sessions that audit entries with action `cash.session.late_sync_unreconciled` point to (`entity_id` is the
+  session; `after.candidate_cash_method_ids` lists the CASH methods among its stored totals): their `cash_session_method_totals` still show the closing figures
+  and not the late documents, while `expected_cash` and `cash_difference` of the session are up to date. Such entries appear only for sessions closed before
+  `ClosingCashMethod` whose cash row the backfill could not identify (two or more CASH totals, or none).
+- The `SyncAppliedSales` migration marks the existing sales that only the sync push can have produced: `offline_origin` with a `catalog_snapshot_version`,
+  a `provisional_ticket_number`, `late_sync` or a `clock_skew_ms`. A pushed sale that has none of them (a ticket from a block, no catalog version, synchronized
+  on time and without clock correction) cannot be told apart inside the Sales schema, so until the Sync job `sync.sales-sync-applied-backfill` runs it keeps
+  `sync_applied = false` and stays visible to the operator it claims. The job (every 10 minutes) reads `sync.sync_operations` (`sale.completed_offline`,
+  APPLIED or CONFLICT, with a document) whose `sale_flagged` is false and marks those sales through the Sales contract `ISaleSyncMarker`, then sets
+  `sale_flagged = true`. It does not depend on time: the push of this version records `sale_flagged = true` in the same transaction that writes the sale
+  with `sync_applied = true`, and an operation inserted by an older API instance (during a rolling upgrade, or after a rollback on the migrated schema) keeps
+  the default `false` whenever it commits, so the next run finds it. The first run covers all the history. To check,
+  `SELECT count(*) FROM sync.sync_operations WHERE type = 'sale.completed_offline' AND status IN ('APPLIED', 'CONFLICT') AND document_id IS NOT NULL AND NOT sale_flagged`
+  should be 0 once the job has run (a partial index serves it), and so should
+  `SELECT count(*) FROM sales.sales s JOIN sync.sync_operations o ON o.document_id = s.id AND o.type = 'sale.completed_offline' AND o.status IN ('APPLIED', 'CONFLICT') WHERE NOT s.sync_applied`;
+  the job logs the number marked only when it is above zero. The process that runs the scheduled jobs must be up. New migration `SalesSyncAppliedFlag` in
+  Sync (forward-only): adds `sync_operations.sale_flagged` with its partial index and drops `sync_settings.sales_sync_applied_scanned_until`, which an
+  earlier migration of this release (`SalesSyncAppliedScannedUntil`) had added.
+- The Sync job `sync.archived-contact-release` (every 15 minutes until it completes once) walks the resolved `MERGE` conflicts of `CUSTOMER_DUPLICATE` (with
+  `merge_target_id`; `entity_id` is the duplicate) and, for each archived duplicate that still holds a document, phone or e-mail, follows the resolved `MERGE`
+  conflicts from the target to the customer that finally stayed (a target merged again later; chains of any length, recorded merges only, routing aliases are
+  not followed; there is no hop limit, and a cycle or a fork leaves the record untouched and the job unmarked, with a warning in the log). Before marking
+  its completion the job also redacts, in a transaction per customer, the conflicts of the customers anonymized before this version (it walks the customers
+  referenced by the `CUSTOMER_DUPLICATE` conflicts not redacted yet, and the customers they were merged into through resolved `MERGE` conflicts, so an archived
+  intermediate anonymized under 0.6.x is found even when only redacted rows name it, and redacts for the anonymized ones); an exception leaves the run unmarked. When that customer, or any
+  customer on the way to it, was anonymized before this version the duplicate is anonymized instead of handing its contact past that erasure (audit `customers.customer.anonymized` with `source = merged_into_anonymized`); otherwise the
+  values it lacks (and nobody else holds) are given to it and cleared from the duplicate (audit `customers.customer.archived_contact_released`), and a value
+  another customer holds is dropped. When the walk ends
+  without failures it sets `sync.sync_settings.archived_contact_released_at` (new column, migration `ArchivedContactRelease`) and later runs do nothing. It
+  cannot be undone: take a backup first if the contact data of merged duplicates must be kept as it was. While any 0.6.x instance can still resolve conflicts,
+  its merges leave the contact on the archived record, and the job may have passed their conflicts already. The job runs when the upgraded Worker starts, so
+  before starting it stop the conflict resolution on every 0.6.x instance and wait for the resolutions in flight to finish; if a 0.6.x merge still committed
+  after the job passed it, the check below is not 0, and rerunning the job (see next sentence) repairs it. After a
+  rollback to 0.6.x and a later upgrade, rerun it with `UPDATE sync.sync_settings SET archived_contact_released_at = NULL WHERE id = 1;`. To check,
+  `SELECT count(*) FROM customers.customers WHERE status = 'ARCHIVED' AND (document_number IS NOT NULL OR phone_e164 IS NOT NULL OR email IS NOT NULL)`
+  should be 0 once the column is set.
+- Do not let API instances of 0.6.x serve `POST /sync/conflicts/{id}/resolve` once the conflict redaction of this version has run (the consumer of the
+  anonymization event or the daily retention job). A 0.6.x instance does not know `pii_redacted_at`: it reads the null phone of a redacted `client_version` as
+  missing and can close a `KEEP_CLIENT` without assigning the phone. During a rolling upgrade, or after a rollback to 0.6.x on the migrated schema, route
+  the conflict resolution only to upgraded instances, or suspend it until every instance runs this version. Routing `POST /customers/{id}/anonymize`
+  to upgraded API instances is not enough: the redaction and the cascade run in the Worker from the outbox, and a 0.6.x Worker dispatches `CustomerAnonymized`
+  without them (the event is then consumed and lost for the cleanup). Switch between 0.6.x and this version, in either direction, in this order: (a) stop new
+  `POST /customers/{id}/anonymize` requests. On a rollback, fence the job `sync.archived-contact-release` too, which also publishes `customer.anonymized` when it anonymizes an archived duplicate: set `sync.sync_settings.archived_contact_released_at` with `INSERT INTO sync.sync_settings AS s (id, ticket_block_size, conflict_pii_retention_days, created_at, updated_at, version, archived_contact_released_at) VALUES (1, 200, 90, now(), now(), 1, now()) ON CONFLICT (id) DO UPDATE SET archived_contact_released_at = COALESCE(s.archived_contact_released_at, now());` (it creates the settings row if it is missing and keeps the other values) and restart the upgraded Workers so no run is left in progress (after a later upgrade, rerun it as said above); (b) wait for the ones in flight to finish; (c) check that
+  `SELECT count(*) FROM platform.outbox WHERE type = 'customer.anonymized' AND dispatched_at IS NULL` is 0 with only upgraded Workers running (upgrade: stop every
+  0.6.x Worker first and let an upgraded Worker dispatch the pending events; rollback: let the upgraded Workers drain before any 0.6.x Worker starts).
+  An event that used up `Outbox__MaxAttempts` is never picked again, so the count cannot reach 0 by waiting: with only upgraded Workers running, read its
+  `last_error`, fix the cause, requeue it with `UPDATE platform.outbox SET attempts = 0, next_attempt_at = NULL WHERE type = 'customer.anonymized' AND dispatched_at IS NULL`
+  (the redaction and the cascade are idempotent) and check the count again; do not switch while it is not 0; (d) only then switch the Workers and resume the requests. No 0.6.x Worker may run after an anonymization of this version commits.
+  After a rollback, 0.6.x accepts `POST /customers/{id}/anonymize` on an archived (merged) customer again, but that does not complete the erasure: the document, phone or e-mail that a merge or the release job moved are on the survivor, still active; and a 0.6.x Worker does not redact the copies in `CUSTOMER_DUPLICATE` conflicts, so that personal data stays until a later upgrade and the rerun of `sync.archived-contact-release` described above (the daily retention job does not touch open conflicts). Under 0.6.x serve only the erasure of a merged customer that is the same person as its final survivor: find that survivor in `platform.audit_log` (the `customers.customer.merged` and `customers.customer.archived_contact_released` entries of the archived id (`entity_id`) hold `merged_into`; follow it hop by hop while the customer it names is ARCHIVED) and anonymize it, never an archived customer of the chain: anonymizing an archived intermediate under 0.6.x does not redact the open `CUSTOMER_DUPLICATE` copies that reference the other archived customers of the chain (under 0.6.x they stay), and the rerun of the job after a later upgrade does not anonymize the active survivor: it redacts those copies and anonymizes the archived customers merged into the anonymized intermediate, but contact already on the active survivor stays there. Defer every other erasure of a merged customer (a wrong merge, or contact that a 0.6.x merge left on an archived intermediate, which 0.6.x cannot edit) until this version runs again and `sync.archived-contact-release` has rerun. Then, for a wrong merge, trace each field from the archived customer: it leaves an archived customer only through an entry of it that lists the field in `moved_fields`, a `customers.customer.merged` or a `customers.customer.archived_contact_released` one (a `merged` entry written by 0.6.x has no `moved_fields` and moved nothing; the contact stayed until the release entry moved it), and goes to that entry's `merged_into`; keep following from there while that customer is ARCHIVED (it may have been merged again after the release), until the current survivor. The field reached it only if every hop lists it. The audit keeps field names, not values: read the survivor (`GET /customers/{survivor}`), check that no `customers.customer.updated` lists the field in `changed_fields` on any customer of the path after the field reached it (each intermediate and the survivor) and confirm the value of that read is the one of the archived customer (with the person or another record); if anything changed or cannot be confirmed, leave it. Clear it with `PATCH /customers/{survivor}` (the field sent as `null`, and `document_type` together with `document_number`, which are cleared as a pair) and the `ETag` of that same read in `If-Match`, never a fresher one; on `412` repeat the audit and value checks on a new read. That `PATCH` is not an anonymization: the `CUSTOMER_DUPLICATE` copies of the wrongly merged customer are not redacted by it, and the open ones keep them until they are resolved and the retention period passes.
+
 ## [0.6.0] - 2026-12-14
 
 Phase 2, offline mode and synchronization: terminals keep selling without a connection and the server takes their queue back without duplicates. This is

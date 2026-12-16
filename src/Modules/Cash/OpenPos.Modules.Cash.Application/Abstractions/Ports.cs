@@ -23,12 +23,12 @@ public interface ICashSessionRepository
 
     /// <summary>Rewrites the expected amount (and the difference) of the stored totals of a CLOSED session after a late sync; a method without a row gets one counted at zero.</summary>
     /// <param name="sessionId">The session.</param>
-    /// <param name="cashMethodId">The CASH method, or null when none is configured.</param>
+    /// <param name="cashMethodId">The CASH method the closing totals were written with.</param>
     /// <param name="cashExpected">The expected cash.</param>
     /// <param name="nonCash">The expected amount of each other method.</param>
     /// <param name="cancellationToken">Token that cancels the operation.</param>
     /// <returns>A task that completes when the rows were written.</returns>
-    Task RewriteMethodTotalsAsync(Guid sessionId, Guid? cashMethodId, decimal cashExpected, IReadOnlyList<MethodExpected> nonCash, CancellationToken cancellationToken);
+    Task RewriteMethodTotalsAsync(Guid sessionId, Guid cashMethodId, decimal cashExpected, IReadOnlyList<MethodExpected> nonCash, CancellationToken cancellationToken);
 
     /// <summary>The OPEN or CLOSING session of the register (not tracked), or null.</summary>
     Task<CashSession?> GetCurrentForRegisterAsync(Guid registerId, CancellationToken cancellationToken);

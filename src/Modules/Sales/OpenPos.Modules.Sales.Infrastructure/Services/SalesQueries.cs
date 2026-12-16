@@ -58,6 +58,8 @@ internal sealed class SalesQueries(IDbSession session, IClock clock) : ISalesQue
                 status = criteria.Status is { } status ? status.ToString().ToUpperInvariant() switch { "PARTIALLYPAID" => "PARTIALLY_PAID", "VOIDPENDINGFISCAL" => "VOID_PENDING_FISCAL", var other => other } : null,
                 branchId = criteria.BranchId,
                 cashierId = criteria.CashierId,
+                ownerId = criteria.Owner?.UserId,
+                ownerSessions = criteria.Owner?.SessionIds.ToArray() ?? [],
                 registerId = criteria.RegisterId,
                 last4 = string.IsNullOrWhiteSpace(criteria.ReferenceLast4) ? null : criteria.ReferenceLast4.Trim(),
                 take = limit + 1,
@@ -67,7 +69,7 @@ internal sealed class SalesQueries(IDbSession session, IClock clock) : ISalesQue
         var rows = (await session.QueryAsync<SummaryRow>(
             $"""
             SELECT s.id, s.ticket_number, s.status, s.total, s.currency, s.customer_id, s.cashier_id, s.register_id, s.cash_session_id,
-                   s.completed_at, s.voided_at, s.reprint_count, s.parked_label, s.parked_at, s.parked_by, s.paid_total, s.layaway_expires_at
+                   s.completed_at, s.voided_at, s.reprint_count, s.parked_label, s.parked_at, s.parked_by, s.paid_total, s.layaway_expires_at, s.sync_applied
               FROM sales.sales s
              WHERE {(parked
                  ? "s.status = 'PARKED'"
@@ -83,6 +85,7 @@ internal sealed class SalesQueries(IDbSession session, IClock clock) : ISalesQue
                AND (@status::text IS NULL OR s.status = @status)
                AND (@branchId::uuid IS NULL OR s.branch_id = @branchId)
                AND (@cashierId::uuid IS NULL OR s.cashier_id = @cashierId)
+               AND (@ownerId::uuid IS NULL OR (NOT s.sync_applied AND s.cashier_id = @ownerId) OR (s.sync_applied AND s.cash_session_id = ANY(@ownerSessions)))
                AND (@last4::text IS NULL OR EXISTS (SELECT 1 FROM sales.payments p WHERE p.sale_id = s.id AND (p.last4 = @last4 OR right(p.reference, 4) = @last4)))
                AND {plan.Keyset.Sql}
              ORDER BY {plan.OrderBy}
@@ -138,6 +141,8 @@ internal sealed class SalesQueries(IDbSession session, IClock clock) : ISalesQue
 
         public DateTime? LayawayExpiresAt { get; set; }
 
+        public bool SyncApplied { get; set; }
+
         public SaleSummaryDto ToDto(DateTimeOffset now) => new(
             Id,
             TicketNumber,
@@ -157,6 +162,7 @@ internal sealed class SalesQueries(IDbSession session, IClock clock) : ISalesQue
             Status == "PARTIALLY_PAID" ? PaidTotal : null,
             Status == "PARTIALLY_PAID" ? Math.Max(Total - PaidTotal, 0m) : null,
             LayawayExpiresAt is { } expires ? new DateTimeOffset(DateTime.SpecifyKind(expires, DateTimeKind.Utc)) : null,
-            Status == "PARTIALLY_PAID" ? LayawayExpiresAt is { } due && new DateTimeOffset(DateTime.SpecifyKind(due, DateTimeKind.Utc)) < now : null);
+            Status == "PARTIALLY_PAID" ? LayawayExpiresAt is { } due && new DateTimeOffset(DateTime.SpecifyKind(due, DateTimeKind.Utc)) < now : null,
+            SyncApplied);
     }
 }

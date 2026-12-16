@@ -9,3 +9,5 @@ global using OpenPos.Application.Abstractions.Events;
 global using OpenPos.Modules.Customers.Application.Abstractions;
 global using OpenPos.Modules.Sales.Contracts;
 global using OpenPos.Modules.Customers.Contracts;
+global using OpenPos.Modules.Customers.Application.Customers;
+global using OpenPos.SharedKernel.Time;

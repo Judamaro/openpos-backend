@@ -16,6 +16,7 @@ namespace OpenPos.Modules.Sales.Application.Search;
 /// <param name="Cursor">The opaque cursor of the next page.</param>
 /// <param name="Sort">The sort (<c>completed_at</c>, <c>total</c>, <c>ticket_number</c>; <c>-</c> for descending), or null for newest first. For PARKED: <c>parked_at</c> or <c>total</c>, default newest parked first.</param>
 /// <param name="RegisterId">Restricts the search to the sales of one register (used to list the parked sales of a register, POS-02 RN-6).</param>
+/// <param name="Owner">Limits the search to the sales of one user (set for a caller without broad visibility), or null.</param>
 public sealed record SaleSearchCriteria(
     string? TicketNumber,
     DateTimeOffset? From,
@@ -29,4 +30,13 @@ public sealed record SaleSearchCriteria(
     int? Limit,
     string? Cursor,
     string? Sort = null,
-    Guid? RegisterId = null);
+    Guid? RegisterId = null,
+    SaleOwnerScope? Owner = null);
+
+/// <summary>
+/// The sales a user owns (ADR 0017 §15): the ones he rang up online (<c>cashier_id</c>) and the ones a terminal pushed into a cash session he opened
+/// (a pushed sale carries the operator the terminal claims, which proves nothing).
+/// </summary>
+/// <param name="UserId">The user.</param>
+/// <param name="SessionIds">The cash sessions the user opened (within the searched period).</param>
+public sealed record SaleOwnerScope(Guid UserId, IReadOnlyCollection<Guid> SessionIds);

@@ -53,6 +53,9 @@ internal enum ExecutionKind
 
     /// <summary>Not applicable: its transaction was rolled back and the result was recorded apart.</summary>
     Rejected,
+
+    /// <summary>The terminal was revoked before the operation: nothing was applied or recorded, and the batch must stop.</summary>
+    TerminalRevoked,
 }
 
 /// <summary>The outcome of one operation.</summary>

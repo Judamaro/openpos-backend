@@ -51,6 +51,15 @@ public interface IRegisterRepository
     /// <returns>A task that completes when the changes are tracked.</returns>
     Task RetirePrefixAsync(Guid registerId, string retiredPrefix, string adoptedPrefix, DateTimeOffset now, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Takes the transaction-scoped advisory lock <c>organization.register-terminals:{registerId}</c>, which serializes the pairing of a terminal to the register
+    /// with the deactivation of the register: the first lock in the order advisory lock, terminal rows, register row.
+    /// </summary>
+    /// <param name="registerId">The register.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the lock is held.</returns>
+    Task LockTerminalsAsync(Guid registerId, CancellationToken cancellationToken);
+
     /// <summary>Takes a row lock on the register (<c>FOR UPDATE</c>) until the transaction ends, so cash sessions cannot be opened meanwhile.</summary>
     /// <param name="registerId">The register.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

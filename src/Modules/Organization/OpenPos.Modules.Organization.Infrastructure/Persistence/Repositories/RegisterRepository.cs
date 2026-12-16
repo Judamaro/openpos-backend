@@ -42,6 +42,13 @@ internal sealed class RegisterRepository(OrganizationDbContext db) : IRegisterRe
     }
 
     /// <inheritdoc />
+    public async Task LockTerminalsAsync(Guid registerId, CancellationToken cancellationToken)
+    {
+        var key = $"organization.register-terminals:{registerId:D}";
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task LockAsync(Guid registerId, CancellationToken cancellationToken) =>
         _ = await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM organization.registers WHERE id = {registerId} FOR UPDATE").ToListAsync(cancellationToken);
 }

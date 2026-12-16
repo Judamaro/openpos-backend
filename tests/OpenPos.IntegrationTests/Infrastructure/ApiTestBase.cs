@@ -335,6 +335,20 @@ public abstract class ApiTestBase(OpenPosFixture fixture) : IAsyncLifetime
         return result is null or DBNull ? default : (T)result;
     }
 
+    /// <summary>Polls <c>pg_locks</c> until at least <paramref name="count"/> sessions are blocked waiting for an advisory lock, so a test knows a request is really parked on it.</summary>
+    /// <param name="count">The number of waiting sessions to wait for.</param>
+    /// <param name="timeout">How long to wait before failing.</param>
+    protected async Task WaitForAdvisoryLockWaitersAsync(int count, TimeSpan? timeout = null)
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));
+        long waiting;
+        while ((waiting = await ScalarAsync<long>("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")) < count)
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"Expected {count} sessions waiting for an advisory lock, found {waiting}");
+            await Task.Delay(TimeSpan.FromMilliseconds(25));
+        }
+    }
+
     protected async Task<int> ExecuteSqlAsync(string sql, params (string Name, object? Value)[] parameters)
     {
         await using var connection = new NpgsqlConnection(Fixture.ConnectionString);

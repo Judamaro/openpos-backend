@@ -61,6 +61,24 @@ public sealed class SyncConflict : AuditedRow
     /// <summary>Gets when it was resolved.</summary>
     public DateTimeOffset? ResolvedAt { get; private set; }
 
+    /// <summary>Gets when the personal data of <see cref="ClientVersion"/> was redacted, or null while it is intact.</summary>
+    public DateTimeOffset? PiiRedactedAt { get; private set; }
+
+    /// <summary>Removes the personal data the conflict copied (ADR 0017 section 13). Only <c>CUSTOMER_DUPLICATE</c> carries any; a second call changes nothing.</summary>
+    /// <param name="now">The current instant.</param>
+    /// <returns>True when the conflict changed.</returns>
+    public bool RedactPersonalData(DateTimeOffset now)
+    {
+        if (Kind != SyncConflictKinds.CustomerDuplicate || PiiRedactedAt is not null)
+        {
+            return false;
+        }
+
+        ClientVersion = ConflictRedaction.RedactClientVersion(ClientVersion);
+        PiiRedactedAt = now;
+        return true;
+    }
+
     /// <summary>Gets whether the conflict is still open after the 48 hours of OFF-03 RN-6.</summary>
     /// <param name="now">The current instant.</param>
     /// <returns>True for an open conflict older than <see cref="SyncLimits.ConflictOverdue"/>.</returns>
@@ -138,6 +156,42 @@ public sealed class SyncConflict : AuditedRow
             ServerVersion = serverVersion,
             Status = Open,
         };
+}
+
+/// <summary>The redaction of the personal data a conflict copied from the terminal.</summary>
+public static class ConflictRedaction
+{
+    /// <summary>The fields of <c>client_version</c> of a CUSTOMER_DUPLICATE conflict that are personal data.</summary>
+    public static readonly IReadOnlyList<string> PersonalFields = ["name", "document_type", "document_number", "phone", "email"];
+
+    /// <summary>The non-personal marker the redaction leaves in <c>client_version</c>: whether the terminal sent a phone (the field itself is gone).</summary>
+    public const string HadPhoneMarker = "had_phone";
+
+    /// <summary>
+    /// Sets the personal fields to null and keeps the rest (the shape and the id) as it was. It adds <see cref="HadPhoneMarker"/> with whether the phone was non-empty,
+    /// so that KEEP_CLIENT, which re-assigns that phone, can tell afterwards whether it would have anything to assign.
+    /// </summary>
+    /// <param name="clientVersion">The JSON of <c>client_version</c>.</param>
+    /// <returns>The redacted JSON; anything that is not a JSON object comes back unchanged.</returns>
+    public static string RedactClientVersion(string clientVersion)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(clientVersion) is not System.Text.Json.Nodes.JsonObject root)
+        {
+            return clientVersion;
+        }
+
+        root[HadPhoneMarker] = root["phone"] is System.Text.Json.Nodes.JsonValue { } phone
+            && phone.TryGetValue<string>(out var number) && !string.IsNullOrEmpty(number);
+        foreach (var field in PersonalFields)
+        {
+            if (root.ContainsKey(field))
+            {
+                root[field] = null;
+            }
+        }
+
+        return root.ToJsonString();
+    }
 }
 
 /// <summary>The resolutions of a conflict (OFF-03 RN-4).</summary>

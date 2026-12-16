@@ -41,6 +41,20 @@ internal sealed class CashSessionProbe(IDbSession session) : ICashSessionProbe
             cancellationToken) is not null;
 }
 
+/// <summary><see cref="ICashSessionDirectory"/>: a plain read in the caller's transaction (uses the index of <c>opened_by, opened_at</c>).</summary>
+internal sealed class CashSessionDirectory(IDbSession session) : ICashSessionDirectory
+{
+    public async Task<IReadOnlyList<Guid>> GetSessionIdsOpenedByAsync(Guid userId, DateTimeOffset? openedBefore, CancellationToken cancellationToken = default) =>
+        [.. await session.QueryAsync<Guid>(
+            """
+            SELECT id FROM cash.cash_sessions
+             WHERE opened_by = @userId
+               AND (@openedBefore::timestamptz IS NULL OR opened_at < @openedBefore)
+            """,
+            new { userId, openedBefore = openedBefore?.UtcDateTime },
+            cancellationToken)];
+}
+
 /// <summary><see cref="ICashSessionGateway"/>: the session row is locked <c>FOR SHARE</c> in the caller's transaction.</summary>
 internal sealed class CashSessionGateway(IDbSession session) : ICashSessionGateway
 {

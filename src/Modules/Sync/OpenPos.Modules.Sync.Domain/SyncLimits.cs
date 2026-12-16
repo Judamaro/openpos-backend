@@ -14,6 +14,30 @@ public static class SyncLimits
     /// <summary>Largest allowed ticket block size.</summary>
     public const int MaxTicketBlockSize = 10_000;
 
+    /// <summary>Most hops followed along a chain of id aliases (a customer merged into one that was merged again).</summary>
+    public const int MaxAliasDepth = 8;
+
+    /// <summary>Most attempts the archived-contact release makes for one merge when the customer that finally stayed changes under the locks.</summary>
+    public const int ArchivedContactReleaseAttempts = 8;
+
+    /// <summary>Default days a resolved conflict keeps the personal data it copied (ADR 0017 section 13).</summary>
+    public const int DefaultConflictPiiRetentionDays = 90;
+
+    /// <summary>Smallest allowed retention of the personal data of conflicts, in days.</summary>
+    public const int MinConflictPiiRetentionDays = 7;
+
+    /// <summary>Largest allowed retention of the personal data of conflicts, in days.</summary>
+    public const int MaxConflictPiiRetentionDays = 3650;
+
+    /// <summary>Most conflicts the retention job redacts in one batch.</summary>
+    public const int PiiRedactionBatchSize = 200;
+
+    /// <summary>Most sale operations the repair of <c>sync_applied</c> hands to Sales at once.</summary>
+    public const int SalesBackfillBatchSize = 300;
+
+    /// <summary>Most resolved merges the one-shot release of archived customers contact walks per batch (each customer in its own transaction).</summary>
+    public const int ArchivedContactBatchSize = 200;
+
     /// <summary>Most operations a push batch may carry (OFF-02 RN-1).</summary>
     public const int MaxPushOperations = 100;
 
@@ -30,4 +54,9 @@ public static class SyncLimits
     /// <param name="size">The size.</param>
     /// <returns>True when it is between the minimum and the maximum.</returns>
     public static bool IsValidTicketBlockSize(int size) => size is >= MinTicketBlockSize and <= MaxTicketBlockSize;
+
+    /// <summary>Tells whether a retention of the personal data of conflicts is within the allowed range.</summary>
+    /// <param name="days">The retention in days.</param>
+    /// <returns>True when it is between the minimum and the maximum.</returns>
+    public static bool IsValidConflictPiiRetentionDays(int days) => days is >= MinConflictPiiRetentionDays and <= MaxConflictPiiRetentionDays;
 }

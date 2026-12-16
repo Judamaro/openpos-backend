@@ -12,6 +12,7 @@ internal sealed class OperationProcessor(
     ISaleSyncApplier sales,
     ICashSyncApplier cash,
     ICustomerDirectory customerDirectory,
+    ITerminalDirectory terminals,
     IEventBus events)
 {
     private const int MaxMergeHops = 8;
@@ -27,6 +28,14 @@ internal sealed class OperationProcessor(
     /// <returns>The outcome. A rejected outcome leaves nothing recorded: the executor rolls back and records it apart.</returns>
     public async Task<ExecutionOutcome> ApplyAsync(BatchContext batch, ValidOperation operation, CancellationToken cancellationToken)
     {
+        // First of all: the terminal row stays share-locked until the transaction ends, so a revocation waits for this operation only (ADR 0017 §12).
+        if (!await terminals.LockActiveAsync(batch.Terminal.TerminalId, cancellationToken))
+        {
+            return new ExecutionOutcome(
+                ExecutionKind.TerminalRevoked,
+                new OperationResult(operation.OpId, SyncOperationStatus.Rejected, null, null, null, new OperationError(ErrorCodes.Unauthenticated, "The terminal was revoked")));
+        }
+
         if (await store.FindOperationAsync(operation.OpId, cancellationToken) is { } existing)
         {
             // The op_id is the key of the record for the whole installation: another terminal that sends it gets neither the stored result nor the document.
@@ -68,7 +77,7 @@ internal sealed class OperationProcessor(
             conflicts.Count > 0 ? conflicts[0].Id : null,
             null);
 
-        store.Add(SyncOperation.Record(operation.OpId, batch.Terminal.TerminalId, operation.Type, applied.Value.DocumentId, result.Status, JsonSerializer.Serialize(result, SyncJson.Options), operation.ClientCreatedAt, batch.Now));
+        store.Add(SyncOperation.Record(operation.OpId, batch.Terminal.TerminalId, operation.Type, applied.Value.DocumentId, result.Status, JsonSerializer.Serialize(result, SyncJson.Options), operation.ClientCreatedAt, batch.Now, saleFlagged: operation.Type == SyncOperationTypes.SaleCompleted));
         foreach (var conflict in conflicts)
         {
             store.Add(conflict);

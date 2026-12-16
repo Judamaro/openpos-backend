@@ -11,14 +11,12 @@ internal sealed class SyncStore(SyncDbContext db, IDbSession session) : ISyncSto
     public Task<SyncOperation?> FindOperationAsync(Guid opId, CancellationToken cancellationToken) =>
         db.Operations.AsNoTracking().SingleOrDefaultAsync(operation => operation.Id == opId, cancellationToken);
 
-    private const int MaxAliasDepth = 8;
-
     /// <inheritdoc />
     public async Task<Guid?> ResolveAliasAsync(string entityType, Guid clientId, CancellationToken cancellationToken)
     {
         Guid? resolved = null;
         var current = clientId;
-        for (var hop = 0; hop < MaxAliasDepth; hop++)
+        for (var hop = 0; hop < SyncLimits.MaxAliasDepth; hop++)
         {
             var next = await db.Aliases.AsNoTracking()
                 .Where(alias => alias.EntityType == entityType && alias.ClientId == current)

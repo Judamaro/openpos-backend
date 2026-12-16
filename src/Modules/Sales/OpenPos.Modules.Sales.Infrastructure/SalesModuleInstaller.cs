@@ -43,6 +43,7 @@ public sealed class SalesModuleInstaller : IModuleInstaller
         services.AddScoped<ICouponRepository, CouponStore>();
         services.AddScoped<SaleMarketingSettlement>();
         services.AddScoped<ISaleSyncApplier, SaleSyncApplier>();
+        services.AddScoped<ISaleSyncMarker, SaleSyncMarker>();
         services.AddScoped<ReceiptBuilder>();
         services.AddScoped<ReceiptRenderer>();
 

@@ -25,6 +25,10 @@ public static class CustomerErrors
     /// <returns>SYSTEM_CUSTOMER_IMMUTABLE.</returns>
     public static Error SystemCustomerNotAnonymizable() => Error.From(ErrorCodes.SystemCustomerImmutable, detail: "The system customer cannot be anonymized");
 
+    /// <summary>The contact of the customer changed between the first read and the locks, so the operation did not lock what it needed: the caller retries.</summary>
+    /// <returns>VERSION_MISMATCH (412).</returns>
+    public static Error ContactChangedConcurrently() => Error.From(ErrorCodes.VersionMismatch, detail: "The customer was modified by someone else, retry");
+
     /// <summary>An anonymized customer cannot be edited any more.</summary>
     /// <returns>INVALID_STATE.</returns>
     public static Error AnonymizedCustomerImmutable() => Error.From(ErrorCodes.InvalidState, detail: "An anonymized customer cannot be changed");
@@ -32,6 +36,10 @@ public static class CustomerErrors
     /// <summary>The customer was merged into another one and cannot be changed.</summary>
     /// <returns>INVALID_STATE.</returns>
     public static Error ArchivedCustomerImmutable() => Error.From(ErrorCodes.InvalidState, detail: "An archived or anonymized customer cannot be changed or merged");
+
+    /// <summary>An archived customer cannot be anonymized by itself: the person is the customer it was merged into.</summary>
+    /// <returns>INVALID_STATE.</returns>
+    public static Error ArchivedCustomerNotAnonymizable() => Error.From(ErrorCodes.InvalidState, detail: "The customer was merged into another one: anonymize the customer it was merged into, which anonymizes this one too");
 
     /// <summary>The duplicate holds store credit or loyalty points, so it cannot be merged (OFF-03 RN-4).</summary>
     /// <returns>MERGE_NOT_ALLOWED.</returns>

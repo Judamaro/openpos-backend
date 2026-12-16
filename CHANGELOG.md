@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ## [0.7.0] - 2026-12-16
 
 Offline follow-ups: the decisions ADR 0017 left pending after 0.6.0 (sections 12 to 15). A revoked terminal stops a push batch already in flight, the
-personal data copied into `CUSTOMER_DUPLICATE` conflicts is redacted on anonymization and after a retention period, a late sync no longer guesses the
+personal data copied into `CUSTOMER_DUPLICATE` conflicts is redacted on anonymization and, once a conflict is resolved, after a retention period, a late sync no longer guesses the
 cash method of a legacy closed session, and offline sales are visible through the cashier's own sessions instead of the operator the terminal declared.
 Read the upgrade notes before switching from 0.6.x: the Workers and the anonymization requests must be drained in order.
 

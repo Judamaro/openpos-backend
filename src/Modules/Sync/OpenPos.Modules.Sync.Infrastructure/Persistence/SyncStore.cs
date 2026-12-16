@@ -41,13 +41,6 @@ internal sealed class SyncStore(SyncDbContext db, IDbSession session) : ISyncSto
             cancellationToken);
 
     /// <inheritdoc />
-    public async Task PointAliasAsync(string entityType, Guid clientId, Guid serverId, CancellationToken cancellationToken) =>
-        await session.ExecuteAsync(
-            "UPDATE sync.sync_id_aliases SET server_id = @serverId, updated_at = now(), version = version + 1 WHERE entity_type = @entityType AND client_id = @clientId AND server_id <> @serverId",
-            new { entityType, clientId, serverId },
-            cancellationToken);
-
-    /// <inheritdoc />
     public void Add(SyncOperation operation) => db.Operations.Add(operation);
 
     /// <inheritdoc />

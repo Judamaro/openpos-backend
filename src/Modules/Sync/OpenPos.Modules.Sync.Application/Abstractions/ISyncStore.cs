@@ -26,17 +26,6 @@ internal interface ISyncStore
     /// <returns>A task that completes when the aliases are updated.</returns>
     Task RepointAliasesAsync(string entityType, Guid fromServerId, Guid toServerId, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Points the alias whose client id is <paramref name="clientId"/> at <paramref name="serverId"/>, in the current transaction, when it points elsewhere (a merged
-    /// customer's own alias must follow the merge, or a later push with that id would reach the wrong customer). Does nothing when there is no such alias.
-    /// </summary>
-    /// <param name="entityType">The type of entity.</param>
-    /// <param name="clientId">The client id of the alias.</param>
-    /// <param name="serverId">The server id it must point at.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A task that completes when the alias is updated.</returns>
-    Task PointAliasAsync(string entityType, Guid clientId, Guid serverId, CancellationToken cancellationToken);
-
     /// <summary>Adds an operation record.</summary>
     /// <param name="operation">The record.</param>
     void Add(SyncOperation operation);

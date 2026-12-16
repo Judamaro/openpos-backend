@@ -116,6 +116,21 @@ public sealed class ResolveHandlerTests
     }
 
     [Fact]
+    public async Task A_merge_leaves_an_alias_of_the_duplicate_id_that_points_at_another_customer_as_it_is()
+    {
+        var existing = Guid.NewGuid();
+        var created = Guid.NewGuid();
+        var matchedByDocument = Guid.NewGuid();
+        var conflict = Duplicate(existing, created);
+        store.ResolveAliasAsync(SyncIdAlias.CustomerType, created, Arg.Any<CancellationToken>()).Returns(matchedByDocument);
+
+        Assert.True((await Resolve(conflict, SyncResolutions.Merge)).IsSuccess);
+
+        await store.Received(1).RepointAliasesAsync(SyncIdAlias.CustomerType, created, existing, Arg.Any<CancellationToken>());
+        store.DidNotReceive().Add(Arg.Any<SyncIdAlias>());
+    }
+
+    [Fact]
     public async Task A_refused_merge_fails_and_adds_no_alias_nor_event()
     {
         var conflict = Duplicate(Guid.NewGuid(), Guid.NewGuid());

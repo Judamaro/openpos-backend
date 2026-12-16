@@ -475,17 +475,19 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     }
 
     [Fact]
-    public async Task A_merge_points_the_own_alias_of_the_duplicate_at_the_target_even_when_it_pointed_elsewhere()
+    public async Task A_merge_leaves_an_alias_of_the_duplicate_id_that_points_at_another_customer_as_it_is()
     {
         var rig = await NewRigAsync();
         var admin = await CreateAdminClientAsync();
-        var (existing, offline, conflict) = await DuplicateAsync(rig, "+573001110016");
+        var (_, offline, conflict) = await DuplicateAsync(rig, "+573001110016");
         var other = IdOf(await OkAsync(await rig.Cashier.Client.PostAsJsonAsync("/api/v1/customers", new { full_name = "Otra" }, Json), HttpStatusCode.Created));
         await ExecuteSqlAsync("INSERT INTO sync.sync_id_aliases (entity_type, client_id, server_id, created_at, updated_at, version) VALUES ('customer', @c, @s, now(), now(), 1)", ("c", offline), ("s", other));
 
         await OkAsync(await ResolveAsync(admin, conflict, Resolution("MERGE", "Es la misma persona")));
 
-        Assert.Equal(existing, await ScalarAsync<Guid>("SELECT server_id FROM sync.sync_id_aliases WHERE client_id = @c", ("c", offline)));
+        // An offline document match reserved the id for another customer: the merge says nothing about that customer, so pushes with the id keep going there.
+        Assert.Equal(other, await ScalarAsync<Guid>("SELECT server_id FROM sync.sync_id_aliases WHERE client_id = @c", ("c", offline)));
+        Assert.Equal("ARCHIVED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
     }
 
     [Fact]

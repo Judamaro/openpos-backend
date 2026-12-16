@@ -28,8 +28,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   erases the duplicate through it. Every `MERGE` therefore also needs `customers.update` (`403 FORBIDDEN` otherwise), with a `merge_target_id` chosen by the
   caller or the default target: that one only holds a phone or e-mail the terminal typed, which does not prove it is the same person. Merges recorded before this version are taken as
   they are.
-- Resolving a conflict with `MERGE` also points the own alias of the duplicate (`client_id` = duplicate) at the merge target when it pointed at another
-  customer, so later pushes with that id reach the customer that stays. `ICustomerMerge.SetPhoneAsync` (used by `KEEP_CLIENT`) now locks the incoming phone
+- Resolving a conflict with `MERGE` leaves an alias of the duplicate's id that already points at another customer (an offline document match) as it is:
+  the merge says nothing about that customer, and pushes with the id already went there. `ICustomerMerge.SetPhoneAsync` (used by `KEEP_CLIENT`) now locks the incoming phone
   and the contact the customer holds, reloads it under the locks and answers `VERSION_MISMATCH` (retry) if the contact changed; the merge and the release
   reload the target under the row locks too.
 - A session closed before `closing_cash_method_id` existed is no longer guessed on a late sync. The Cash migration `BackfillClosingCashMethod` (forward-only,

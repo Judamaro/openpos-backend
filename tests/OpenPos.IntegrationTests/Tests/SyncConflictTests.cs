@@ -187,20 +187,22 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     // ----- resolve: CUSTOMER_DUPLICATE (RN-4) ---------------------------------------------------------------------------------
 
     [Fact]
-    public async Task A_merge_into_a_target_the_caller_chose_needs_customers_update_and_the_default_target_does_not()
+    public async Task A_merge_needs_customers_update_whether_the_caller_chose_the_target_or_took_the_default()
     {
         var rig = await NewRigAsync();
         var resolverOnly = CreateAuthenticatedClient(PermissionCodes.SyncConflictsResolve);
         var (existing, offline, conflict) = await DuplicateAsync(rig, "+573001110031");
 
-        // Choosing the target moves the contact of the duplicate to a customer nobody matched: a customer edit.
+        // Either target receives the contact of the duplicate and its later erasure: a customer edit. The default one only holds a phone the terminal typed.
         var chosen = await ResolveAsync(resolverOnly, conflict, Resolution("MERGE", "Es la misma persona", existing));
+        var byDefault = await ResolveAsync(resolverOnly, conflict, Resolution("MERGE", "Es la misma persona"));
         Assert.Equal(HttpStatusCode.Forbidden, chosen.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, byDefault.StatusCode);
         Assert.Equal("OPEN", await ScalarAsync<string>("SELECT status FROM sync.sync_conflicts WHERE id = @id", ("id", conflict)));
         Assert.Equal("ACTIVE", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
 
-        // The default target is checked against the conflict (it still holds the colliding phone), so the resolve permission is enough.
-        await OkAsync(await ResolveAsync(resolverOnly, conflict, Resolution("MERGE", "Es la misma persona")));
+        var resolver = CreateAuthenticatedClient(PermissionCodes.SyncConflictsResolve, PermissionCodes.CustomersUpdate);
+        await OkAsync(await ResolveAsync(resolver, conflict, Resolution("MERGE", "Es la misma persona")));
         Assert.Equal("ARCHIVED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
     }
 

@@ -103,6 +103,19 @@ public sealed class ResolveHandlerTests
     }
 
     [Fact]
+    public async Task A_merge_into_the_default_target_is_forbidden_without_customers_update()
+    {
+        permissions.Remove(PermissionCodes.CustomersUpdate);
+        var conflict = Duplicate(Guid.NewGuid(), Guid.NewGuid());
+
+        var result = await Resolve(conflict, SyncResolutions.Merge);
+
+        Assert.Equal(ErrorCodes.Forbidden, result.Error.Code);
+        Assert.Equal(SyncConflict.Open, conflict.Status);
+        await merge.DidNotReceiveWithAnyArgs().MergeAsync(default, default, default, default);
+    }
+
+    [Fact]
     public async Task A_refused_merge_fails_and_adds_no_alias_nor_event()
     {
         var conflict = Duplicate(Guid.NewGuid(), Guid.NewGuid());

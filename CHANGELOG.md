@@ -25,8 +25,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   into it (reached only through resolved `MERGE` conflicts, chains of any length with no depth limit, never through routing aliases), with the new contract method `ICustomerMerge.AnonymizeArchivedAsync` (audit
   `customers.customer.anonymized` with `source = merged_into_anonymized`).
 - A `MERGE` declares that both customers are the same person: it moves the contact of the duplicate to the target and a later anonymization of the target
-  erases the duplicate through it. A `MERGE` with a `merge_target_id` chosen by the caller therefore also needs `customers.update` (`403 FORBIDDEN` otherwise);
-  the default target, which must still hold the colliding phone or e-mail, needs only `sync.conflicts.resolve`. Merges recorded before this version are taken as
+  erases the duplicate through it. Every `MERGE` therefore also needs `customers.update` (`403 FORBIDDEN` otherwise), with a `merge_target_id` chosen by the
+  caller or the default target: that one only holds a phone or e-mail the terminal typed, which does not prove it is the same person. Merges recorded before this version are taken as
   they are.
 - Resolving a conflict with `MERGE` also points the own alias of the duplicate (`client_id` = duplicate) at the merge target when it pointed at another
   customer, so later pushes with that id reach the customer that stays. `ICustomerMerge.SetPhoneAsync` (used by `KEEP_CLIENT`) now locks the incoming phone
@@ -100,8 +100,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   without them (the event is then consumed and lost for the cleanup). Switch between 0.6.x and this version, in either direction, in this order: (a) stop new
   `POST /customers/{id}/anonymize` requests; (b) wait for the ones in flight to finish; (c) check that
   `SELECT count(*) FROM platform.outbox WHERE type = 'customer.anonymized' AND dispatched_at IS NULL` is 0 with only upgraded Workers running (upgrade: stop every
-  0.6.x Worker first and let an upgraded Worker dispatch the pending events; rollback: let the upgraded Workers drain before any 0.6.x Worker starts);
-  (d) only then switch the Workers and resume the requests. No 0.6.x Worker may run after an anonymization of this version commits.
+  0.6.x Worker first and let an upgraded Worker dispatch the pending events; rollback: let the upgraded Workers drain before any 0.6.x Worker starts).
+  An event that used up `Outbox__MaxAttempts` is never picked again, so the count cannot reach 0 by waiting: with only upgraded Workers running, read its
+  `last_error`, fix the cause, requeue it with `UPDATE platform.outbox SET attempts = 0, next_attempt_at = NULL WHERE type = 'customer.anonymized' AND dispatched_at IS NULL`
+  (the redaction and the cascade are idempotent) and check the count again; do not switch while it is not 0; (d) only then switch the Workers and resume the requests. No 0.6.x Worker may run after an anonymization of this version commits.
 
 ## [0.6.0] - 2026-12-14
 

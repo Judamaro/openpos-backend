@@ -401,7 +401,7 @@ need the current `ETag`, endpoints marked `Idempotency-Key` accept the header.
 | GET, POST | `/modifier-groups` | `catalog.read`, `catalog.products.update` | Modifier groups with their options (`price_delta`, optional `consumes_variant_id` and `consumes_quantity`) and `min_select`/`max_select`; `MODIFIER_CONSUMPTION_INVALID` |
 | GET, PATCH | `/modifier-groups/{id}` | `catalog.read`, `catalog.products.update` | PATCH updates name, range and options (with `id` updates, without `id` creates, absent ones are archived), `If-Match` |
 | POST | `/modifier-groups/{id}/archive`, `/restore` | `catalog.products.update` | Archived groups leave the products and the POS |
-| PUT | `/products/{id}/modifier-groups` | `catalog.products.update` | Replaces the ordered groups of a product (up to 10; `MODIFIER_GROUP_INACTIVE`) |
+| PUT | `/products/{id}/modifier-groups` | `catalog.products.update` | Replaces the ordered groups of a product (up to 10; `MODIFIER_GROUP_INACTIVE`), `If-Match` |
 | PUT | `/products/{id}/options` | `catalog.products.update` | Replaces the option axes (0 to 3, each with 1 to 50 values), product `If-Match`; the axes are fixed once defined (`OPTIONS_LOCKED`), a value used by a variant stays (`OPTION_VALUE_IN_USE`) |
 | POST | `/products/{id}/variants` | `catalog.products.create` | Adds a variant with `option_values` by axis name (`{"Talla":"M","Color":"Rojo"}`), `sku?`, `price`, `cost`, `barcodes?`, `low_stock_threshold?`; `201` with the variant and `ETag` of the variant. `VARIANT_COMBINATION_TAKEN`, `PRODUCT_HAS_NO_OPTIONS`, `VARIANT_LIMIT_EXCEEDED` (100) |
 | POST | `/products/{id}/variants/generate` | `catalog.products.create` | `{ "price", "cost" }`: creates the combinations that are missing and returns the product |

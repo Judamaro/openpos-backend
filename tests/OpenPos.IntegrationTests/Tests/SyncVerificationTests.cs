@@ -242,7 +242,7 @@ public sealed class SyncVerificationTests(OpenPosFixture fixture) : SyncTestBase
         var group = await CreatedAsync(admin, "/api/v1/modifier-groups", new { name = "Extras", min_select = 0, max_select = 3, options = new object[] { new { name = "Extra queso", price_delta = "2000.0000", consumes_variant_id = cheeseVariant, consumes_quantity = "1.000" } } });
         var optionId = group["options"]![0]!["id"]!.GetValue<Guid>();
         var burger = await CreatedAsync(admin, "/api/v1/products", new { name = "Hamburguesa", track_stock = false, variant = new { sku = "HAM-0001", price = "18000.0000", cost = "1000.0000" } });
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/products/{IdOf(burger)}/modifier-groups", new { group_ids = new[] { IdOf(group) } }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, $"/api/v1/products/{IdOf(burger)}/modifier-groups", new { group_ids = new[] { IdOf(group) } }, ETagOf(await admin.GetAsync($"/api/v1/products/{IdOf(burger)}")))).StatusCode);
         var parent = new Product(burger["variant"]!["id"]!.GetValue<Guid>(), "HAM-0001");
         var saleId = Guid.NewGuid();
         var line = new

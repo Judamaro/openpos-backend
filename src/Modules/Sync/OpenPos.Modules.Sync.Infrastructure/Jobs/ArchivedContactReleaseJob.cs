@@ -6,6 +6,7 @@ namespace OpenPos.Modules.Sync.Infrastructure.Jobs;
 /// One-shot repair for what 0.6.x left behind. It does two things before it marks its completion. First, the customers merged before a merge handed the contact of the duplicate over. Its source of truth is the resolved merges: it walks the
 /// <c>CUSTOMER_DUPLICATE</c> conflicts resolved as <c>MERGE</c> with a target (<c>entity_id</c> is the duplicate) in keyset batches by conflict id. For each one, in a transaction
 /// of its own, it finds the customer that finally stayed (the target may itself have been merged since: the resolved MERGE conflicts are followed, never the routing aliases, one hop at a time, with a visited set and no hop limit: every hop adds a new id, so a cycle is always detected and the walk always ends) and asks Customers to move the document, phone and e-mail of the archived duplicate to it and clear them from the duplicate.
+/// When a customer on the way is anonymized (0.6.x could anonymize an archived intermediate), the first one is taken instead and Customers anonymizes the duplicate: an erasure is never bypassed.
 /// Once Customers has locked both rows the destination is resolved again: a concurrent merge of the destination either committed before (its MERGE conflict is resolved, so the work is
 /// redone against the new survivor) or waits behind those locks. The contract is idempotent, so an interrupted run only repeats work.
 /// Second, the redaction backfill: customers anonymized under 0.6.x never had the personal data copied in the <c>client_version</c> of their <c>CUSTOMER_DUPLICATE</c> conflicts redacted
@@ -186,7 +187,13 @@ internal sealed class ArchivedContactReleaseJob(
     /// <summary>Releases the contact of one archived duplicate to the customer that finally stayed, in its own transaction (retried when that customer changes under the locks).</summary>
     private async Task<bool> ReleaseAsync(MergeRow merged, CancellationToken cancellationToken)
     {
-        var destination = await SurvivorAsync(merged, cancellationToken);
+        Guid? destination;
+        await using (var lookup = await unitOfWork.BeginAsync(cancellationToken: cancellationToken))
+        {
+            destination = await DestinationAsync(merged, cancellationToken);
+            await lookup.CommitAsync(cancellationToken);
+        }
+
         for (var attempt = 0; attempt < SyncLimits.ArchivedContactReleaseAttempts; attempt++)
         {
             if (destination is not { } survivor)
@@ -204,7 +211,7 @@ internal sealed class ArchivedContactReleaseJob(
             }
 
             // The rows are locked now: a merge of the destination that committed meanwhile has resolved its conflict, one that has not waits behind the locks.
-            var current = await SurvivorAsync(merged, cancellationToken);
+            var current = await DestinationAsync(merged, cancellationToken);
             if (current == destination)
             {
                 await transaction.CommitAsync(cancellationToken);
@@ -219,14 +226,33 @@ internal sealed class ArchivedContactReleaseJob(
     }
 
     /// <summary>
-    /// The customer a merge target finally is: follows the resolved MERGE conflicts (a target that was itself merged later) one hop at a time until the id has no outgoing merge.
+    /// Where the contact of the archived duplicate goes: the first anonymized customer on the path of recorded merges from its target to the customer that finally stayed,
+    /// or that customer when none is. Anonymizing a customer erases the customers merged into it (the cascade of this version), and 0.6.x could anonymize an archived
+    /// intermediate of a chain: its erasure covers the duplicate, so the contact is not handed on to the survivor past it. Customers anonymizes the archived duplicate
+    /// when the destination is anonymized. <c>null</c> on a cycle or a fork.
+    /// </summary>
+    private async Task<Guid?> DestinationAsync(MergeRow merged, CancellationToken cancellationToken)
+    {
+        if (await PathAsync(merged, cancellationToken) is not { } path)
+        {
+            return null;
+        }
+
+        var found = await customers.GetManyAsync(path, cancellationToken);
+        var anonymized = path.FirstOrDefault(id => found.TryGetValue(id, out var customer) && customer.IsAnonymized);
+        return anonymized != Guid.Empty ? anonymized : path[^1];
+    }
+
+    /// <summary>
+    /// The customers a merge target goes through, from the target to the customer it finally is: follows the resolved MERGE conflicts (a target that was itself merged later) one hop at a time until the id has no outgoing merge.
     /// Routing aliases are not followed: one can be reserved by an offline document match for an id that later became an unrelated customer. A customer is merged at most once, so more
     /// than one outgoing merge or a cycle is corrupted data and yields <c>null</c> (logged), never a guess. There is no hop limit: every hop adds a new id to the visited set, so a cycle is detected
     /// and the walk always ends.
     /// </summary>
-    private async Task<Guid?> SurvivorAsync(MergeRow merged, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<Guid>?> PathAsync(MergeRow merged, CancellationToken cancellationToken)
     {
         var current = merged.TargetId;
+        var path = new List<Guid> { current };
         var visited = new HashSet<Guid> { merged.DuplicateId, current };
         while (true)
         {
@@ -239,7 +265,7 @@ internal sealed class ArchivedContactReleaseJob(
                 cancellationToken)).ToList();
             if (next.Count == 0)
             {
-                return current;
+                return path;
             }
 
             if (next.Count > 1 || !visited.Add(next[0]))
@@ -249,6 +275,7 @@ internal sealed class ArchivedContactReleaseJob(
             }
 
             current = next[0];
+            path.Add(current);
         }
     }
 

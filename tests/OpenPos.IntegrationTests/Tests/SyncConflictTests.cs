@@ -721,6 +721,33 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     }
 
     [Fact]
+    public async Task The_one_shot_job_anonymizes_a_legacy_archived_duplicate_past_an_intermediate_anonymized_under_0_6_x_instead_of_giving_its_contact_on()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (intermediate, offline, _, document, email) = await ArchivedWithContactAsync(rig, admin, "+573001110045");
+        var final = IdOf(await OkAsync(await rig.Cashier.Client.PostAsJsonAsync("/api/v1/customers", new { full_name = "Destino final" }, Json), HttpStatusCode.Created));
+
+        // The intermediate was merged into an active customer, then anonymized as an archived customer by 0.6.x.
+        await ExecuteSqlAsync(
+            """
+            INSERT INTO sync.sync_conflicts
+            SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'entity_id', @s, 'merge_target_id', @t))).*
+              FROM sync.sync_conflicts c WHERE c.entity_id = @e
+            """,
+            ("s", intermediate), ("t", final), ("e", offline));
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ANONYMIZED', anonymized_at = now() WHERE id = @id", ("id", intermediate));
+
+        await RunArchivedContactJobAsync();
+        await ProcessOutboxAsync();
+
+        Assert.Equal("ANONYMIZED", await ScalarAsync<string>("SELECT status FROM customers.customers WHERE id = @id", ("id", offline)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND (document_number IS NOT NULL OR email IS NOT NULL OR phone_e164 IS NOT NULL)", ("id", offline)));
+        Assert.Equal(0, await ScalarAsync<long>("SELECT count(*) FROM customers.customers WHERE id = @id AND (document_number = @d OR email = @e)", ("id", final), ("d", document), ("e", email)));
+        Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_settings WHERE archived_contact_released_at IS NOT NULL"));
+    }
+
+    [Fact]
     public async Task The_one_shot_job_anonymizes_a_legacy_archived_duplicate_whose_survivor_was_already_anonymized()
     {
         var rig = await NewRigAsync();

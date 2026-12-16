@@ -687,6 +687,40 @@ public sealed class SyncConflictTests(OpenPosFixture fixture) : SyncTestBase(fix
     }
 
     [Fact]
+    public async Task The_one_shot_job_redacts_an_open_conflict_of_a_customer_merged_into_an_intermediate_anonymized_under_0_6_x()
+    {
+        var rig = await NewRigAsync();
+        var admin = await CreateAdminClientAsync();
+        var (upstream, offline, open) = await DuplicateAsync(rig, "+573001110044");
+        var intermediate = IdOf(await OkAsync(await rig.Cashier.Client.PostAsJsonAsync("/api/v1/customers", new { full_name = "Intermedio" }, Json), HttpStatusCode.Created));
+        var final = IdOf(await OkAsync(await rig.Cashier.Client.PostAsJsonAsync("/api/v1/customers", new { full_name = "Destino final" }, Json), HttpStatusCode.Created));
+
+        // The chain upstream -> intermediate -> final, recorded by resolved MERGE conflicts that were already redacted (copied from the open one), so no row the
+        // job starts from names the intermediate. 0.6.x then anonymized the archived intermediate and its Worker consumed the event without redacting.
+        foreach (var (from, to) in new[] { (upstream, intermediate), (intermediate, final) })
+        {
+            await ExecuteSqlAsync(
+                """
+                INSERT INTO sync.sync_conflicts
+                SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'entity_id', @f, 'merge_target_id', @t, 'status', 'RESOLVED',
+                        'resolution', 'MERGE', 'resolved_at', now(), 'pii_redacted_at', now()))).*
+                  FROM sync.sync_conflicts c WHERE c.id = @c
+                """,
+                ("f", from), ("t", to), ("c", open));
+        }
+
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ARCHIVED', document_type = NULL, document_number = NULL, phone_e164 = NULL, email = NULL WHERE id = @id", ("id", upstream));
+        await ExecuteSqlAsync("UPDATE customers.customers SET status = 'ANONYMIZED', anonymized_at = now() WHERE id = @id", ("id", intermediate));
+        await ExecuteSqlAsync("UPDATE sync.sync_settings SET archived_contact_released_at = NULL");
+        AssertIntact(await ConflictAsync(admin, open));
+
+        await RunArchivedContactJobAsync();
+
+        AssertRedacted(await ConflictAsync(admin, open), offline);
+        Assert.Equal(1, await ScalarAsync<long>("SELECT count(*) FROM sync.sync_settings WHERE archived_contact_released_at IS NOT NULL"));
+    }
+
+    [Fact]
     public async Task The_one_shot_job_anonymizes_a_legacy_archived_duplicate_whose_survivor_was_already_anonymized()
     {
         var rig = await NewRigAsync();

@@ -105,7 +105,8 @@ internal sealed class ArchivedContactReleaseJob(
 
     /// <summary>
     /// Redacts the conflicts of the customers anonymized before the redaction existed. Walks, in keyset batches, the distinct customer ids that the conflicts not redacted yet reference
-    /// (a malformed id in <c>server_version</c> is ignored) and redacts for the anonymized ones, each in its own transaction.
+    /// (a malformed id in <c>server_version</c> is ignored) and the customers they were merged into (resolved MERGE conflicts, any depth), and redacts for the anonymized ones, each in its own
+    /// transaction: the redaction of an anonymized customer also covers the customers merged into it.
     /// </summary>
     /// <returns>How many customers failed (their conflicts stay unredacted and the run unmarked).</returns>
     private async Task<int> RedactLegacyAsync(CancellationToken cancellationToken)
@@ -116,18 +117,29 @@ internal sealed class ArchivedContactReleaseJob(
         var redacted = 0;
         while (true)
         {
-            // CASE guarantees the cast only runs for text that is a uuid.
+            // CASE guarantees the cast only runs for text that is a uuid. The referenced customers are extended forward along the resolved MERGE conflicts:
+            // 0.6.x let an archived intermediate of a chain be anonymized, and its redaction reaches back to the customers merged into it even when the only
+            // conflicts that name it were already redacted. UNION over the id ends a cycle.
             var ids = (await session.QueryAsync<Guid>(
                 $"""
-                SELECT DISTINCT ref.id
-                  FROM sync.sync_conflicts c
-                 CROSS JOIN LATERAL (VALUES
-                        (c.entity_id),
-                        (c.merge_target_id),
-                        (CASE WHEN c.server_version ->> 'phone_customer_id' ~ {uuidPattern} THEN (c.server_version ->> 'phone_customer_id')::uuid END),
-                        (CASE WHEN c.server_version ->> 'email_customer_id' ~ {uuidPattern} THEN (c.server_version ->> 'email_customer_id')::uuid END)) AS ref(id)
-                 WHERE c.kind = 'CUSTOMER_DUPLICATE' AND c.pii_redacted_at IS NULL AND ref.id IS NOT NULL AND ref.id > @afterId
-                 ORDER BY ref.id
+                WITH RECURSIVE ref(id) AS (
+                    SELECT r.id
+                      FROM sync.sync_conflicts c
+                     CROSS JOIN LATERAL (VALUES
+                            (c.entity_id),
+                            (c.merge_target_id),
+                            (CASE WHEN c.server_version ->> 'phone_customer_id' ~ {uuidPattern} THEN (c.server_version ->> 'phone_customer_id')::uuid END),
+                            (CASE WHEN c.server_version ->> 'email_customer_id' ~ {uuidPattern} THEN (c.server_version ->> 'email_customer_id')::uuid END)) AS r(id)
+                     WHERE c.kind = 'CUSTOMER_DUPLICATE' AND c.pii_redacted_at IS NULL AND r.id IS NOT NULL
+                    UNION
+                    SELECT m.merge_target_id
+                      FROM sync.sync_conflicts m
+                      JOIN ref ON m.entity_id = ref.id
+                     WHERE m.kind = 'CUSTOMER_DUPLICATE' AND m.status = 'RESOLVED' AND m.resolution = 'MERGE' AND m.merge_target_id IS NOT NULL
+                )
+                SELECT id FROM ref
+                 WHERE id > @afterId
+                 ORDER BY id
                  LIMIT @take
                 """,
                 new { afterId, take = SyncLimits.ArchivedContactBatchSize },

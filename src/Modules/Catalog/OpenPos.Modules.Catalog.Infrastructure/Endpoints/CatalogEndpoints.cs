@@ -399,10 +399,11 @@ internal static class CatalogEndpoints
             .WithSummary("Soft-deletes a product (its SKU and barcodes become reusable)")
             .RequirePermission(PermissionCodes.CatalogProductsUpdate);
 
-        products.MapPut("/{id:guid}/modifier-groups", async (Guid id, SetModifierGroupsRequest body, IDispatcher dispatcher, CancellationToken ct) =>
-                (await dispatcher.Send(new SetProductModifierGroupsCommand(id, body.GroupIds ?? []), ct)).ToHttpResult())
-            .WithSummary("Replaces the modifier groups of a product (ordered, at most 10, only active groups: MODIFIER_GROUP_INACTIVE; MODIFIER_CONSUMPTION_INVALID when one of its variants is consumed by a modifier option) and returns the product")
-            .RequirePermission(PermissionCodes.CatalogProductsUpdate);
+        products.MapPut("/{id:guid}/modifier-groups", async (Guid id, SetModifierGroupsRequest body, ExpectedVersion version, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new SetProductModifierGroupsCommand(id, version.Value, body.GroupIds ?? []), ct)).ToHttpResult())
+            .WithSummary("Replaces the modifier groups of a product and returns the product; requires the product's If-Match, checked before anything else (ordered, at most 10, only active groups: MODIFIER_GROUP_INACTIVE; MODIFIER_CONSUMPTION_INVALID when one of its variants is consumed by a modifier option)")
+            .RequirePermission(PermissionCodes.CatalogProductsUpdate)
+            .WithIfMatch();
 
         var modifierGroups = endpoints.MapGroup("/modifier-groups").WithTags("Modifiers");
 

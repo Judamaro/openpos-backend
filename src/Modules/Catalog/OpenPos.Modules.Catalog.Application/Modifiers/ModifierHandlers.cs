@@ -37,8 +37,9 @@ public sealed record RestoreModifierGroupCommand(Guid Id) : ICommand<ModifierGro
 
 /// <summary>Replaces the modifier groups of a product (CAT-05 RN-2).</summary>
 /// <param name="ProductId">The product.</param>
+/// <param name="ExpectedVersion">The product version the caller read (<c>If-Match</c>).</param>
 /// <param name="GroupIds">The groups in presentation order, at most 10.</param>
-public sealed record SetProductModifierGroupsCommand(Guid ProductId, IReadOnlyList<Guid> GroupIds) : ICommand<ProductDto>;
+public sealed record SetProductModifierGroupsCommand(Guid ProductId, int ExpectedVersion, IReadOnlyList<Guid> GroupIds) : ICommand<ProductDto>;
 
 /// <summary>Handles the modifier group queries and commands (CAT-05).</summary>
 /// <param name="groups">The modifier group repository.</param>
@@ -222,6 +223,12 @@ internal sealed class ModifierHandlers(
         }
 
         var product = (await products.GetAsync(command.ProductId, cancellationToken))!;
+        var version = product.EnsureVersion(command.ExpectedVersion);
+        if (version.IsFailure)
+        {
+            return version.Error;
+        }
+
         var requested = command.GroupIds ?? [];
         if (requested.Count > ModifierGroup.MaxGroupsPerProduct)
         {
@@ -278,6 +285,7 @@ internal sealed class ModifierHandlers(
         }
 
         groups.AddAssignments(added);
+        unitOfWork.SetExpectedVersion(product, command.ExpectedVersion);
         unitOfWork.Touch(product);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

@@ -161,8 +161,8 @@ public sealed class CatalogModifiersTests(OpenPosFixture fixture) : ModifiersTes
         var inactive = await AssignAsync(admin, burger, first, archived);
         Assert.Equal((HttpStatusCode.Conflict, "MODIFIER_GROUP_INACTIVE"), (inactive.StatusCode, await CodeOf(inactive)));
         Assert.Equal(HttpStatusCode.BadRequest, (await AssignAsync(admin, burger, first, first)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(admin, $"/api/v1/products/{IdOf(burger)}/modifier-groups", new { group_ids = new[] { Guid.NewGuid() } }, null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await PutAsync(admin, $"/api/v1/products/{Guid.NewGuid()}/modifier-groups", new { group_ids = Array.Empty<Guid>() }, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(admin, $"/api/v1/products/{IdOf(burger)}/modifier-groups", new { group_ids = new[] { Guid.NewGuid() } }, await CurrentETagAsync(admin, burger))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await PutAsync(admin, $"/api/v1/products/{Guid.NewGuid()}/modifier-groups", new { group_ids = Array.Empty<Guid>() }, "\"1\"")).StatusCode);
 
         var many = new List<JsonNode>();
         for (var index = 0; index < 11; index++)
@@ -176,6 +176,45 @@ public sealed class CatalogModifiersTests(OpenPosFixture fixture) : ModifiersTes
         var replaced = await ReadAsync(await AssignAsync(admin, burger, first));
         Assert.Equal(["Término"], replaced["modifier_groups"]!.AsArray().Select(node => node!["name"]!.GetValue<string>()));
         Assert.Empty((await ReadAsync(await AssignAsync(admin, burger)))["modifier_groups"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Assigning_groups_requires_the_current_product_version_and_a_real_change_moves_it()
+    {
+        var admin = await CreateAdminClientAsync();
+        var burger = await CreateProductAsync(admin, "Hamburguesa", sku: "HAM-0001");
+        var first = await CreateGroupAsync(admin, "Término", 1, 1, Option("Medio", "0.0000"));
+        var second = await CreateGroupAsync(admin, "Extras", 0, 2, Option("Queso", "2000.0000"));
+        var archived = await CreateGroupAsync(admin, "Viejo", 0, 1, Option("X", "0.0000"));
+        await admin.PostAsync($"/api/v1/modifier-groups/{IdOf(archived)}/archive", null);
+        var v1 = await CurrentETagAsync(admin, burger);
+        var before = (await ReadAsync(await admin.GetAsync($"/api/v1/products/{IdOf(burger)}")))["version"]!.GetValue<int>();
+
+        Assert.Equal(HttpStatusCode.PreconditionRequired, (await AssignAtAsync(admin, burger, null, first)).StatusCode);
+
+        var ok = await AssignAtAsync(admin, burger, v1, first);
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var etag = ETagOf(ok);
+        var body = await ReadAsync(ok);
+        Assert.True(body["version"]!.GetValue<int>() > before);
+        Assert.Equal($"\"{body["version"]!.GetValue<int>()}\"", etag);
+        Assert.NotEqual(v1, etag);
+
+        async Task AssertStaleAsync(params JsonNode[] groups)
+        {
+            var stale = await AssignAtAsync(admin, burger, v1, groups);
+            Assert.Equal((HttpStatusCode.PreconditionFailed, "VERSION_MISMATCH"), (stale.StatusCode, await CodeOf(stale)));
+        }
+
+        await AssertStaleAsync(second);
+        await AssertStaleAsync(first);
+        await AssertStaleAsync(first, archived);
+        var unknown = await PutAsync(admin, $"/api/v1/products/{IdOf(burger)}/modifier-groups", new { group_ids = new[] { Guid.NewGuid() } }, v1);
+        Assert.Equal((HttpStatusCode.PreconditionFailed, "VERSION_MISMATCH"), (unknown.StatusCode, await CodeOf(unknown)));
+
+        var read = await admin.GetAsync($"/api/v1/products/{IdOf(burger)}");
+        Assert.Equal(etag, ETagOf(read));
+        Assert.Equal(["Término"], (await ReadAsync(read))["modifier_groups"]!.AsArray().Select(node => node!["name"]!.GetValue<string>()));
     }
 
     [Fact]

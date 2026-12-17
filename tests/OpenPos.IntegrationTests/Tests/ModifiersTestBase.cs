@@ -13,8 +13,14 @@ public abstract class ModifiersTestBase(OpenPosFixture fixture) : ReportingTestB
     protected async Task<JsonNode> CreateGroupAsync(HttpClient admin, string name, int min, int max, params object[] options) =>
         await CreatedAsync(admin, "/api/v1/modifier-groups", GroupBody(name, min, max, options));
 
-    protected Task<HttpResponseMessage> AssignAsync(HttpClient admin, JsonNode product, params JsonNode[] groups) =>
-        PutAsync(admin, $"/api/v1/products/{IdOf(product)}/modifier-groups", new { group_ids = groups.Select(IdOf).ToArray() }, null);
+    /// <summary>Assigns the groups sending the current <c>ETag</c> of the product as <c>If-Match</c>.</summary>
+    protected async Task<HttpResponseMessage> AssignAsync(HttpClient admin, JsonNode product, params JsonNode[] groups) =>
+        await AssignAtAsync(admin, product, await CurrentETagAsync(admin, product), groups);
+
+    protected Task<HttpResponseMessage> AssignAtAsync(HttpClient admin, JsonNode product, string? version, params JsonNode[] groups) =>
+        PutAsync(admin, $"/api/v1/products/{IdOf(product)}/modifier-groups", new { group_ids = groups.Select(IdOf).ToArray() }, version);
+
+    protected async Task<string> CurrentETagAsync(HttpClient admin, JsonNode product) => ETagOf(await admin.GetAsync($"/api/v1/products/{IdOf(product)}"));
 
     protected static Guid VariantOf(JsonNode product) => product["variant"]!["id"]!.GetValue<Guid>();
 

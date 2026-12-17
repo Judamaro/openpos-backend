@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- `PUT /products/{id}/modifier-groups` now requires the product's `If-Match`: `428 PRECONDITION_REQUIRED` without it and `412 VERSION_MISMATCH` when it is stale,
+  checked before any other validation, so two editors can no longer overwrite each other's assignments silently. This is incompatible for clients that did not
+  send it; the response carries the new product version in the body and in the `ETag`.
+
 ## [0.7.0] - 2026-12-16
 
 Offline follow-ups: the decisions ADR 0017 left pending after 0.6.0 (sections 12 to 15). A revoked terminal stops a push batch already in flight, the

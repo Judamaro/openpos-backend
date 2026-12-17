@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
+Concurrency fix in the catalog: replacing the modifier groups of a product now takes part in the product's optimistic concurrency, so two editors
+can no longer overwrite each other's assignments silently. Breaking for clients that call `PUT /products/{id}/modifier-groups` without `If-Match`.
+No migrations.
+
 ### Changed
 
 - `PUT /products/{id}/modifier-groups` now requires the product's `If-Match`: `428 PRECONDITION_REQUIRED` without it and `412 VERSION_MISMATCH` when it is stale,
@@ -542,7 +548,8 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The rate limiter stops writing to the database once a client has used its requests of the minute, and the in-memory store keys its counters by window.
 - A card brand of a payment must be exactly one brand name (`VISA,AMEX` and `1` are rejected).
 
-[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.4.0...v0.5.0

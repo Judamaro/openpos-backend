@@ -41,6 +41,7 @@ public sealed record SessionMethodTotalDto(
 /// <summary>A cash session with its live summary (CAJ-01 <c>GET /cash-sessions/{id}</c>).</summary>
 /// <param name="Id">The id.</param>
 /// <param name="RegisterId">The register.</param>
+/// <param name="RegisterName">The current name of the register; null when it cannot be resolved.</param>
 /// <param name="BranchId">The branch.</param>
 /// <param name="Number">The sequential number.</param>
 /// <param name="Status">The status.</param>
@@ -77,6 +78,7 @@ public sealed record SessionMethodTotalDto(
 public sealed record CashSessionDto(
     Guid Id,
     Guid RegisterId,
+    string? RegisterName,
     Guid BranchId,
     long Number,
     SessionStatus Status,

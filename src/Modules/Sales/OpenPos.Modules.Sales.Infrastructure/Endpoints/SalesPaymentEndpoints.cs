@@ -64,8 +64,8 @@ internal static class SalesPaymentEndpoints
         endpoints.MapGet("/settings/sales", async (IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Query(new GetSalesSettingsQuery(), ct)).ToHttpResult())
             .WithTags("Sales")
-            .WithSummary("The sales settings: layaway_min_deposit_percent (default 20) and layaway_days (default 30)")
-            .RequirePermission(PermissionCodes.SettingsPaymentsManage);
+            .WithSummary("The sales settings: layaway_min_deposit_percent (default 20) and layaway_days (default 30). Readable with sales.create (the POS shows the minimum deposit before a layaway) or settings.payments.manage")
+            .RequireAnyPermission(PermissionCodes.SettingsPaymentsManage, PermissionCodes.SalesCreate);
 
         endpoints.MapPatch("/settings/sales", async (SalesSettingsRequest body, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new UpdateSalesSettingsCommand(body.LayawayMinDepositPercent, body.LayawayDays), ct)).ToHttpResult())

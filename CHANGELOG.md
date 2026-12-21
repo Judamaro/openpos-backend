@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- `register_name` (string, nullable) in the cash session (`CashSessionDto`): the current name of the register, in `GET /registers/{id}/current-session`,
+  the opening of a session and every other response that returns the session. It comes from the Organization contracts and is `null` when the register cannot be
+  resolved, never an error. Permissions are unchanged (cashiers still cannot read `/registers`), so the POS no longer depends on the last receipt for the name.
+  Compatible with current clients; no migrations.
 - Releasing a cash session without closing it: `POST /registers/{id}/current-session/release` frees the OPEN session of a register from its cashier, and
   `POST /cash-sessions/{id}/claim` lets a cashier of that register take it and sell in it, so a till left open by someone else is no longer stuck until it is
   closed. Releasing needs the new sensitive permission `cash.session.release`, granted to the administrator only (a cashier can ask an admin for an
@@ -18,6 +22,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- `GET /settings/sales` can now be read with `sales.create` as well as `settings.payments.manage`, so a cashier sees `layaway_min_deposit_percent` and
+  `layaway_days` before starting a layaway instead of learning the minimum from `DEPOSIT_TOO_LOW`. `PATCH /settings/sales` still requires
+  `settings.payments.manage`; the response is unchanged. Nobody loses access and there are no migrations.
 - Only the holder of a session sells in it (or anyone, when it is shared), not its opener; a released session refuses sales with `403 FORBIDDEN`
   (`CASH_SESSION_RELEASED`) until someone takes it.
 

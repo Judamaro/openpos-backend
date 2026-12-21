@@ -15,6 +15,7 @@ internal sealed class SessionViewBuilder(
     IPaymentMethodRepository methods,
     IBusinessSettingsReader business,
     IUserDirectory users,
+    IBranchDirectory branches,
     CashSessionAccess access)
 {
     /// <summary>Loads the ledger of a session.</summary>
@@ -37,6 +38,7 @@ internal sealed class SessionViewBuilder(
         var hidden = !access.CanSeeExpected(session);
         var currency = (await business.GetAsync(cancellationToken))?.BaseCurrency ?? string.Empty;
         var names = await users.GetManyAsync([session.OpenedBy, .. new[] { session.ClosedBy, session.ApprovedBy }.OfType<Guid>()], cancellationToken);
+        var register = await branches.GetRegisterAsync(session.RegisterId, cancellationToken);
         var totals = await MethodTotalsAsync(session, view, hidden, cancellationToken);
 
         // The expected cash of a closed session is the stored snapshot (the ledger also holds the closing's vault drop by then).
@@ -56,6 +58,7 @@ internal sealed class SessionViewBuilder(
         return new CashSessionDto(
             session.Id,
             session.RegisterId,
+            register?.Name,
             session.BranchId,
             session.Number,
             session.Status,

@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- `register_name` (string, nullable) in the cash session (`CashSessionDto`): the current name of the register, in `GET /registers/{id}/current-session`,
+  the opening of a session and every other response that returns the session. It comes from the Organization contracts and is `null` when the register cannot be
+  resolved, never an error. Permissions are unchanged (cashiers still cannot read `/registers`), so the POS no longer depends on the last receipt for the name.
+  Compatible with current clients; no migrations.
+
 ### Changed
 
 - `GET /settings/sales` can now be read with `sales.create` as well as `settings.payments.manage`, so a cashier sees `layaway_min_deposit_percent` and

@@ -208,7 +208,7 @@ internal static class CashEndpoints
                             body.Note,
                             key.Value),
                         ct)).ToCreatedResult(value => $"/api/v1/cash-sessions/{value.Id}"))
-            .WithSummary("Opens the cash session of a register with its float (SESSION_ALREADY_OPEN with the existing id, BREAKDOWN_MISMATCH, OPENING_NOTE_REQUIRED)")
+            .WithSummary("Opens the cash session of a register with its float; the session carries register_name (SESSION_ALREADY_OPEN with the existing id, BREAKDOWN_MISMATCH, OPENING_NOTE_REQUIRED)")
             .RequirePermission(PermissionCodes.CashSessionOpen)
             .WithIdempotencyKey();
 
@@ -220,7 +220,7 @@ internal static class CashEndpoints
         endpoints.MapGet("/registers/{id:guid}/current-session", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Query(new GetCurrentSessionQuery(id), ct)).ToHttpResult())
             .WithTags("Cash sessions")
-            .WithSummary("The OPEN or CLOSING session of a register; 404 with the suggested float when there is none")
+            .WithSummary("The OPEN or CLOSING session of a register, with the current register_name (null when it cannot be resolved); 404 with the suggested float when there is none")
             .RequirePermission(PermissionCodes.CashSessionReadOwn);
 
         sessions.MapPost("/{id:guid}/start-closing", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>

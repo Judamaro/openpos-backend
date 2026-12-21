@@ -26,6 +26,37 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
     }
 
     [Fact]
+    public async Task The_session_carries_the_register_name_for_a_cashier_of_a_register_that_never_sold()
+    {
+        var cashier = await CreateCashierClientAsync();
+        var admin = await CreateAdminClientAsync();
+        var register = await GetOkAsync(admin, $"/api/v1/registers/{cashier.RegisterId}");
+
+        var opened = await OpenAsync(cashier.Client, cashier.RegisterId);
+        var current = await GetOkAsync(cashier.Client, $"/api/v1/registers/{cashier.RegisterId}/current-session");
+
+        Assert.False(string.IsNullOrEmpty(register["name"]!.GetValue<string>()));
+        Assert.Equal(register["name"]!.GetValue<string>(), opened["register_name"]!.GetValue<string>());
+        Assert.Equal(register["name"]!.GetValue<string>(), current["register_name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Current_session_returns_the_new_name_after_the_register_is_renamed()
+    {
+        var cashier = await CreateCashierClientAsync();
+        var admin = await CreateAdminClientAsync();
+        await OpenAsync(cashier.Client, cashier.RegisterId);
+        var register = await GetOkAsync(admin, $"/api/v1/registers/{cashier.RegisterId}");
+        var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/registers/{cashier.RegisterId}") { Content = JsonContent.Create(new { name = "Caja renombrada" }, options: Json) };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{register["version"]!.GetValue<int>()}\"");
+        await OkAsync(await admin.SendAsync(request));
+
+        var current = await GetOkAsync(cashier.Client, $"/api/v1/registers/{cashier.RegisterId}/current-session");
+
+        Assert.Equal("Caja renombrada", current["register_name"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Opening_publishes_the_event_and_is_audited()
     {
         var cashier = await CreateCashierClientAsync();

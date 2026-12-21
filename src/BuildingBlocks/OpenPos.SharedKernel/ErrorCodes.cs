@@ -146,6 +146,12 @@ public static class ErrorCodes
     /// <summary>Error code <c>SESSION_NOT_OPEN</c> (session not open); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string SessionNotOpen = "SESSION_NOT_OPEN";
 
+    /// <summary>Error code <c>SESSION_ALREADY_RELEASED</c> (the session has no cashier already); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SessionAlreadyReleased = "SESSION_ALREADY_RELEASED";
+
+    /// <summary>Error code <c>SESSION_NOT_RELEASED</c> (the session still has a cashier: it cannot be taken); maps to <see cref="ErrorType.Conflict"/>.</summary>
+    public const string SessionNotReleased = "SESSION_NOT_RELEASED";
+
     /// <summary>Error code <c>CUSTOMER_DUPLICATE</c> (customer duplicate); maps to <see cref="ErrorType.Conflict"/>.</summary>
     public const string CustomerDuplicate = "CUSTOMER_DUPLICATE";
 
@@ -607,6 +613,8 @@ public static class ErrorCodes
         [NotDeclared] = ErrorType.Conflict,
         [InsufficientCash] = ErrorType.Conflict,
         [SessionNotOpen] = ErrorType.Conflict,
+        [SessionAlreadyReleased] = ErrorType.Conflict,
+        [SessionNotReleased] = ErrorType.Conflict,
         [CustomerDuplicate] = ErrorType.Conflict,
         [SystemCustomerImmutable] = ErrorType.Conflict,
         [TaxProfileInUse] = ErrorType.Conflict,

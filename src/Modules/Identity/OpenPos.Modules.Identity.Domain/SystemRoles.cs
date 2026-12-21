@@ -28,6 +28,7 @@ public static class SystemRoles
         SettingsBusinessUpdate, SettingsTaxesManage, SettingsBranchesManage, SettingsPaymentsManage, SettingsPrintingManage, SettingsSecurityManage,
         UsersCreate, UsersUpdate, RolesRead, RolesManage,
         CustomersDelete,
+        CashSessionRelease,
         ReportsMarginRead,
         FiscalManage,
         IntegrationsApiKeysManage, IntegrationsWebhooksManage, PluginsManage,

@@ -47,7 +47,8 @@ internal sealed class CashSyncApplier(
             session.OpenedBy,
             Enum.Parse<CashSessionState>(session.Status.ToString()),
             session.AllowShared,
-            session.OpenedAt);
+            session.OpenedAt,
+            session.HolderId);
     }
 
     /// <inheritdoc />

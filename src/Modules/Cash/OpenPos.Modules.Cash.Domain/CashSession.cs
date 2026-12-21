@@ -28,6 +28,15 @@ public sealed class CashSession : AggregateRoot<Guid>
     /// <summary>Gets the user that opened the session.</summary>
     public Guid OpenedBy { get; private set; }
 
+    /// <summary>
+    /// Gets the cashier the session belongs to now: the opener until someone releases it, <c>null</c> while it is released, then whoever takes it.
+    /// Only the holder (or a cashier of a shared session) sells in it; <see cref="OpenedBy"/> stays the opener for the Z report and the history.
+    /// </summary>
+    public Guid? HolderId { get; private set; }
+
+    /// <summary>Gets whether the session is released: OPEN with no cashier, waiting for someone to take it.</summary>
+    public bool IsReleased => Status == SessionStatus.Open && HolderId is null;
+
     /// <summary>Gets when the session was opened.</summary>
     public DateTimeOffset OpenedAt { get; private set; }
 
@@ -167,6 +176,7 @@ public sealed class CashSession : AggregateRoot<Guid>
             Number = number,
             Status = SessionStatus.Open,
             OpenedBy = openedBy,
+            HolderId = openedBy,
             OpenedAt = now,
             OpeningFloat = openingFloat,
             OpeningBreakdown = breakdown,
@@ -192,6 +202,43 @@ public sealed class CashSession : AggregateRoot<Guid>
         Status = SessionStatus.Closing;
         ClosingStartedAt = now;
         ClosingStartedBy = by;
+        return Result.Success();
+    }
+
+    /// <summary>Frees the OPEN session from its cashier without closing it, so another cashier of the register can take it with <see cref="Claim"/>.</summary>
+    /// <returns>Success, SESSION_NOT_OPEN or SESSION_ALREADY_RELEASED.</returns>
+    public Result Release()
+    {
+        if (Status != SessionStatus.Open)
+        {
+            return CashSessionErrors.NotOpen(Status);
+        }
+
+        if (HolderId is null)
+        {
+            return CashSessionErrors.AlreadyReleased();
+        }
+
+        HolderId = null;
+        return Result.Success();
+    }
+
+    /// <summary>A cashier takes a released session and sells in it from now on.</summary>
+    /// <param name="by">The user that takes the session.</param>
+    /// <returns>Success, SESSION_NOT_OPEN or SESSION_NOT_RELEASED.</returns>
+    public Result Claim(Guid by)
+    {
+        if (Status != SessionStatus.Open)
+        {
+            return CashSessionErrors.NotOpen(Status);
+        }
+
+        if (HolderId is not null)
+        {
+            return CashSessionErrors.NotReleased();
+        }
+
+        HolderId = by;
         return Result.Success();
     }
 

@@ -125,6 +125,9 @@ public static class PermissionCodes
     /// <summary>Permission <c>cash.session.read_own</c> of the Annex A catalog.</summary>
     public const string CashSessionReadOwn = "cash.session.read_own";
 
+    /// <summary>Permission <c>cash.session.release</c> (free an open session from its cashier without closing it, so another cashier can take it; sensitive).</summary>
+    public const string CashSessionRelease = "cash.session.release";
+
     /// <summary>Permission <c>cash.movement.create</c> of the Annex A catalog.</summary>
     public const string CashMovementCreate = "cash.movement.create";
 
@@ -276,6 +279,7 @@ public static class PermissionCodes
         CashSessionClose,
         CashSessionUseShared,
         CashSessionReadOwn,
+        CashSessionRelease,
         CashMovementCreate,
         CashMovementApprove,
         CashDifferenceApprove,
@@ -327,6 +331,7 @@ public static class PermissionCodes
         SalesVoid,
         SalesVoidClosedSession,
         SalesLayawayCancel,
+        CashSessionRelease,
         CashMovementApprove,
         CashDifferenceApprove,
         CustomersDelete,

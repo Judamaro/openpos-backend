@@ -11,6 +11,7 @@ internal sealed class CashSessionConfiguration : IEntityTypeConfiguration<CashSe
         b.Ignore(entity => entity.DomainEvents);
         b.Ignore(entity => entity.IsDeclared);
         b.Ignore(entity => entity.IsOpen);
+        b.Ignore(entity => entity.IsReleased);
         b.Property(entity => entity.Status).HasUpperSnakeConversion(20);
         b.Property(entity => entity.OpeningFloat).HasColumnType("numeric(19,4)");
         b.Property(entity => entity.OpeningBreakdown).HasColumnType("jsonb").HasConversion(new BreakdownConverter());

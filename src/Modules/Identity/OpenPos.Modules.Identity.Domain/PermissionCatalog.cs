@@ -47,6 +47,7 @@ public static class PermissionCatalog
         [PermissionCodes.CashSessionClose] = "Close a cash session",
         [PermissionCodes.CashSessionUseShared] = "Sell on a cash session opened by someone else",
         [PermissionCodes.CashSessionReadOwn] = "Read own cash sessions",
+        [PermissionCodes.CashSessionRelease] = "Release a cash session so another cashier can take it, without closing it",
         [PermissionCodes.CashMovementCreate] = "Register cash in and out movements",
         [PermissionCodes.CashMovementApprove] = "Approve cash movements",
         [PermissionCodes.CashDifferenceApprove] = "Approve cash differences",

@@ -11,6 +11,7 @@ namespace OpenPos.Modules.Cash.Contracts;
 /// <param name="Status">The state of the session.</param>
 /// <param name="AllowShared">Whether other cashiers may sell in the session.</param>
 /// <param name="OpenedAt">When the session was opened.</param>
+/// <param name="HolderId">The cashier the session belongs to now (who sells in it), or <c>null</c> while it is released.</param>
 public sealed record CashSessionInfo(
     Guid Id,
     Guid RegisterId,
@@ -19,4 +20,5 @@ public sealed record CashSessionInfo(
     Guid OpenedBy,
     CashSessionState Status,
     bool AllowShared,
-    DateTimeOffset OpenedAt);
+    DateTimeOffset OpenedAt,
+    Guid? HolderId);

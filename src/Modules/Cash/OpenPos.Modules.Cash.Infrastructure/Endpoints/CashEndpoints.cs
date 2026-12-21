@@ -223,6 +223,18 @@ internal static class CashEndpoints
             .WithSummary("The OPEN or CLOSING session of a register; 404 with the suggested float when there is none")
             .RequirePermission(PermissionCodes.CashSessionReadOwn);
 
+        endpoints.MapPost("/registers/{id:guid}/current-session/release", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ReleaseCashSessionCommand(id), ct)).ToHttpResult())
+            .WithTags("Cash sessions")
+            .WithSummary("Frees the OPEN session of the register from its cashier without closing it, so another cashier can take it; needs cash.session.release (X-Override-Token). SESSION_NOT_OPEN, SESSION_ALREADY_RELEASED")
+            .RequirePermission(PermissionCodes.CashSessionReadOwn)
+            .RequiresHandlerPermission(PermissionCodes.CashSessionRelease);
+
+        sessions.MapPost("/{id:guid}/claim", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
+                (await dispatcher.Send(new ClaimCashSessionCommand(id), ct)).ToHttpResult())
+            .WithSummary("The caller takes a released session of its register and sells in it from now on. SESSION_NOT_RELEASED")
+            .RequirePermission(PermissionCodes.CashSessionOpen);
+
         sessions.MapPost("/{id:guid}/start-closing", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
                 (await dispatcher.Send(new StartClosingCommand(id), ct)).ToHttpResult())
             .WithSummary("OPEN to CLOSING: new sales are rejected from now on (CASH_SESSION_CLOSED)")

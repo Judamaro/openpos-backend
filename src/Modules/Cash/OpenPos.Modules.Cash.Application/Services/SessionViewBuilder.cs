@@ -36,7 +36,7 @@ internal sealed class SessionViewBuilder(
         var view = await LoadLedgerAsync(session, cancellationToken);
         var hidden = !access.CanSeeExpected(session);
         var currency = (await business.GetAsync(cancellationToken))?.BaseCurrency ?? string.Empty;
-        var names = await users.GetManyAsync([session.OpenedBy, .. new[] { session.ClosedBy, session.ApprovedBy }.OfType<Guid>()], cancellationToken);
+        var names = await users.GetManyAsync([session.OpenedBy, .. new[] { session.HolderId, session.ClosedBy, session.ApprovedBy }.OfType<Guid>()], cancellationToken);
         var totals = await MethodTotalsAsync(session, view, hidden, cancellationToken);
 
         // The expected cash of a closed session is the stored snapshot (the ledger also holds the closing's vault drop by then).
@@ -62,6 +62,8 @@ internal sealed class SessionViewBuilder(
             session.OpenedBy,
             names.TryGetValue(session.OpenedBy, out var opener) ? opener.FullName : null,
             session.OpenedAt,
+            session.HolderId,
+            session.HolderId is { } holder && names.TryGetValue(holder, out var holderName) ? holderName.FullName : null,
             session.OpeningFloat,
             Format(session.OpeningBreakdown),
             session.SuggestedFloat,

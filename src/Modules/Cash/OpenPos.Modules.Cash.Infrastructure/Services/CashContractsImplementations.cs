@@ -20,6 +20,8 @@ internal sealed class SessionGatewayRow
 
     public DateTime OpenedAt { get; set; }
 
+    public Guid? HolderId { get; set; }
+
     public CashSessionInfo ToInfo() => new(
         Id,
         RegisterId,
@@ -28,7 +30,8 @@ internal sealed class SessionGatewayRow
         OpenedBy,
         Enum.Parse<CashSessionState>(Status, ignoreCase: true),
         AllowShared,
-        new DateTimeOffset(DateTime.SpecifyKind(OpenedAt, DateTimeKind.Utc), TimeSpan.Zero));
+        new DateTimeOffset(DateTime.SpecifyKind(OpenedAt, DateTimeKind.Utc), TimeSpan.Zero),
+        HolderId);
 }
 
 /// <summary><see cref="ICashSessionProbe"/>: a plain read in the caller's transaction.</summary>
@@ -58,7 +61,7 @@ internal sealed class CashSessionDirectory(IDbSession session) : ICashSessionDir
 /// <summary><see cref="ICashSessionGateway"/>: the session row is locked <c>FOR SHARE</c> in the caller's transaction.</summary>
 internal sealed class CashSessionGateway(IDbSession session) : ICashSessionGateway
 {
-    private const string Columns = "id, register_id, branch_id, number, opened_by, status, allow_shared, opened_at";
+    private const string Columns = "id, register_id, branch_id, number, opened_by, status, allow_shared, opened_at, holder_id";
 
     public async Task<CashSessionInfo?> GetOpenSessionForRegisterAsync(Guid registerId, CancellationToken cancellationToken = default)
     {
@@ -96,7 +99,13 @@ internal sealed class CashSessionGateway(IDbSession session) : ICashSessionGatew
             return Error.From(ErrorCodes.CashSessionClosed, detail: $"The cash session is {info.Status.ToString().ToUpperInvariant()}");
         }
 
-        if (cashierId != info.OpenedBy && !(info.AllowShared && canUseSharedSessions))
+        // Only its holder sells in a session (or anyone, when it is shared); a released one waits for someone to take it.
+        if (info.HolderId is null)
+        {
+            return Error.From(ErrorCodes.Forbidden, detail: "CASH_SESSION_RELEASED");
+        }
+
+        if (cashierId != info.HolderId && !(info.AllowShared && canUseSharedSessions))
         {
             return Error.From(ErrorCodes.Forbidden, detail: PermissionCodes.CashSessionUseShared);
         }

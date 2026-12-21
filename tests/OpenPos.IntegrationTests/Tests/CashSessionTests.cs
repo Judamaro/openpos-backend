@@ -395,4 +395,70 @@ public sealed class CashSessionTests(OpenPosFixture fixture) : CashTestBase(fixt
 
         Assert.True((await EnsureCanSellAsync(id, other.User.Id, canUseShared: true)).IsFailure);
     }
+
+    // ----- releasing a session without closing it ----------------------------------------------------------------------------
+
+    private Task<HttpResponseMessage> ReleaseAsync(HttpClient client, Guid registerId, string? overrideToken = null) =>
+        PostAsync(client, $"/api/v1/registers/{registerId}/current-session/release", overrideToken: overrideToken);
+
+    [Fact]
+    public async Task An_admin_releases_the_session_and_another_cashier_takes_it_and_sells()
+    {
+        var owner = await CreateCashierClientAsync();
+        var other = await CreateCashierClientAsync();
+        var admin = await CreateAdminClientAsync();
+        var id = IdOf(await OpenAsync(owner.Client, owner.RegisterId));
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(other.Client, $"/api/v1/registers/{owner.RegisterId}/current-session")).StatusCode);
+
+        var released = await OkAsync(await ReleaseAsync(admin, owner.RegisterId));
+
+        Assert.Equal("OPEN", released["status"]!.GetValue<string>());
+        Assert.Null(released["holder_id"]);
+        Assert.Equal(owner.User.Id, released["opened_by"]!.GetValue<Guid>());
+        Assert.Equal(1, await AuditCountAsync("cash.session.released"));
+        Assert.Equal("FORBIDDEN", (await EnsureCanSellAsync(id, owner.User.Id)).Error.Code);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(other.Client, $"/api/v1/registers/{owner.RegisterId}/current-session")).StatusCode);
+
+        var claimed = await OkAsync(await PostAsync(other.Client, $"/api/v1/cash-sessions/{id}/claim"));
+
+        Assert.Equal(other.User.Id, claimed["holder_id"]!.GetValue<Guid>());
+        Assert.Equal($"Test cajero {other.User.Username}", claimed["holder_name"]!.GetValue<string>());
+        Assert.True((await EnsureCanSellAsync(id, other.User.Id)).IsSuccess);
+        Assert.Equal("FORBIDDEN", (await EnsureCanSellAsync(id, owner.User.Id)).Error.Code);
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_NOT_RELEASED"), await FailureAsync(await PostAsync(owner.Client, $"/api/v1/cash-sessions/{id}/claim")));
+        Assert.Equal(1, await AuditCountAsync("cash.session.claimed"));
+    }
+
+    [Fact]
+    public async Task A_cashier_or_a_supervisor_cannot_release_a_session_without_the_permission_of_an_admin()
+    {
+        var owner = await CreateCashierClientAsync();
+        var other = await CreateCashierClientAsync();
+        var (supervisor, _) = await CreateSupervisorClientAsync();
+        var adminWithPin = await CreateUserAsync("admin");
+        await OpenAsync(owner.Client, owner.RegisterId);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await ReleaseAsync(other.Client, owner.RegisterId)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ReleaseAsync(supervisor, owner.RegisterId)).StatusCode);
+
+        var token = await RequestOverrideAsync(other.Client, adminWithPin.Username, adminWithPin.Pin!, PermissionCodes.CashSessionRelease);
+        var released = await OkAsync(await ReleaseAsync(other.Client, owner.RegisterId, token));
+
+        Assert.Null(released["holder_id"]);
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_ALREADY_RELEASED"), await FailureAsync(await ReleaseAsync(await CreateAdminClientAsync(), owner.RegisterId)));
+    }
+
+    [Fact]
+    public async Task A_closing_session_or_a_register_without_one_cannot_be_released()
+    {
+        var owner = await CreateCashierClientAsync();
+        var admin = await CreateAdminClientAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await ReleaseAsync(admin, owner.RegisterId)).StatusCode);
+
+        var id = IdOf(await OpenAsync(owner.Client, owner.RegisterId));
+        await StartClosingAsync(owner.Client, id);
+
+        Assert.Equal((HttpStatusCode.Conflict, "SESSION_NOT_OPEN"), await FailureAsync(await ReleaseAsync(admin, owner.RegisterId)));
+    }
 }

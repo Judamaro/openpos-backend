@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Releasing a cash session without closing it: `POST /registers/{id}/current-session/release` frees the OPEN session of a register from its cashier, and
+  `POST /cash-sessions/{id}/claim` lets a cashier of that register take it and sell in it, so a till left open by someone else is no longer stuck until it is
+  closed. Releasing needs the new sensitive permission `cash.session.release`, granted to the administrator only (a cashier can ask an admin for an
+  override); it answers `409 SESSION_NOT_OPEN` or `409 SESSION_ALREADY_RELEASED`, and claiming one that has a cashier `409 SESSION_NOT_RELEASED`.
+  Sessions carry `holder_id` and `holder_name` (`null` while released); `opened_by` stays the opener for the Z report. Both actions are audited
+  (`cash.session.released`, `cash.session.claimed`). Migration `CashSessionHolder` adds `cash.cash_sessions.holder_id`, filled with the opener.
+
+### Changed
+
+- Only the holder of a session sells in it (or anyone, when it is shared), not its opener; a released session refuses sales with `403 FORBIDDEN`
+  (`CASH_SESSION_RELEASED`) until someone takes it.
+
 ## [0.8.0] - 2026-12-17
 
 Concurrency fix in the catalog: replacing the modifier groups of a product now takes part in the product's optimistic concurrency, so two editors

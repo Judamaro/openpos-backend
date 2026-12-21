@@ -67,6 +67,8 @@
   <data name="NOT_DECLARED" xml:space="preserve"><value>El conteo de caja no ha sido declarado</value></data>
   <data name="INSUFFICIENT_CASH" xml:space="preserve"><value>Efectivo insuficiente en caja</value></data>
   <data name="SESSION_NOT_OPEN" xml:space="preserve"><value>La caja no está abierta</value></data>
+  <data name="SESSION_ALREADY_RELEASED" xml:space="preserve"><value>La caja ya está liberada</value></data>
+  <data name="SESSION_NOT_RELEASED" xml:space="preserve"><value>La caja tiene un cajero: no se puede tomar</value></data>
   <data name="CUSTOMER_DUPLICATE" xml:space="preserve"><value>El cliente ya existe</value></data>
   <data name="SYSTEM_CUSTOMER_IMMUTABLE" xml:space="preserve"><value>El cliente del sistema no se puede modificar</value></data>
   <data name="TAX_PROFILE_IN_USE" xml:space="preserve"><value>El perfil de impuestos está en uso</value></data>

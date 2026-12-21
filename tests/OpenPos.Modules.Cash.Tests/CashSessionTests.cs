@@ -170,4 +170,33 @@ public sealed class CashSessionTests
         Assert.Null(session.FloatLeft);
         Assert.Equal("SESSION_NOT_CLOSING", Open().CancelClosing().Error.Code);
     }
+
+    [Fact]
+    public void A_released_session_stays_open_without_a_holder_until_someone_takes_it()
+    {
+        var session = Open();
+        var next = Guid.CreateVersion7();
+
+        Assert.Equal(Cashier, session.HolderId);
+        Assert.Equal("SESSION_NOT_RELEASED", session.Claim(next).Error.Code);
+        Assert.True(session.Release().IsSuccess);
+        Assert.Equal(SessionStatus.Open, session.Status);
+        Assert.True(session.IsReleased);
+        Assert.Null(session.HolderId);
+        Assert.Equal("SESSION_ALREADY_RELEASED", session.Release().Error.Code);
+
+        Assert.True(session.Claim(next).IsSuccess);
+        Assert.Equal(next, session.HolderId);
+        Assert.Equal(Cashier, session.OpenedBy);
+        Assert.False(session.IsReleased);
+    }
+
+    [Fact]
+    public void Only_an_open_session_can_be_released()
+    {
+        var session = Open();
+        session.StartClosing(Cashier, Now);
+
+        Assert.Equal("SESSION_NOT_OPEN", session.Release().Error.Code);
+    }
 }

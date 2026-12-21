@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- `GET /settings/sales` can now be read with `sales.create` as well as `settings.payments.manage`, so a cashier sees `layaway_min_deposit_percent` and
+  `layaway_days` before starting a layaway instead of learning the minimum from `DEPOSIT_TOO_LOW`. `PATCH /settings/sales` still requires
+  `settings.payments.manage`; the response is unchanged. Nobody loses access and there are no migrations.
+
 ## [0.8.0] - 2026-12-17
 
 Concurrency fix in the catalog: replacing the modifier groups of a product now takes part in the product's optimistic concurrency, so two editors

@@ -78,6 +78,18 @@ public sealed class OpenApiTests(OpenPosFixture fixture) : ApiTestBase(fixture)
     }
 
     [Fact]
+    public async Task Document_DescribesTheSalesSettingsRead_WithSalesCreateAsAnAlternative()
+    {
+        var document = await DocumentAsync();
+
+        var operation = OperationOf(document, "GET", "/api/v1/settings/sales");
+
+        Assert.Equal("settings.payments.manage", operation["x-permission"]!.GetValue<string>());
+        Assert.Contains("sales.create", operation["x-permission-alternatives"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Null(OperationOf(document, "PATCH", "/api/v1/settings/sales")["x-permission-alternatives"]);
+    }
+
+    [Fact]
     public async Task Document_MarksTheEndpointsThatAcceptIdempotencyKeyAndIfMatch()
     {
         var document = await DocumentAsync();

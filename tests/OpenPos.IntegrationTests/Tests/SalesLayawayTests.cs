@@ -422,11 +422,37 @@ public sealed class SalesLayawayTests(OpenPosFixture fixture) : CheckoutTestBase
     }
 
     [Fact]
-    public async Task Settings_WithoutThePermission_AreForbidden()
+    public async Task Settings_AsCashier_CanBeReadButNotUpdated()
     {
         var till = await OpenTillAsync();
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(till.Client, "/api/v1/settings/sales")).StatusCode);
+        var settings = await GetOkAsync(till.Client, "/api/v1/settings/sales");
+
+        Assert.Equal(20m, Dec(settings["layaway_min_deposit_percent"]));
+        Assert.Equal(30, settings["layaway_days"]!.GetValue<int>());
+        Assert.NotNull(settings["version"]);
+        var patch = await SendAsync(till.Client, HttpMethod.Patch, "/api/v1/settings/sales", new { layaway_days = 10 });
+        Assert.Equal(HttpStatusCode.Forbidden, patch.StatusCode);
+    }
+
+    [Fact]
+    public async Task Settings_WithOnlyPaymentsManage_CanStillBeRead()
+    {
+        await CompleteSetupAsync();
+        var client = CreateAuthenticatedClient(PermissionCodes.SettingsPaymentsManage);
+
+        var settings = await GetOkAsync(client, "/api/v1/settings/sales");
+
+        Assert.Equal(20m, Dec(settings["layaway_min_deposit_percent"]));
+    }
+
+    [Fact]
+    public async Task Settings_WithoutEitherPermission_AreForbidden()
+    {
+        await CompleteSetupAsync();
+        var client = CreateAuthenticatedClient(PermissionCodes.SettingsBusinessRead);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(client, "/api/v1/settings/sales")).StatusCode);
     }
 
     [Fact]

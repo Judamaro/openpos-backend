@@ -37,7 +37,7 @@ internal sealed class SessionViewBuilder(
         var view = await LoadLedgerAsync(session, cancellationToken);
         var hidden = !access.CanSeeExpected(session);
         var currency = (await business.GetAsync(cancellationToken))?.BaseCurrency ?? string.Empty;
-        var names = await users.GetManyAsync([session.OpenedBy, .. new[] { session.ClosedBy, session.ApprovedBy }.OfType<Guid>()], cancellationToken);
+        var names = await users.GetManyAsync([session.OpenedBy, .. new[] { session.HolderId, session.ClosedBy, session.ApprovedBy }.OfType<Guid>()], cancellationToken);
         var register = await branches.GetRegisterAsync(session.RegisterId, cancellationToken);
         var totals = await MethodTotalsAsync(session, view, hidden, cancellationToken);
 
@@ -65,6 +65,8 @@ internal sealed class SessionViewBuilder(
             session.OpenedBy,
             names.TryGetValue(session.OpenedBy, out var opener) ? opener.FullName : null,
             session.OpenedAt,
+            session.HolderId,
+            session.HolderId is { } holder && names.TryGetValue(holder, out var holderName) ? holderName.FullName : null,
             session.OpeningFloat,
             Format(session.OpeningBreakdown),
             session.SuggestedFloat,

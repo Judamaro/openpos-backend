@@ -67,6 +67,8 @@
   <data name="NOT_DECLARED" xml:space="preserve"><value>The cash count has not been declared</value></data>
   <data name="INSUFFICIENT_CASH" xml:space="preserve"><value>Insufficient cash in the drawer</value></data>
   <data name="SESSION_NOT_OPEN" xml:space="preserve"><value>The cash session is not open</value></data>
+  <data name="SESSION_ALREADY_RELEASED" xml:space="preserve"><value>The cash session is already released</value></data>
+  <data name="SESSION_NOT_RELEASED" xml:space="preserve"><value>The cash session has a cashier: it cannot be taken</value></data>
   <data name="CUSTOMER_DUPLICATE" xml:space="preserve"><value>The customer already exists</value></data>
   <data name="SYSTEM_CUSTOMER_IMMUTABLE" xml:space="preserve"><value>The system customer cannot be modified</value></data>
   <data name="TAX_PROFILE_IN_USE" xml:space="preserve"><value>The tax profile is in use</value></data>

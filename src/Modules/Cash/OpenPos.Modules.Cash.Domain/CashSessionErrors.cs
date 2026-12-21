@@ -55,6 +55,14 @@ public static class CashSessionErrors
     /// <returns>SESSION_NOT_OPEN.</returns>
     public static Error NotOpen(SessionStatus status) => Error.From(ErrorCodes.SessionNotOpen, detail: $"The session is {status.ToString().ToUpperInvariant()}");
 
+    /// <summary>The session has no cashier already.</summary>
+    /// <returns>SESSION_ALREADY_RELEASED.</returns>
+    public static Error AlreadyReleased() => Error.From(ErrorCodes.SessionAlreadyReleased, detail: "The session is already released");
+
+    /// <summary>The session still has a cashier, so it cannot be taken.</summary>
+    /// <returns>SESSION_NOT_RELEASED.</returns>
+    public static Error NotReleased() => Error.From(ErrorCodes.SessionNotReleased, detail: "The session has a cashier: release it first");
+
     /// <summary>The session is not CLOSED.</summary>
     /// <param name="status">The current status.</param>
     /// <returns>INVALID_STATE.</returns>

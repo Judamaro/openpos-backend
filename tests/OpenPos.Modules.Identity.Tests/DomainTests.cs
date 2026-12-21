@@ -230,11 +230,14 @@ public sealed class SystemRoleDataTests
         Assert.DoesNotContain(cashier, PermissionCodes.IsSensitive);
         Assert.True(cashier.IsSubsetOf(supervisor));
 
-        // Supervisors hold "todos" of catalog, inventory, sales, cash, purchasing; none of the admin-only ones.
+        // Supervisors hold "todos" of catalog, inventory, sales, cash, purchasing (but releasing a cash session, admin-only); none of the admin-only ones.
         foreach (var module in new[] { "catalog", "inventory", "sales", "cash", "purchasing" })
         {
-            Assert.True(PermissionCatalog.All.Where(permission => permission.Module == module).Select(permission => permission.Code).ToHashSet().IsSubsetOf(supervisor));
+            Assert.True(PermissionCatalog.All.Where(permission => permission.Module == module && permission.Code != PermissionCodes.CashSessionRelease).Select(permission => permission.Code).ToHashSet().IsSubsetOf(supervisor));
         }
+
+        Assert.DoesNotContain(PermissionCodes.CashSessionRelease, supervisor);
+        Assert.Contains(PermissionCodes.CashSessionRelease, SystemRoles.Admin.Permissions);
 
         Assert.DoesNotContain(PermissionCodes.CustomersDelete, supervisor);
         Assert.DoesNotContain(PermissionCodes.ReportsMarginRead, supervisor);

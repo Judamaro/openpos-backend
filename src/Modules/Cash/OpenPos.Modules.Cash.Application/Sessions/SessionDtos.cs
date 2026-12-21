@@ -48,6 +48,8 @@ public sealed record SessionMethodTotalDto(
 /// <param name="OpenedBy">The user that opened the session.</param>
 /// <param name="OpenedByName">The display name of the user that opened the session.</param>
 /// <param name="OpenedAt">When the session was opened.</param>
+/// <param name="HolderId">The cashier the session belongs to now (who sells in it), or <c>null</c> while it is released.</param>
+/// <param name="HolderName">The display name of the holder.</param>
 /// <param name="OpeningFloat">The float the session opened with.</param>
 /// <param name="OpeningBreakdown">The opening float by denomination.</param>
 /// <param name="SuggestedFloat">The float that was suggested when opening.</param>
@@ -83,6 +85,8 @@ public sealed record CashSessionDto(
     Guid OpenedBy,
     string? OpenedByName,
     DateTimeOffset OpenedAt,
+    Guid? HolderId,
+    string? HolderName,
     [property: MoneyString] decimal OpeningFloat,
     IReadOnlyDictionary<string, int>? OpeningBreakdown,
     [property: MoneyString] decimal? SuggestedFloat,

@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
+Cash sessions that can change hands: a till left open by a cashier who went away can be released and taken by another cashier without closing it, and the
+POS can read the register name and the layaway rules with the permissions of a cashier. One migration (`CashSessionHolder`) and one new permission
+(`cash.session.release`). Read the upgrade notes before upgrading with sessions open.
+
 ### Added
 
 - `register_name` (string, nullable) in the cash session (`CashSessionDto`): the current name of the register, in `GET /registers/{id}/current-session`,
@@ -27,6 +33,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   `settings.payments.manage`; the response is unchanged. Nobody loses access and there are no migrations.
 - Only the holder of a session sells in it (or anyone, when it is shared), not its opener; a released session refuses sales with `403 FORBIDDEN`
   (`CASH_SESSION_RELEASED`) until someone takes it.
+
+### Upgrade notes
+
+- `pos migrate` applies `CashSessionHolder` (every existing session is held by its opener) and grants `cash.session.release` to the administrator role.
+  Other roles do not receive it.
+- Stop the 0.8.0 API instances before migrating. An older instance on the migrated schema opens sessions without a holder, and this version shows them as
+  released and refuses their sales until a cashier claims them. The same happens to sessions that come from a 0.8.0 or older bundle loaded with
+  `pos import-full` or from an older backup restored on this version. Either let the cashier claim the session, or give the ones that nobody released back to
+  their opener: `UPDATE cash.cash_sessions s SET holder_id = s.opened_by WHERE s.holder_id IS NULL AND NOT EXISTS (SELECT 1 FROM platform.audit_log a WHERE
+  a.entity_type = 'cash_session' AND a.entity_id = s.id::text AND a.action = 'cash.session.released');`
+- After a rollback to 0.8.0 the holder is ignored: only the opener (or anyone, when the session is shared) sells in a session, even if it was released or
+  taken by someone else.
 
 ## [0.8.0] - 2026-12-17
 
@@ -569,7 +587,8 @@ Breaking changes: none (first release). Migrations: the initial schema of every 
 - The rate limiter stops writing to the database once a client has used its requests of the minute, and the in-memory store keys its counters by window.
 - A card brand of a payment must be exactly one brand name (`VISA,AMEX` and `1` are rejected).
 
-[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/openpos-dev/openpos-backend/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/openpos-dev/openpos-backend/compare/v0.5.0...v0.6.0

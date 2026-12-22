@@ -272,7 +272,7 @@ insert-only for the application role, and `sales.payments` only allows updating 
 | Table | Main columns |
 | --- | --- |
 | `payment_methods` | id, code, name, kind (`CASH`, `CARD`, `TRANSFER`, ...), requires_reference, opens_drawer, plugin_provider, branch_ids, status, version |
-| `cash_sessions` | id, register_id, number, status, opened_by, opening_float, suggested_float, counted_cash, float_left, expected_cash, cash_difference, difference_before_late_sync, closing_cash_method_id, closing_tolerance, closed_by, approved_by, version |
+| `cash_sessions` | id, register_id, number, status, opened_by, holder_id (the cashier who sells in it; null while released), opening_float, suggested_float, counted_cash, float_left, expected_cash, cash_difference, difference_before_late_sync, closing_cash_method_id, closing_tolerance, closed_by, approved_by, version |
 | `cash_session_entries` | id, session_id, type (sale payment, refund, vault drop, movement, customer credit payment), payment_method_id, amount, source_type, source_id |
 | `cash_movements` | id, session_id, number, type, amount, reason_code, authorized_by, is_automatic, reverses_id |
 | `cash_session_method_totals` | session_id, payment_method_id, expected_amount, counted_amount, difference |
@@ -482,7 +482,9 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | PATCH, DELETE | `/payment-methods/{id}` | `settings.payments.manage` | Update (`If-Match`) and delete |
 | GET, PUT | `/registers/{id}/cash-settings` | `settings.branches.manage` | Per-register cash policy, `If-Match` on PUT |
 | POST | `/cash-sessions` | `cash.session.open` | Opens the session of a register, `Idempotency-Key` |
-| GET | `/cash-sessions/{id}`, `/registers/{id}/current-session` | `cash.session.read_own` | A session and the current one of a register |
+| GET | `/cash-sessions/{id}`, `/registers/{id}/current-session` | `cash.session.read_own` | A session and the current one of a register, with `register_name`, `holder_id` and `holder_name` |
+| POST | `/registers/{id}/current-session/release` | `cash.session.read_own` | Frees the OPEN session from its cashier without closing it; needs `cash.session.release` or `X-Override-Token` (handler); `SESSION_NOT_OPEN`, `SESSION_ALREADY_RELEASED` |
+| POST | `/cash-sessions/{id}/claim` | `cash.session.open` | The caller takes a released session of its register and sells in it; `SESSION_NOT_OPEN`, `SESSION_NOT_RELEASED` |
 | POST | `/cash-sessions/{id}/start-closing`, `/declare`, `/close`, `/cancel-closing` | `cash.session.close` | Closing flow; `close` out of tolerance needs `cash.difference.approve` (handler) |
 | GET | `/cash-sessions/{id}/z-report` | `cash.session.read_own` | Z report of a closed session (JSON, or PDF with `Accept: application/pdf`) |
 | GET, POST | `/cash-sessions/{id}/movements` | `cash.session.read_own`, `cash.movement.create` | Cash in and out; above the threshold `cash.movement.approve`, `Idempotency-Key` |
@@ -523,7 +525,7 @@ values (`M / Rojo`). Creating, generating, re-combining, archiving or choosing t
 | POST | `/sales/{id}/layaway` | `sales.create` | Starts a layaway (PAG-03): deposit of at least `layaway_min_deposit_percent` (`DEPOSIT_TOO_LOW`), customer required (`CUSTOMER_REQUIRED`), no `STORE_CREDIT` (`METHOD_NOT_ALLOWED`), reserves the stock (`INSUFFICIENT_STOCK`); `If-Match`, `Idempotency-Key` |
 | POST | `/sales/{id}/payments` | `sales.create` | Installment on a PARTIALLY_PAID sale in the caller's open session; completes the sale when the balance is paid; `SALE_NOT_PARTIALLY_PAID`; `If-Match`, `Idempotency-Key` |
 | POST | `/sales/{id}/cancel-layaway` | `sales.layaway.cancel` | Cancels a layaway (audited), releases the stock and refunds in cash or as customer credit (`refund_method_id`); `If-Match`, `Idempotency-Key` |
-| GET, PATCH | `/settings/sales` | `settings.payments.manage` | `layaway_min_deposit_percent` (default 20) and `layaway_days` (default 30); audited |
+| GET, PATCH | `/settings/sales` | `settings.payments.manage` (GET also with `sales.create`) | `layaway_min_deposit_percent` (default 20) and `layaway_days` (default 30); audited |
 | GET, PATCH | `/settings/loyalty` | `marketing.coupons.manage` | Loyalty program (CLI-03): `enabled`, `amount_per_point`, `point_value`, `min_points_to_redeem`; audited |
 | GET | `/customers/{id}/loyalty` | `customers.read` | Points balance and ledger, newest first, cursor pagination |
 | POST | `/customers/{id}/loyalty/adjustments` | `customers.credit.manage` | Positive or negative points correction with a reason (audited) |
@@ -1052,7 +1054,7 @@ sequenceDiagram
         Cash-->>POS: 409 NO_OPEN_CASH_SESSION
     else Session CLOSING or CLOSED
         Cash-->>POS: 409 CASH_SESSION_CLOSED
-    else Another cashier's session without cash.session.use_shared
+    else Released session (CASH_SESSION_RELEASED), or held by another cashier and not shared (cash.session.use_shared)
         Cash-->>POS: 403 FORBIDDEN
     end
     Sales->>Cash: IPaymentMethodCatalog (methods of the request)
